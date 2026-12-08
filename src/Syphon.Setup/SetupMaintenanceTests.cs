@@ -20,6 +20,44 @@ internal static class SetupMaintenanceTests
   window.Closed+=(_,_)=>{if(Directory.Exists(root))Directory.Delete(root,true);};
   window.PrepareMaintenance(false);window.RenderPreview(destination);window.Show();
  }
+ internal static SetupWindow CleanupPreview()
+ {
+  var registry=new RegistryFixture();
+  var first=Path.Combine(Path.GetTempPath(),"Syphon-Missing-"+Guid.NewGuid().ToString("N"));
+  var second=Path.Combine(Path.GetTempPath(),"Syphon-Missing-"+Guid.NewGuid().ToString("N"));
+  foreach(var (hive,root,version) in new[]{(RegistryHive.LocalMachine,first,"0.8.5"),(RegistryHive.CurrentUser,second,"0.8.4")}){
+   registry.Values[(hive,SetupMaintenance.UninstallKey,"DisplayName")]="Syphon";
+   registry.Values[(hive,SetupMaintenance.UninstallKey,"DisplayVersion")]=version;
+   registry.Values[(hive,SetupMaintenance.UninstallKey,"InstallLocation")]=root;
+   registry.Values[(hive,SetupMaintenance.UninstallKey,"UninstallString")]=SetupMaintenance.UninstallCommand(root);
+  }
+  return new SetupWindow(false,new SetupMaintenance(registry,[first,second]));
+ }
+ internal static void RenderCleanup(string directory)
+ {
+  Directory.CreateDirectory(directory);
+  var window=CleanupPreview();window.Show();window.UpdateLayout();
+  var host=(System.Windows.Controls.Grid)window.Content;
+  var shell=host.Children.OfType<SetupCleanupView>().Single();
+  // Use the HTML's example paths for the visual comparison. Cleanup still targets the in-memory fixture.
+  shell.ShowEntries(new[]{
+   new CleanupRegistration(RegistryHive.LocalMachine,"sample","Missing installation",@"C:\Program Files\Syphon","0.8.5"),
+   new CleanupRegistration(RegistryHive.CurrentUser,"sample","Missing installation",@"D:\Apps\Syphon","0.8.4")});
+  void Save(string name){
+   window.UpdateLayout();
+   var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
+   using var file=File.Create(Path.Combine(directory,name+".png"));
+   var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));encoder.Save(file);
+  }
+  Save("setup-cleanup-native");
+  shell.CleanupButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  Check(((System.Windows.Controls.TextBlock)window.FindName("CleanupResult")).Text.StartsWith("Cleaned 2 broken"),"Cleanup did not remove both synthetic entries.");
+  Check(!((System.Windows.Controls.Button)window.FindName("CleanupButton")).IsEnabled,"Cleanup action did not finish.");
+  Save("setup-cleanup-result-native");
+  shell.ContinueAction.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  Check(!shell.IsVisible&&host.Children.OfType<SetupWelcome>().Single().IsVisible,"Continue setup did not reach Welcome.");
+  window.Close();
+ }
  internal static void Run(string testRoot)
  {
   var repairRoot=Path.Combine(testRoot,"RepairFixture");

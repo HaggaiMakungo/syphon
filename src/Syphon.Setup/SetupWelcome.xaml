@@ -1,0 +1,29 @@
+<UserControl x:Class="Syphon.Setup.SetupWelcome" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="14" Foreground="#EEEAF2">
+<Viewbox Stretch="Uniform"><weave:SetupSurface Width="460" Height="390" CornerRadius="24" BorderBrush="#3B3B3F" BorderThickness="1" Background="{StaticResource SetupShell}">
+<Canvas>
+ <Grid Canvas.Left="15" Canvas.Top="11" Width="428" Height="35" MouseLeftButtonDown="DragChrome">
+ <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Image Source="Brand/lavender.png" Width="26" Height="24" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="Syphon Setup" Margin="9,0,0,0" VerticalAlignment="Center"/></StackPanel>
+ <weave:SetupWovenWell Width="35" Height="35" HorizontalAlignment="Right" CornerRadius="10" Padding="3"><Button Style="{StaticResource SetupCloseButton}" x:Name="CloseButton" Content="×" Background="Transparent" FontSize="18" AutomationProperties.Name="Close setup"/></weave:SetupWovenWell>
+ </Grid>
+ <Border Canvas.Left="15" Canvas.Top="66" Width="428" Height="135" CornerRadius="15" Background="#171719" ClipToBounds="True">
+  <Viewbox Stretch="Uniform" Margin="0"><Canvas Width="400" Height="146" ClipToBounds="True">
+   <Path Stroke="#423850" StrokeThickness="1" Data="M0,37 H400 M0,73 H400 M0,109 H400 M50,0 V146 M100,0 V146 M150,0 V146 M200,0 V146 M250,0 V146 M300,0 V146 M350,0 V146"/>
+   <Path Stroke="#8F85F0" StrokeThickness="18" Opacity=".18" Data="M-8,108 C62,110 84,26 155,47 C226,68 245,129 303,84 C361,39 373,45 408,45"/>
+   <Path Stroke="#B9AAFD" StrokeThickness="3" Data="M-8,108 C62,110 84,26 155,47 C226,68 245,129 303,84 C361,39 373,45 408,45"/>
+   <Ellipse Canvas.Left="150" Canvas.Top="42" Width="10" Height="10" Fill="#EEE8FF"/>
+  </Canvas></Viewbox>
+ </Border>
+ <TextBlock Canvas.Left="15" Canvas.Top="215" Text="Welcome to Syphon" FontFamily="/Syphon.Setup;component/Fonts/#Zalando Sans Expanded" FontSize="22" FontWeight="SemiBold"/>
+ <TextBlock Canvas.Left="15" Canvas.Top="251" Text="Set up your download workspace." Foreground="#C5BDCE"/>
+ <weave:SetupWovenWell Canvas.Left="15" Canvas.Top="279" Width="428" Height="39" Padding="4" CornerRadius="12">
+  <UniformGrid Rows="1">
+   <Border Background="#29272F" CornerRadius="8"><TextBlock Text="Welcome" FontSize="13" Foreground="#EEE8FF" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+   <TextBlock Text="Location" FontSize="13" Foreground="#C5BDCE" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   <TextBlock Text="Install" FontSize="13" Foreground="#C5BDCE" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   <TextBlock Text="Browser" FontSize="13" Foreground="#C5BDCE" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   <TextBlock Text="Finish" FontSize="13" Foreground="#C5BDCE" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+  </UniformGrid>
+ </weave:SetupWovenWell>
+ <Button x:Name="ContinueButton" Canvas.Left="351" Canvas.Top="330" Width="92" Height="35" Content="Continue"></Button>
+</Canvas></weave:SetupSurface></Viewbox>
+</UserControl>
