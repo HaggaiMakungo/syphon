@@ -19,18 +19,17 @@ public sealed partial class DownloadCoordinator
 
     public BrowserAcceptance AcceptBrowserDownload(Guid requestId, Uri url, string downloadDirectory,
         string? mediaFormat = null, int? videoStream = null, int? audioStream = null, string? youtubeFormat = null, string? title = null,
-        string? filename = null, bool startImmediately = true, bool singleConnection = false, int priority = 0, DownloadRequestContext? context = null, int? qualityHeight = null, bool categorize = false)
+        string? filename = null, bool startImmediately = true, bool singleConnection = false, int priority = 0, DownloadRequestContext? context = null, int? qualityHeight = null, bool categorize = false, Guid? inspectionId = null, SpotifyTrack? spotifyTrack = null, SpotifyCollection? spotifyCollection = null, bool approvedSpotifyVersion = false, bool resolveFilenameFromResponse = false, YoutubePlaylistDownload? youtubePlaylist = null)
     {
         context?.Validate(url.AbsoluteUri);
         if (qualityHeight is not null && (mediaFormat != "mp4" || PageVideoTools.IsKnownVideoPage(url) || videoStream is not null || youtubeFormat is not null || qualityHeight is not (144 or 240 or 360 or 480 or 720 or 1080 or 1440 or 2160 or 4320))) throw new ArgumentException("Invalid advertised video quality.");
-        if (context is not null && (mediaFormat is not null || PageVideoTools.IsKnownVideoPage(url))) throw new ArgumentException("Browser sign-in sharing currently supports direct files.");
         if (priority is < -1 or > 1) throw new ArgumentOutOfRangeException(nameof(priority));
         if (requestId == Guid.Empty || url.AbsoluteUri.Length > 8192) throw new ArgumentException("Invalid browser request.");
         HttpDownloadEngine.ValidateUrl(url);
         if (title?.Length > 512) throw new ArgumentException("Invalid video title.");
-        if (PageVideoTools.IsKnownVideoPage(url)) { url = PageVideoTools.CanonicalUrl(url); mediaFormat ??= "mp4"; }
+        if (!MediaTools.IsCaptionFormat(mediaFormat) && PageVideoTools.IsKnownVideoPage(url)) { url = PageVideoTools.CanonicalUrl(url); mediaFormat ??= "mp4"; }
         if (youtubeFormat is not null && (!PageVideoTools.IsPageCandidate(url) || !YoutubeTools.ValidFormat(youtubeFormat))) throw new ArgumentException("Invalid video format.");
-        if (mediaFormat is not (null or "mp3" or "mp4") || videoStream is < 0 or > 255 || audioStream is < 0 or > 255 ||
+        if (mediaFormat is not (null or "mp3" or "wav" or "flac" or "m4a" or "opus" or "mp4" or "srt" or "vtt" or "ass") || videoStream is < 0 or > 255 || audioStream is < 0 or > 255 ||
             mediaFormat is null && (videoStream is not null || audioStream is not null)) throw new ArgumentException("Invalid media selection.");
         // Plain download requests preserve their legacy receipt identity. Explicit media requests include all options.
         lock (gate)
@@ -72,8 +71,10 @@ public sealed partial class DownloadCoordinator
             }
             var id = Guid.NewGuid();
             var task = new StoredDownload { Id = id, BrowserRequestId = requestId, Url = url.AbsoluteUri,
+                YoutubePlaylist = youtubePlaylist,
                 Destination = destination, PartPath = Path.Combine(folder, $".{Path.GetFileName(destination)}.{id:N}.syphon-part"),
-                MediaFormat = mediaFormat, QualityHeight = qualityHeight, VideoStream = videoStream, AudioStream = audioStream, YoutubeFormat = youtubeFormat,
+                MediaFormat = mediaFormat, SpotifyTrack = spotifyTrack, SpotifyCollection = spotifyCollection, ApprovedSpotifyVersion = approvedSpotifyVersion, MediaInspectionId = inspectionId, QualityHeight = qualityHeight, VideoStream = videoStream, AudioStream = audioStream, YoutubeFormat = youtubeFormat,
+                ResolveFilenameFromResponse = resolveFilenameFromResponse && mediaFormat is null,
                 PreserveFilename = filename is not null, SingleConnection = singleConnection, Priority = priority, RequiresBrowserContext = context is not null, State = startImmediately ? DownloadState.Queued : DownloadState.Paused,
                 Message = startImmediately ? "Ready to download." : "Added to queue. Select Resume to start." };
             // Task and receipt commit together before acknowledging ownership to the browser.
@@ -87,13 +88,20 @@ public sealed partial class DownloadCoordinator
 
     public static string SuggestedBrowserFilename(Uri url, string? mediaFormat = null, string? title = null, int? videoStream = null, string? youtubeFormat = null)
     {
-        if (YoutubeTools.IsCaptionUrl(url)) return SafeFilename("captions-" + (Uri.UnescapeDataString(url.Query.TrimStart('?').Split('&').FirstOrDefault(q => q.StartsWith("lang="))?[5..] ?? "subtitles"))) + ".vtt";
-        var youtube = PageVideoTools.IsKnownVideoPage(url)||mediaFormat is not null&&videoStream is null&&PageVideoTools.IsPageCandidate(url);
+        if (YoutubeTools.IsCaptionUrl(url)) return SafeFilename("captions-" + (Uri.UnescapeDataString(url.Query.TrimStart('?').Split('&').FirstOrDefault(q => q.StartsWith("lang="))?[5..] ?? "subtitles"))) + "." + (MediaTools.IsCaptionFormat(mediaFormat) ? mediaFormat : "vtt");
+        var youtube = !MediaTools.IsCaptionFormat(mediaFormat) && (PageVideoTools.IsKnownVideoPage(url) || mediaFormat is not null && videoStream is null && PageVideoTools.IsPageCandidate(url));
         if (youtube) mediaFormat ??= "mp4";
         var name = youtube ? PageVideoTools.PlaceholderStem(url) + (youtubeFormat is null ? "" : "-" + youtubeFormat) + ".mp4" : SafeBrowserFilename(url);
         if (mediaFormat is not null) name = Path.GetFileNameWithoutExtension(name) + (videoStream is int index ? $"-stream{index}" : "") + "." + mediaFormat;
         if (!string.IsNullOrWhiteSpace(title)) {
+            // URL-shaped browser titles must never become a full URL filename.
+            if (Uri.TryCreate(title.Contains("://", StringComparison.Ordinal) ? title : "https://" + title, UriKind.Absolute, out var titleUrl)
+                && (title.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || title.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || title.Contains('/') && titleUrl.Host.Contains('.')))
+                title = SafeBrowserFilename(titleUrl);
             var stem = SafeFilename(title);
+            if (string.Equals(Path.GetExtension(stem), Path.GetExtension(name), StringComparison.OrdinalIgnoreCase))
+                stem = Path.GetFileNameWithoutExtension(stem);
             if (stem.Length > 100) stem = stem[..100];
             if (stem.Length > 0 && char.IsHighSurrogate(stem[^1])) stem = stem[..^1];
             name = stem.TrimEnd(' ', '.') + Path.GetExtension(name);
@@ -120,7 +128,15 @@ public sealed partial class DownloadCoordinator
     {
         var invalid = Path.GetInvalidFileNameChars();
         name = string.Concat(name.Select(c => char.IsControl(c) || invalid.Contains(c) ? '_' : c)).Trim(' ', '.');
-        if (name.Length > 120) name = name[..120];
+        // Keep a short extension when truncating a long server-supplied name.
+        if (name.Length > 120)
+        {
+            var extension = Path.GetExtension(name);
+            var limit = 119 - (extension.Length <= 16 ? extension.Length : 0);
+            var prefix = name[..limit];
+            if (char.IsHighSurrogate(prefix[^1])) prefix = prefix[..^1];
+            name = prefix + (extension.Length <= 16 ? extension : "");
+        }
         if (name.Length > 0 && char.IsHighSurrogate(name[^1])) name = name[..^1];
         name = name.TrimEnd(' ', '.');
         var stem = name.Split('.')[0].TrimEnd(' ').ToUpperInvariant();

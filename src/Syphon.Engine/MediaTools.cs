@@ -11,7 +11,11 @@ namespace Syphon.Engine;
 
 public sealed record MediaChoice(int VideoStream, int? AudioStream, int Width, int Height, string Codec, long? Bitrate, string? YoutubeFormat = null, int? QualityHeight = null, long? EstimatedBytes = null, bool ResolveAtDownload = false);
 public sealed record MediaCaption(string Label, string Note);
-public sealed record MediaInfo(MediaChoice[] Qualities, bool HasAudio, double? Duration, string Message, string? Title = null, MediaCaption[]? Captions = null, IReadOnlyDictionary<string, string>? Tags = null);
+public sealed record MediaInfo(MediaChoice[] Qualities, bool HasAudio, double? Duration, string Message, string? Title = null, MediaCaption[]? Captions = null, IReadOnlyDictionary<string, string>? Tags = null)
+{
+    // The public picker groups equivalent choices; download validation needs every eligible format.
+    internal string[]? AvailableVideoFormats { get; init; }
+}
 
 /// <summary>Unprotected VOD inspection/conversion. No cookies, keys, local input protocols or arbitrary CLI arguments.</summary>
 public static partial class MediaTools
@@ -100,9 +104,19 @@ public static partial class MediaTools
         return bytes is > 0 and < long.MaxValue && double.IsFinite(bytes.Value) ? (long)Math.Ceiling(bytes.Value) : null;
     }
 
-    internal static string[] InputOptions(Uri url) => new[] { "-v", "error", "-protocol_whitelist", url.Scheme == "https" ? "http,https,tcp,tls" : "http,tcp",
-        "-format_whitelist", "mov,matroska,webm,hls,dash,mpegts,mp3,aac,ogg,wav,flac", "-rw_timeout", "10000000" }
+    internal static string[] InputOptions(Uri url, bool captionsOnly = false) => new[] { "-v", "error", "-protocol_whitelist", url.Scheme == "https" ? "http,https,tcp,tls" : "http,tcp",
+        "-format_whitelist", captionsOnly ? "srt,webvtt,ass" : "mov,matroska,webm,hls,dash,mpegts,mp3,aac,ogg,wav,flac", "-rw_timeout", "10000000" }
         .Concat(url.Scheme == "https" ? new[] { "-tls_verify", "1" } : []).ToArray();
+
+    internal static bool IsCaptionFormat(string? format) => format is "srt" or "vtt" or "ass";
+
+    internal static long? EstimateAudioBytes(string format, double? duration, bool usesExtractor) =>
+        EstimateBytes(duration, format switch
+        {
+            "mp3" or "m4a" or "opus" => 192_000,
+            "wav" when !usesExtractor => 48_000 * 2 * 16,
+            _ => 0
+        });
 
     internal static async Task ConvertAsync(StoredDownload task, Action<long> progress, CancellationToken token, Action<long?>? estimatedSize = null, Action<long, double>? mediaProgress = null, Action<MediaInfo>? inspected = null)
     {
@@ -118,10 +132,24 @@ public static partial class MediaTools
         }
         await ValidateManifestAsync(new(task.Url), token).ConfigureAwait(false);
         var args = new List<string> { "-nostdin", "-hide_banner", "-n", "-stats_period", "0.5", "-progress", "pipe:1" };
-        args.AddRange(InputOptions(new(task.Url))); args.AddRange(["-i", task.Url]);
-        if (task.MediaFormat == "mp3")
+        args.AddRange(InputOptions(new(task.Url), IsCaptionFormat(task.MediaFormat))); args.AddRange(["-i", task.Url]);
+        if (IsCaptionFormat(task.MediaFormat))
         {
-            args.AddRange(["-map", audioStream is int a ? $"0:{a}" : "0:a:0", "-vn", "-sn", "-dn", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3"]);
+            var codec = task.MediaFormat switch { "srt" => "srt", "vtt" => "webvtt", _ => "ass" };
+            args.AddRange(["-map", "0:s:0", "-vn", "-an", "-dn", "-c:s", codec, "-f", codec]);
+        }
+        else if (task.MediaFormat != "mp4")
+        {
+            args.AddRange(["-map", audioStream is int a ? $"0:{a}" : "0:a:0", "-vn", "-sn", "-dn"]);
+            args.AddRange(task.MediaFormat switch
+            {
+                "mp3" => ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"],
+                "m4a" => ["-c:a", "aac", "-b:a", "192k", "-f", "ipod"],
+                "opus" => ["-c:a", "opus", "-strict", "experimental", "-ac", "2", "-b:a", "192k", "-f", "opus"],
+                "wav" => ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-f", "wav"],
+                "flac" => ["-c:a", "flac", "-f", "flac"],
+                _ => throw new IOException("Unsupported audio format.")
+            });
         }
         else
         {
@@ -135,7 +163,7 @@ public static partial class MediaTools
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException("Media job exceeded its 12-hour processing limit."); }
     }
 
-    internal static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, Action<long>? progress, CancellationToken token, Action<long, double>? mediaProgress = null)
+    internal static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, Action<long>? progress, CancellationToken token, Action<long, double>? mediaProgress = null, Action<string>? progressLine = null)
     {
         var start = new ProcessStartInfo(FindTool(tool)) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
@@ -185,6 +213,7 @@ public static partial class MediaTools
                 long outputBytes = -1; double outputSeconds = 0;
                 while (await process.StandardOutput.ReadLineAsync(token).ConfigureAwait(false) is string line)
                 {
+                    progressLine?.Invoke(line);
                     if (line.StartsWith("total_size=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(11), out var bytes) && bytes >= 0) { outputBytes = bytes; progress(bytes); }
                     else if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var micros) && micros > 0) outputSeconds = micros / 1000000.0;
                     else if (line.StartsWith("progress=", StringComparison.Ordinal)) {

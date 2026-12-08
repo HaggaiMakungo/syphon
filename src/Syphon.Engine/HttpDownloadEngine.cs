@@ -170,7 +170,11 @@ public sealed class HttpDownloadEngine : IDownloadEngine, IDisposable
         var current = initial;
         for (var redirect = 0; ; redirect++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var request = new HttpRequestMessage(HttpMethod.Get, current)
+            {
+                Version = HttpVersion.Version30,
+                VersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+            };
             request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
             request.Headers.UserAgent.ParseAdd("Syphon/0.1");
             if (context is not null && DownloadRequestContext.SameOrigin(new(context.Url), current))

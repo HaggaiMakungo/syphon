@@ -20,9 +20,54 @@ internal static class YoutubeTests
         var root = Path.Combine(Path.GetTempPath(), "Syphon.Youtube.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         var results = new List<object>(); int failed = 0;
         static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+        try
+        {
+            YoutubeTools.TestRunner = (command, _, _) =>
+            {
+                Check(command.Contains("--flat-playlist") && !command.Contains("--no-playlist"), "Playlist discovery used single-video options.");
+                Check(command[^1] == "https://www.youtube.com/playlist?list=PLfixture", "Playlist discovery did not canonicalize the URL.");
+                return Task.FromResult("""
+                    {"title":"Studio sessions","entries":[{"id":"abcdefghijk","title":"First","duration":65},
+                      {"id":"lmnopqrstuv","title":"[Private video]"},{"id":"abcdefghijk","title":"Encore"},null]}
+                    """);
+            };
+            var playlist = await YoutubeTools.InspectPlaylistAsync(new Uri("https://www.youtube.com/playlist?list=PLfixture&si=fixture"));
+            Check(playlist.Videos.Select(video => video.Position).SequenceEqual([1, 2, 3, 4]), "Playlist order changed.");
+            Check(playlist.Videos.Select(video => video.VideoId).SequenceEqual(["abcdefghijk", null, "abcdefghijk", null]), "Playlist availability changed.");
+            Check(YoutubeTools.FormatSelector(YoutubeTools.Playlist1080Format, "mp4").Contains("height<=1080"), "Missing playlist height limit.");
+        }
+        finally { YoutubeTools.TestRunner = null; }
         async Task Run(string name, Func<Task> action) { try { await action(); results.Add(new { name, passed = true }); Console.WriteLine("PASS " + name); } catch (Exception ex) { failed++; results.Add(new { name, passed = false, error = ex.ToString() }); Console.WriteLine($"FAIL {name}: {ex}"); } }
         try
         {
+            foreach (var selected in new[] { "136", "999", "404" })
+            await Run($"Selected YouTube format {selected} is validated against all unprotected formats before menu grouping", async () => {
+                var formats = Info.Replace("\"formats\":[", "\"formats\":[{\"format_id\":\"232\",\"height\":720,\"width\":1280,\"vcodec\":\"avc1\",\"acodec\":\"none\",\"tbr\":2750},");
+                var info = YoutubeTools.ParseInfo(formats);
+                Check(info.Qualities.Any(q => q.YoutubeFormat == "232") && !info.Qualities.Any(q => q.YoutubeFormat == "136"), "Fixture must hide 136 behind the higher-bitrate 720p menu choice.");
+                YoutubeTools.TestRunner = async (command, progress, token) => {
+                    if (command.Contains("--print")) return formats;
+                    Check(selected == "136", "Unavailable or DRM-protected format reached the downloader.");
+                    var selector = command[Array.IndexOf(command, "--format") + 1];
+                    Check(selector == "136[acodec=none]+bestaudio[ext=m4a]/136[acodec=none]+bestaudio/136", "Selected format was silently replaced.");
+                    await File.WriteAllBytesAsync(command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4"), [1, 2, 3], token);
+                    return "";
+                };
+                try {
+                    var folder = Path.Combine(root, "grouped-format-" + selected);
+                    await using var owner = await DownloadCoordinator.OpenAsync(folder);
+                    var accepted = owner.AcceptBrowserDownload(Guid.NewGuid(), new(Url), Path.Combine(folder, "downloads"), "mp4", youtubeFormat: selected);
+                    await owner.WaitForIdleAsync(accepted.TaskId);
+                    var task = owner.Get(accepted.TaskId);
+                    if (selected == "136") {
+                        Check(task.State == DownloadState.Completed, task.Message);
+                        Check((await File.ReadAllBytesAsync(task.Destination)).SequenceEqual(new byte[] { 1, 2, 3 }), "Selected video was not published.");
+                    } else {
+                        Check(task.State == DownloadState.Failed && task.Message.Contains("quality is no longer available"), "Unavailable or protected selection was accepted.");
+                        Check(!File.Exists(task.Destination), "Invalid selection published a file.");
+                    }
+                } finally { YoutubeTools.TestRunner = null; }
+            });
             await Run("Selected media gains an advisory size while bytes arrive, then publishes an exact total", async () => {
                 var reported=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);var finish=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 YoutubeTools.TestRunner=async(command,progress,token)=>{
@@ -222,23 +267,151 @@ internal static class YoutubeTests
                 finish.TrySetResult(); await owner.WaitForIdleAsync(id);
                 Check(owner.Get(id).State == DownloadState.Completed && owner.Get(id).Received == 4 && owner.Get(id).BytesPerSecond == 0, "Final media output did not replace transient progress.");
             });
-            await Run("YouTube pause cleans scratch files and reopens with the same selected format", async () => {
+            await Run("OK.ru interruption preserves partial bytes across reopening and refreshes extraction", async () => {
+                var folder = Path.Combine(root, "ok-resume");
+                var url = new Uri("https://ok.ru/videoembed/16300332550734");
+                int inspections = 0, transfers = 0;
+                YoutubeTools.TestRunner = async (command, progress, token) => {
+                    if (command.Contains("--print")) { inspections++; return Info; }
+                    Check(command.Contains("--continue") && command.Contains("--part") && command.Contains("--abort-on-unavailable-fragments"), "Resumable extractor flags missing.");
+                    var output = command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4");
+                    var partial = output + ".part";
+                    if (++transfers == 1) {
+                        await File.WriteAllBytesAsync(partial, [1, 2], token);
+                        throw new IOException("Simulated interrupted transfer");
+                    }
+                    Check((await File.ReadAllBytesAsync(partial, token)).SequenceEqual(new byte[] {1, 2}), "Retained bytes lost across reopening.");
+                    await File.WriteAllBytesAsync(output, [1, 2, 3, 4], token); progress?.Invoke(4); return "";
+                };
+                Guid id;
+                await using (var owner = await DownloadCoordinator.OpenAsync(folder)) {
+                    id = owner.AcceptBrowserDownload(Guid.NewGuid(), url, Path.Combine(folder, "downloads"), "mp4", youtubeFormat: "137").TaskId;
+                    await owner.WaitForIdleAsync(id);
+                    Check(owner.Get(id).State == DownloadState.Failed, "Simulated failure did not stop transfer.");
+                    Check(Directory.EnumerateFiles(Path.Combine(folder, "downloads")).Any(f => f.EndsWith(".part")), "Partial bytes were deleted.");
+                }
+                await using var reopened = await DownloadCoordinator.OpenAsync(folder);
+                reopened.Resume(id); await reopened.WaitForIdleAsync(id);
+                var done = reopened.Get(id);
+                Check(done.State == DownloadState.Completed && (await File.ReadAllBytesAsync(done.Destination)).SequenceEqual(new byte[] {1, 2, 3, 4}), done.Message);
+                Check(inspections == 2 && transfers == 2, "Retry reused stale extraction metadata.");
+                Check(!Directory.EnumerateFiles(Path.Combine(folder, "downloads")).Any(f => f.Contains(".yt.")), "Completed scratch files not cleaned.");
+                Check(new MediaToolException("yt-dlp", 1, "network", "Disconnected").IsTransient, "Network media errors do not retry.");
+                Check(!new MediaToolException("yt-dlp", 1, "http-403", "Forbidden").IsTransient, "Permission failures automatically retry.");
+            });
+            await Run("Authenticated video pages forward scoped browser context and concurrent fragments", async () => {
+                var folder = Path.Combine(root, "auth-media");
+                var observedArgs = new List<string[]>();
+                var jars = new List<string>();
+                YoutubeTools.TestRunner = async (command, progress, token) => {
+                    observedArgs.Add(command);
+                    var cookieIndex = Array.IndexOf(command, "--cookies");
+                    Check(cookieIndex >= 0, "Scoped cookie jar missing.");
+                    var jar = command[cookieIndex + 1];
+                    jars.Add(jar);
+                    var cookieText = await File.ReadAllTextAsync(jar, token);
+                    Check(cookieText.Contains("www.youtube.com\tFALSE\t/\tTRUE\t0\tSID\tsecret"), "Cookie scope was changed.");
+                    if (command.Contains("--print")) return Info;
+                    var output = command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4");
+                    await File.WriteAllBytesAsync(output, [1, 2, 3, 4], token); progress?.Invoke(4); return "";
+                };
+                var context = new DownloadRequestContext(Url, Referrer: "https://www.youtube.com/", UserAgent: "SyphonTestAgent/1.0",
+                    Cookies: [new DownloadCookie("SID", "secret", "www.youtube.com", "/", Secure: true, HostOnly: true)]);
+                await using var owner = await DownloadCoordinator.OpenAsync(folder);
+                var id = owner.AcceptBrowserDownload(Guid.NewGuid(), new(Url), Path.Combine(folder, "downloads"), "mp4", youtubeFormat: "137", context: context).TaskId;
+                await owner.WaitForIdleAsync(id);
+                Check(owner.Get(id).State == DownloadState.Completed, owner.Get(id).Message);
+                Check(observedArgs.Count == 2, "Expected inspection and download invocations.");
+                Check(observedArgs[1].Contains("--concurrent-fragments"), "Concurrent fragments flag missing.");
+                Check(!observedArgs.SelectMany(a => a).Any(a => a.Contains("SID=secret")), "Session secret leaked into process arguments.");
+                Check(jars.All(path => !File.Exists(path) && !Directory.Exists(Path.GetDirectoryName(path))), "Cookie jar survived tool completion.");
+                Check(observedArgs[1].Contains("SyphonTestAgent/1.0"), "User-Agent was not forwarded to yt-dlp.");
+            });
+            await Run("A fresh authenticated browser gesture can resume an existing job after reopening", async () => {
+                var folder = Path.Combine(root, "auth-existing");
+                var context = new DownloadRequestContext(Url, Cookies: [new DownloadCookie("session", "fixture-secret", "www.youtube.com", Secure: true)]);
+                Guid id;
+                await using (var owner = await DownloadCoordinator.OpenAsync(folder)) {
+                    id = owner.AcceptBrowserDownload(Guid.NewGuid(), new(Url), Path.Combine(folder, "downloads"), "mp4", youtubeFormat: "137", context: context, startImmediately: false).TaskId;
+                }
+                YoutubeTools.TestRunner = async (command, progress, token) => {
+                    Check(command.Contains("--cookies"), "Existing job lost fresh browser context.");
+                    if (command.Contains("--print")) return Info;
+                    await File.WriteAllBytesAsync(command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4"), [1, 2, 3], token);
+                    return "";
+                };
+                try {
+                    await using var reopened = await DownloadCoordinator.OpenAsync(folder);
+                    try { reopened.Resume(id); throw new Exception("Job unexpectedly retained browser credentials across reopening."); }
+                    catch (InvalidOperationException) { }
+                    reopened.UseExistingBrowserDownload(Guid.NewGuid(), id, new(Url), "mp4", youtubeFormat: "137", context: context);
+                    reopened.Resume(id); await reopened.WaitForIdleAsync(id);
+                    Check(reopened.Get(id).State == DownloadState.Completed, reopened.Get(id).Message);
+                } finally { YoutubeTools.TestRunner = null; }
+            });
+            foreach (var cancelled in new[] { false, true })
+            await Run("Authenticated media removes cookie input on " + (cancelled ? "cancellation" : "failure"), async () => {
+                var paths = new List<string>();
+                using var cancellation = new CancellationTokenSource();
+                var context = new DownloadRequestContext(Url, Cookies: [new DownloadCookie("session", "fixture-secret", "www.youtube.com", "/", Secure: true)]);
+                YoutubeTools.TestRunner = (command, _, token) => {
+                    var index = Array.IndexOf(command, "--cookies");
+                    Check(index >= 0, "Cookie jar missing from authenticated inspection.");
+                    paths.Add(command[index + 1]);
+                    if (cancelled) { cancellation.Cancel(); throw new OperationCanceledException(token); }
+                    throw new IOException("Fixture inspection failed.");
+                };
+                try {
+                    try { await YoutubeTools.InspectWithContextAsync(new(Url), context, cancellation.Token); throw new Exception("Fixture should fail."); }
+                    catch (IOException) { }
+                    catch (OperationCanceledException) when (cancelled && cancellation.IsCancellationRequested) { }
+                    Check(paths.Count == 1 && paths.All(path => !File.Exists(path) && !Directory.Exists(Path.GetDirectoryName(path))), "Failure retained browser cookies.");
+                } finally { YoutubeTools.TestRunner = null; }
+            });
+            await Run("OK.ru network failures retry automatically with retained bytes", async () => {
+                var folder = Path.Combine(root, "ok-auto"); int transfers = 0;
+                YoutubeTools.TestRunner = async (command, progress, token) => {
+                    if (command.Contains("--print")) return Info;
+                    var output = command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4");
+                    if (++transfers == 1) {
+                        await File.WriteAllBytesAsync(output + ".part", [7, 8], token);
+                        throw new MediaToolException("yt-dlp", 1, "network", "Connection interrupted");
+                    }
+                    Check((await File.ReadAllBytesAsync(output + ".part", token)).SequenceEqual(new byte[] {7, 8}), "Automatic retry lost partial bytes.");
+                    await File.WriteAllBytesAsync(output, [7, 8, 9], token); return "";
+                };
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, new TransferOptions { RetryBaseDelay = TimeSpan.FromMilliseconds(10), RetryMaximumDelay = TimeSpan.FromMilliseconds(20) });
+                var id = owner.AcceptBrowserDownload(Guid.NewGuid(), new("https://ok.ru/video/16300332550734"), Path.Combine(folder, "downloads"), "mp4", youtubeFormat: "137").TaskId;
+                // Retry waits release the current worker; wait for the resulting terminal state.
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (owner.Get(id).State is not (DownloadState.Completed or DownloadState.Failed)) await Task.Delay(20, deadline.Token);
+                Check(owner.Get(id).State == DownloadState.Completed && transfers == 2, owner.Get(id).Message);
+            });
+            await Run("Archive file URL title is decoded once without a doubled extension", () => {
+                var url = new Uri("https://dn720409.ca.archive.org/0/items/item/That%27s%20So%20Raven_S02E08_Blue%20in%20the%20Face.mp4");
+                foreach (var title in new[] {url.AbsoluteUri, "That's So Raven_S02E08_Blue in the Face.mp4"})
+                    Check(DownloadCoordinator.SuggestedBrowserFilename(url, "mp4", title, videoStream: 0) == "That's So Raven_S02E08_Blue in the Face.mp4", "Incorrect filename.");
+                return Task.CompletedTask;
+            });
+            await Run("YouTube pause retains scratch files and cleans them on resumed completion", async () => {
                 var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); bool pause = true;
                 YoutubeTools.TestRunner = async (command, _, token) => {
                     if (command.Contains("--print")) return Info;
                     var path = command[Array.IndexOf(command, "--output") + 1].Replace("%(ext)s", "mp4");
-                    await File.WriteAllBytesAsync(path, [1, 2, 3, 4], token); started.TrySetResult();
-                    if (pause) await Task.Delay(Timeout.Infinite, token); return "";
+                    await File.WriteAllBytesAsync(path + ".part", [1, 2, 3, 4], token); started.TrySetResult();
+                    if (pause) await Task.Delay(Timeout.Infinite, token);
+                    await File.WriteAllBytesAsync(path, [1, 2, 3, 4], token); return "";
                 };
                 var folder = Path.Combine(root, "paused"); Guid id;
                 await using (var owner = await DownloadCoordinator.OpenAsync(folder)) {
                     id = owner.AcceptBrowserDownload(Guid.NewGuid(), new(Url), Path.Combine(folder, "downloads"), "mp4", youtubeFormat: "137").TaskId;
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); await owner.PauseAsync(id);
-                    Check(owner.Get(id).State == DownloadState.Paused && !Directory.EnumerateFiles(Path.Combine(folder, "downloads")).Any(), "Pause retained extractor scratch files.");
+                    Check(owner.Get(id).State == DownloadState.Paused && Directory.EnumerateFiles(Path.Combine(folder, "downloads")).Any(f => f.EndsWith(".part")), "Pause did not retain resumable scratch files.");
                 }
                 pause = false;
                 await using var reopened = await DownloadCoordinator.OpenAsync(folder); Check(reopened.Get(id).YoutubeFormat == "137", "Selected YouTube quality was lost.");
                 reopened.Resume(id); await reopened.WaitForIdleAsync(id); Check(reopened.Get(id).State == DownloadState.Completed, reopened.Get(id).Message);
+                Check(!Directory.EnumerateFiles(Path.Combine(folder, "downloads")).Any(f => f.Contains(".yt.")), "Completed YouTube download left scratch files.");
             });
         }
         finally { YoutubeTools.TestRunner = null; Directory.Delete(root, true); }

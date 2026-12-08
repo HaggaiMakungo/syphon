@@ -3,7 +3,8 @@ using Syphon.Core;
 namespace Syphon.Engine;
 public sealed partial class DownloadCoordinator
 {
- public BrowserAcceptance UseExistingBrowserDownload(Guid requestId, Guid taskId, Uri url, string? mediaFormat=null, int? videoStream=null, int? audioStream=null, string? youtubeFormat=null, int? qualityHeight=null) {
+ public BrowserAcceptance UseExistingBrowserDownload(Guid requestId, Guid taskId, Uri url, string? mediaFormat=null, int? videoStream=null, int? audioStream=null, string? youtubeFormat=null, int? qualityHeight=null, DownloadRequestContext? context=null) {
+  context?.Validate(url.AbsoluteUri);
   lock(gate) {
    HttpDownloadEngine.ValidateUrl(url);
    if(YoutubeTools.IsYoutubeVideoTarget(url)){url=YoutubeTools.CanonicalUrl(url);mediaFormat??="mp4";}
@@ -14,6 +15,7 @@ public sealed partial class DownloadCoordinator
    }
    if(!tasks.ContainsKey(taskId))throw new InvalidOperationException("The existing task was removed.");
    store.RegisterExistingReceipt(requestId,taskId,hash);
+   if(context is not null) {Set(tasks[taskId] with {RequiresBrowserContext=true});KeepContext(taskId,context);}
    return new(taskId,tasks[taskId],true,false);
   }
  }

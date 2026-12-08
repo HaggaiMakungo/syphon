@@ -2,6 +2,8 @@ namespace Syphon.Engine;
 
 internal sealed class MediaToolException(string tool, int exitCode, string category, string explanation) : IOException(explanation)
 {
+    public string Category => category;
+    public bool IsTransient => category is "network" or "server";
     public string Diagnostic => $"Tool: {tool} · Exit code: {exitCode} · Category: {category}";
 }
 
@@ -20,7 +22,7 @@ internal sealed class MediaErrorClassifier
         { if (match is null || rank >= match.Value.Rank) match = (category, message, rank); }
         if (Has("http error 500", "http error 502", "http error 503", "http error 504", "server returned 5"))
             Set("server", "The media server is temporarily unavailable. Resume to try again later.", 2);
-        if (Has("timed out", "timeout", "connection reset", "connection refused", "unable to resolve", "name resolution", "getaddrinfo failed"))
+        if (Has("timed out", "timeout", "connection reset", "connection refused", "unable to resolve", "name resolution", "getaddrinfo failed", "connection aborted", "connection broken", "remote end closed", "network is unreachable", "incomplete read", "incompleteread", "temporary failure in name resolution"))
             Set("network", "The media connection failed or timed out. Check your connection, then resume to try again.", 3);
         if (Has("certificate verify failed", "certificate verification failed"))
             Set("tls", "The media server certificate could not be verified. Check your system clock and the site's certificate.", 4);
@@ -40,7 +42,7 @@ internal sealed class MediaErrorClassifier
         if (Has("video unavailable", "video has been removed", "not available in your country", "copyright"))
             Set("unavailable", "This video is unavailable or restricted at the source. Check its availability on the original site.", 8);
         if (Has("sign in", "sign-in", "login required", "private video", "members-only", "premium-only", "confirm your age", "not a bot"))
-            Set("account-required", "The source requires sign-in, account access or browser verification. Check the video on the original site. Syphon does not import browser sessions.", 9);
+            Set("account-required", "The source requires sign-in, account access or browser verification. Open it in your browser, check access, then send it again with browser sign-in enabled in the Syphon extension.", 9);
         if (Has("drm protected", "drm-protected", "protected by drm"))
             Set("protected-media", "This media uses protected playback, which Syphon does not support.", 10);
         if (Has("permission denied", "access is denied", "read-only file system"))

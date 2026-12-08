@@ -23,19 +23,6 @@ internal static class DownloadSafety
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { Trace.TraceWarning("Mark-of-the-Web could not be written: {0}", ex.GetType().Name); }
     }
 }
-internal sealed class AdaptiveConnections(int maximum)
-{
-    private double previous;
-    private bool plateau;
-    internal int Limit { get; private set; } = 1;
-    internal int Sample(double rate)
-    {
-        if (!plateau && rate > 0 && (previous == 0 || rate > previous * 1.1)) { previous = rate; Limit = Math.Min(maximum, Limit + 1); }
-        else plateau = true;
-        return Limit;
-    }
-    internal void BackOff() { Limit = Math.Max(1, Limit / 2); plateau = true; }
-}
 internal static class MediaTags
 {
     internal static string Clean(string? text) => string.Concat((text ?? "").EnumerateRunes().Where(r => System.Text.Rune.GetUnicodeCategory(r) is not (System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)).Take(512).Select(r => r.ToString())).Trim();
