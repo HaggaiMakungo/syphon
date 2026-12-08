@@ -1,0 +1,151 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.CompletionDialog"
+                    Title="Download complete"
+                    Width="480">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="12">
+      <!-- File Summary Card -->
+      <Border CornerRadius="12"
+              Background="#25202e"
+              BorderBrush="#5f5370"
+              BorderThickness="1"
+              Padding="12">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border Grid.Column="0"
+                  Width="38" Height="38"
+                  CornerRadius="10"
+                  Background="#383047"
+                  BorderBrush="#26c2baff"
+                  BorderThickness="1"
+                  VerticalAlignment="Center"
+                  Margin="0,0,12,0">
+            <Path Width="18" Height="18"
+                  Stretch="Uniform"
+                  Stroke="#e1d1ff"
+                  StrokeThickness="1.7"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  Data="M 6,3 H 14 L 18,7 V 21 H 6 Z M 14,3 V 8 H 18 M 9,15 L 11,17 L 15,13" />
+          </Border>
+
+          <StackPanel Grid.Column="1"
+                      VerticalAlignment="Center"
+                      Spacing="3"
+                      Margin="0,0,12,0">
+            <TextBlock x:Name="FilenameText"
+                       FontFamily="{StaticResource HeadingFont}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       TextWrapping="Wrap"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="SubtitleText"
+                       FontSize="12"
+                       Foreground="#c5bdce"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Border x:Name="DragFileHandle"
+                  Grid.Column="2"
+                  VerticalAlignment="Center"
+                  CornerRadius="8"
+                  Background="#352b43"
+                  BorderBrush="#77658d"
+                  BorderThickness="1"
+                  Padding="10,7"
+                  Cursor="Hand"
+                  ToolTip.Tip="Drag the completed file into Explorer or another app"
+                  PointerPressed="OnDragPointerPressed"
+                  PointerMoved="OnDragPointerMoved"
+                  PointerReleased="OnDragPointerReleased">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="⠿"
+                         FontSize="15"
+                         Foreground="{StaticResource AccentLavenderSoftBrush}"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="Drag file"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Saved File Path Well -->
+      <Border Classes="weave-well"
+              CornerRadius="10"
+              Padding="10">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0"
+                      VerticalAlignment="Center"
+                      Spacing="3"
+                      Margin="0,0,10,0">
+            <TextBlock Text="Saved file path"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Foreground="#ded3e6" />
+            <TextBlock x:Name="PathText"
+                       FontSize="12"
+                       Foreground="#c5bdce"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+
+          <Button x:Name="CopyPathButton"
+                  Grid.Column="1"
+                  VerticalAlignment="Center"
+                  Classes="weave weave-matte"
+                  Height="30"
+                  FontSize="12"
+                  Content="Copy file path"
+                  Click="OnCopyPathClicked" />
+        </Grid>
+      </Border>
+
+      <TextBlock x:Name="ErrorText"
+                 IsVisible="False"
+                 FontSize="12"
+                 Foreground="{StaticResource StatusRoseBrush}"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto">
+      <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Classes="weave weave-primary"
+                Height="32"
+                FontSize="12"
+                Margin="0,0,8,0"
+                Content="Open"
+                Click="OnOpenClicked" />
+        <Button Classes="weave weave-matte"
+                Height="32"
+                FontSize="12"
+                Margin="0,0,8,0"
+                Content="Open folder"
+                Click="OnOpenFolderClicked" />
+        <Button x:Name="OpenWithButton"
+                Classes="weave weave-matte"
+                Height="32"
+                FontSize="12"
+                Margin="0,0,8,0"
+                Content="Open with"
+                Click="OnOpenWithClicked" />
+      </WrapPanel>
+
+      <Button Grid.Column="1"
+              Classes="weave"
+              Height="32"
+              FontSize="12"
+              VerticalAlignment="Top"
+              Content="Close"
+              IsCancel="True"
+              Click="OnCloseFooterClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

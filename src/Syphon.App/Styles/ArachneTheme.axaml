@@ -1,0 +1,462 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:win="using:Syphon.App.Windows"
+        xmlns:ctrl="using:Syphon.App.Controls">
+  <Styles.Resources>
+    <FontFamily x:Key="BodyFont">avares://Syphon/Assets/Fonts#Chivo</FontFamily>
+    <FontFamily x:Key="HeadingFont">avares://Syphon/Assets/Fonts#Zalando Sans Expanded</FontFamily>
+
+    <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#29292c" />
+      <GradientStop Offset="1" Color="#202022" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SurfaceBorderBrush" Color="#595460" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="#18ffffff" />
+    <SolidColorBrush x:Key="WellBackgroundBrush" Color="#171719" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#19181d" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#eeeaf2" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#b6afbf" />
+    <SolidColorBrush x:Key="AccentLavenderBrush" Color="#8f85f0" />
+    <SolidColorBrush x:Key="AccentLavenderSoftBrush" Color="#c2baff" />
+    <SolidColorBrush x:Key="StatusEmeraldBrush" Color="#6ee7b7" />
+    <SolidColorBrush x:Key="StatusRoseBrush" Color="#ffb8c2" />
+
+    <ImageBrush x:Key="SurfaceGrainBrush"
+                Source="avares://Syphon/Assets/Textures/noise-lines.png"
+                TileMode="Tile"
+                Stretch="Fill"
+                DestinationRect="0,0,100,100"
+                Opacity="0.10" />
+
+    <DrawingBrush x:Key="WovenWellBrush" TileMode="Tile" DestinationRect="0,0,6,6" SourceRect="0,0,6,6">
+      <DrawingBrush.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#b8121116">
+            <GeometryDrawing.Geometry>
+              <RectangleGeometry Rect="0,0,6,6" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <GeometryDrawing>
+            <GeometryDrawing.Pen>
+              <Pen Brush="#47000000" Thickness="1" />
+            </GeometryDrawing.Pen>
+            <GeometryDrawing.Geometry>
+              <LineGeometry StartPoint="0,0" EndPoint="6,6" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <GeometryDrawing>
+            <GeometryDrawing.Pen>
+              <Pen Brush="#09c2baff" Thickness="1" />
+            </GeometryDrawing.Pen>
+            <GeometryDrawing.Geometry>
+              <LineGeometry StartPoint="0,6" EndPoint="6,0" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+        </DrawingGroup>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <ImageBrush x:Key="ShadedTextureBrush"
+                Source="avares://Syphon/Assets/Textures/diagonal-noise.png"
+                TileMode="Tile"
+                Stretch="Fill"
+                DestinationRect="0,0,60,59"
+                Opacity="0.10" />
+
+    <SolidColorBrush x:Key="EtchedRowBackgroundBrush" Color="#7a100f14" />
+
+    <LinearGradientBrush x:Key="PressedRimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#88000000" />
+      <GradientStop Offset="0.85" Color="#45000000" />
+      <GradientStop Offset="1" Color="#18ffffff" />
+    </LinearGradientBrush>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="PopupRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TransparencyLevelHint" Value="Transparent" />
+    <Setter Property="TransparencyBackgroundFallback" Value="Transparent" />
+  </Style>
+
+  <Style Selector="ctrl|EngravedText">
+    <Setter Property="Foreground" Value="#e0b6aec6" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid>
+          <TextBlock Margin="-1.5,-1.5,1.5,1.5"
+                     Text="{TemplateBinding Text}"
+                     TextTrimming="CharacterEllipsis"
+                     FontFamily="{TemplateBinding FontFamily}"
+                     FontSize="{TemplateBinding FontSize}"
+                     FontWeight="{TemplateBinding FontWeight}"
+                     Foreground="#fa000000"
+                     IsHitTestVisible="False" />
+          <TextBlock Margin="1.5,1.5,-1.5,-1.5"
+                     Text="{TemplateBinding Text}"
+                     TextTrimming="CharacterEllipsis"
+                     FontFamily="{TemplateBinding FontFamily}"
+                     FontSize="{TemplateBinding FontSize}"
+                     FontWeight="{TemplateBinding FontWeight}"
+                     Foreground="#1affffff"
+                     IsHitTestVisible="False" />
+          <TextBlock Text="{TemplateBinding Text}"
+                     TextTrimming="CharacterEllipsis"
+                     FontFamily="{TemplateBinding FontFamily}"
+                     FontSize="{TemplateBinding FontSize}"
+                     FontWeight="{TemplateBinding FontWeight}"
+                     Foreground="{TemplateBinding Foreground}" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.arachne-surface">
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{StaticResource SurfaceBorderBrush}" />
+    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+    <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
+  </Style>
+
+  <Style Selector="Border.weave-card">
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Background" Value="{StaticResource WovenWellBrush}" />
+    <Setter Property="BorderBrush" Value="#6b000000" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="inset 0 1.5 4.5 0 #80000000, 0 1 0 0 #0dffffff" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+
+  <Style Selector="Border.weave-well">
+    <Setter Property="Background" Value="{StaticResource WovenWellBrush}" />
+    <Setter Property="BorderBrush" Value="#6b000000" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BoxShadow" Value="inset 0 1.5 4.5 0 #80000000, 0 1 0 0 #0dffffff" />
+  </Style>
+
+  <Style Selector="Border.etched-row">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Background" Value="{StaticResource EtchedRowBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="#12ffffff" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="inset 0 1 0 0 #6b000000, 0 1 0 0 #13ffffff" />
+    <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
+  </Style>
+
+  <!-- Unified Weave Buttons (Pressed Slate) -->
+  <Style Selector="Button.weave">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="#1b1a20" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="#e6dad4e6" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.weave:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#25232b" />
+    <Setter Property="BorderBrush" Value="#30ffffff" />
+  </Style>
+  <Style Selector="Button.weave:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#141318" />
+  </Style>
+  <Style Selector="Button.weave:focus-visible">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+
+  <Style Selector="Button.weave-primary">
+    <Setter Property="Background" Value="#463b61" />
+    <Setter Property="BorderBrush" Value="#aa95e3" />
+    <Setter Property="Foreground" Value="#ffffff" />
+  </Style>
+  <Style Selector="Button.weave-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#534674" />
+    <Setter Property="BorderBrush" Value="#c2baff" />
+  </Style>
+  <Style Selector="Button.weave-primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#27232e" />
+  </Style>
+
+  <Style Selector="Button.weave-danger">
+    <Setter Property="Background" Value="#542833" />
+    <Setter Property="BorderBrush" Value="#e07c8f" />
+    <Setter Property="Foreground" Value="#ffffff" />
+  </Style>
+  <Style Selector="Button.weave-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#6b3140" />
+    <Setter Property="BorderBrush" Value="#f096a7" />
+  </Style>
+  <Style Selector="Button.weave-danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#3b1c24" />
+  </Style>
+
+  <Style Selector="Button.weave-matte">
+    <Setter Property="Background" Value="#1b1a20" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+  </Style>
+
+  <Style Selector="Button.weave-flush">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.weave-flush:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#18ffffff" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+
+  <Style Selector="Button.weave-icon">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+
+  <!-- Nav Rail Pills (Pressed Socket Discs) -->
+  <Style Selector="Button.nav-pill">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Background" Value="#17161c" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="#b0a8be" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.nav-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#25232b" />
+    <Setter Property="BorderBrush" Value="#28ffffff" />
+  </Style>
+  <Style Selector="Button.nav-pill.selected">
+    <Setter Property="Background" Value="#463b61" />
+    <Setter Property="BorderBrush" Value="#80c2baff" />
+    <Setter Property="Foreground" Value="#ffffff" />
+  </Style>
+  <Style Selector="Button.nav-pill.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#534674" />
+    <Setter Property="BorderBrush" Value="#aac2baff" />
+  </Style>
+
+  <!-- Circular Pressed Socket Disc Buttons -->
+  <Style Selector="Button.socket-btn">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="#17161c" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.socket-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#25232b" />
+    <Setter Property="BorderBrush" Value="#28ffffff" />
+  </Style>
+  <Style Selector="Button.socket-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#111015" />
+  </Style>
+  <Style Selector="Button.socket-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!-- Unified TextBox (Pressed Slate) -->
+  <Style Selector="TextBox.weave">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="#16151b" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="CaretBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+    <Setter Property="SelectionBrush" Value="#558f85f0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox.weave:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <!-- Unified ComboBox (Pressed Slate + Etched Split Accent Popup) -->
+  <Style Selector="ComboBox.weave">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="#1b1a20" />
+    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ComboBox.weave:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="#25232b" />
+    <Setter Property="BorderBrush" Value="#30ffffff" />
+  </Style>
+  <Style Selector="ComboBox.weave:pressed /template/ Border#Background">
+    <Setter Property="Background" Value="#141318" />
+  </Style>
+  <Style Selector="ComboBox.weave /template/ Border#PopupBorder">
+    <Setter Property="Background" Value="#141318" />
+    <Setter Property="BorderBrush" Value="#18ffffff" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
+  </Style>
+  <Style Selector="ComboBox.weave ComboBoxItem">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Foreground" Value="#b0a8be" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="3,0,0,0" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ComboBox.weave ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14ffffff" />
+    <Setter Property="Foreground" Value="#eeeaf2" />
+  </Style>
+  <Style Selector="ComboBox.weave ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#248f85f0" />
+    <Setter Property="BorderBrush" Value="#8f85f0" />
+    <Setter Property="Foreground" Value="#eeeaf2" />
+  </Style>
+  <Style Selector="ComboBox.weave ComboBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#328f85f0" />
+    <Setter Property="BorderBrush" Value="#c2baff" />
+    <Setter Property="Foreground" Value="#ffffff" />
+  </Style>
+
+  <!-- Etched Dark Context Menus -->
+  <Style Selector="MenuFlyoutPresenter">
+    <Setter Property="Background" Value="#141318" />
+    <Setter Property="BorderBrush" Value="#18ffffff" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="4" />
+  </Style>
+  <Style Selector="MenuFlyoutPresenter MenuItem">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Foreground" Value="#dad4e6" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="MenuFlyoutPresenter MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#16ffffff" />
+  </Style>
+
+  <!-- Matte Lavender CheckBox (matches Etched Channel Panel) -->
+  <Style Selector="CheckBox /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="#16151b" />
+    <Setter Property="BorderBrush" Value="#28ffffff" />
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+  <Style Selector="CheckBox:pointerover /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="#1f1d26" />
+    <Setter Property="BorderBrush" Value="#48ffffff" />
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="#388f85f0" />
+    <Setter Property="BorderBrush" Value="#8cc2baff" />
+  </Style>
+  <Style Selector="CheckBox:checked:pointerover /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="#4d8f85f0" />
+    <Setter Property="BorderBrush" Value="#b3c2baff" />
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
+    <Setter Property="Fill" Value="#d6cffc" />
+  </Style>
+
+  <!-- Unified ToggleSwitch -->
+  <Style Selector="ToggleSwitch.weave">
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="OnContent" Value="" />
+    <Setter Property="OffContent" Value="" />
+  </Style>
+  <Style Selector="ToggleSwitch.weave:checked /template/ Border#SwitchKnobBounds">
+    <Setter Property="Background" Value="{StaticResource AccentLavenderBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+  </Style>
+
+  <!-- Frameless DialogWindow Chrome Template -->
+  <Style Selector="win|DialogWindow">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Classes="arachne-surface" CornerRadius="18">
+          <VisualLayerManager>
+            <Grid>
+              <Border Background="{StaticResource SurfaceGrainBrush}"
+                      IsHitTestVisible="False" />
+              <Grid RowDefinitions="48,*,Auto">
+              <Grid x:Name="PART_Header"
+                    Grid.Row="0"
+                    ColumnDefinitions="*,Auto"
+                    Background="Transparent">
+                <TextBlock Grid.Column="0"
+                           Margin="16,0,8,0"
+                           VerticalAlignment="Center"
+                           Text="{TemplateBinding Title}"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <Button x:Name="PART_CloseButton"
+                        Grid.Column="1"
+                        Classes="weave weave-icon weave-flush"
+                        Margin="0,0,12,0"
+                        VerticalAlignment="Center"
+                        ToolTip.Tip="Close">
+                  <Path Width="10" Height="10"
+                        Stretch="Uniform"
+                        Stroke="{StaticResource TextPrimaryBrush}"
+                        StrokeThickness="1.6"
+                        StrokeLineCap="Round"
+                        Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+                </Button>
+                <Border Grid.ColumnSpan="2"
+                        VerticalAlignment="Bottom"
+                        Height="1"
+                        Background="{StaticResource HairlineBrush}" />
+              </Grid>
+
+              <ScrollViewer Grid.Row="1"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                <ContentPresenter Margin="16"
+                                  Content="{TemplateBinding BodyContent}" />
+              </ScrollViewer>
+
+              <StackPanel Grid.Row="2"
+                          IsVisible="{TemplateBinding FooterContent, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <Border Height="1"
+                        Margin="16,0"
+                        Background="{StaticResource HairlineBrush}" />
+                <ContentPresenter Margin="16,12"
+                                  Content="{TemplateBinding FooterContent}" />
+              </StackPanel>
+              </Grid>
+            </Grid>
+          </VisualLayerManager>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+</Styles>

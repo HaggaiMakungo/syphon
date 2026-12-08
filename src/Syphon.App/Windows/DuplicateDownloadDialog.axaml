@@ -1,0 +1,74 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.DuplicateDownloadDialog"
+                    Title="Duplicate download"
+                    Width="460">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="12">
+      <TextBlock x:Name="HeadlineText"
+                 FontFamily="{StaticResource HeadingFont}"
+                 FontSize="15"
+                 FontWeight="SemiBold"
+                 Foreground="{StaticResource TextPrimaryBrush}"
+                 TextWrapping="Wrap" />
+
+      <Border Classes="weave-well"
+              CornerRadius="12"
+              Padding="12">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="FilenameText"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="FolderText"
+                     FontSize="11.5"
+                     Foreground="{StaticResource TextMutedBrush}"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="DetailText"
+                     FontSize="12"
+                     Foreground="{StaticResource AccentLavenderSoftBrush}"
+                     TextWrapping="Wrap"
+                     Margin="0,4,0,0" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="8">
+        <Button x:Name="UseExistingButton"
+                Classes="weave weave-matte"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left"
+                Content="Use existing download"
+                Click="OnUseExistingClicked" />
+        <Button x:Name="SaveNumberedButton"
+                Classes="weave weave-primary"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left"
+                Content="Save a numbered copy"
+                Click="OnSaveNumberedClicked" />
+        <Button x:Name="ReplaceButton"
+                Classes="weave weave-matte"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left"
+                Content="Replace existing file after download verifies"
+                Click="OnReplaceClicked" />
+      </StackPanel>
+
+      <CheckBox x:Name="RememberCheckBox"
+                Content="Remember this choice for future duplicates"
+                FontSize="12.5"
+                Foreground="{StaticResource TextPrimaryBrush}" />
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto">
+      <Button Grid.Column="1"
+              Classes="weave"
+              Content="Cancel"
+              IsCancel="True"
+              Click="OnCancelClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

@@ -1,0 +1,104 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.BrowserConnectionDialog"
+                    Title="Connect your browser"
+                    Width="480">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="12">
+      <TextBlock Text="Set up browser integration"
+                 FontFamily="{StaticResource HeadingFont}"
+                 FontSize="16"
+                 FontWeight="SemiBold"
+                 Foreground="{StaticResource TextPrimaryBrush}" />
+
+      <!-- Browser Picker -->
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="ChromeButton"
+                Classes="weave weave-primary"
+                Height="32"
+                Content="Chrome"
+                Click="OnChromeClicked" />
+        <Button x:Name="EdgeButton"
+                Classes="weave weave-matte"
+                Height="32"
+                Content="Edge"
+                Click="OnEdgeClicked" />
+      </StackPanel>
+
+      <!-- Setup Steps Card -->
+      <Border Classes="weave-well" CornerRadius="12" Padding="12">
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="StepsTitle"
+                     Text="Chrome setup"
+                     FontSize="13"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AccentLavenderSoftBrush}" />
+          <TextBlock x:Name="Step1Text" FontSize="12" Foreground="#c5bdce" TextWrapping="Wrap" />
+          <TextBlock Text="2. Turn on Developer mode." FontSize="12" Foreground="#c5bdce" TextWrapping="Wrap" />
+          <TextBlock Text="3. Choose Load unpacked and select the Syphon extension folder below." FontSize="12" Foreground="#c5bdce" TextWrapping="Wrap" />
+          <TextBlock Text="4. Open the Syphon extension and click Check connection." FontSize="12" Foreground="#c5bdce" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <!-- Browser Extensions Address -->
+      <Border Classes="weave-well" CornerRadius="10" Padding="10">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="2">
+            <TextBlock Text="Extensions page" FontSize="11" FontWeight="Bold" Foreground="#ded3e6" />
+            <TextBlock x:Name="AddressText" FontSize="12" Foreground="#c5bdce" />
+          </StackPanel>
+          <Button Grid.Column="1"
+                  Classes="weave weave-matte"
+                  Height="30"
+                  FontSize="12"
+                  Content="Copy address"
+                  Click="OnCopyAddressClicked" />
+        </Grid>
+      </Border>
+
+      <!-- Extension Folder -->
+      <Border Classes="weave-well" CornerRadius="10" Padding="10">
+        <StackPanel Spacing="8">
+          <StackPanel Spacing="2">
+            <TextBlock Text="Extension folder" FontSize="11" FontWeight="Bold" Foreground="#ded3e6" />
+            <TextBlock x:Name="FolderPathText"
+                       FontSize="12"
+                       Foreground="#c5bdce"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="OpenFolderButton"
+                    Classes="weave weave-matte"
+                    Height="30"
+                    FontSize="12"
+                    Content="Open folder"
+                    Click="OnOpenFolderClicked" />
+            <Button x:Name="CopyFolderButton"
+                    Classes="weave weave-matte"
+                    Height="30"
+                    FontSize="12"
+                    Content="Copy folder path"
+                    Click="OnCopyFolderClicked" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <TextBlock x:Name="FeedbackText"
+                 IsVisible="False"
+                 FontSize="12"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto">
+      <Button Grid.Column="1"
+              Classes="weave"
+              Height="32"
+              Content="Close"
+              IsCancel="True"
+              Click="OnCloseClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>
