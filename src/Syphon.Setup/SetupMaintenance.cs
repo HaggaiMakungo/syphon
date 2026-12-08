@@ -13,7 +13,7 @@ internal sealed class SetupRegistry : ISetupRegistry
  public string? Read(RegistryHive hive,string key,string name){using var registry=RegistryKey.OpenBaseKey(hive,RegistryView.Registry64);using var entry=registry.OpenSubKey(key);return entry?.GetValue(name) as string;}
  public void Delete(RegistryHive hive,string key){using var registry=RegistryKey.OpenBaseKey(hive,RegistryView.Registry64);registry.DeleteSubKey(key,false);}
 }
-internal sealed record CleanupRegistration(RegistryHive Hive,string Key,string Description);
+internal sealed record CleanupRegistration(RegistryHive Hive,string Key,string Description,string Root="",string Version="");
 internal sealed class SetupMaintenance
 {
  internal const string UninstallKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Syphon.Desktop";
@@ -45,11 +45,11 @@ internal sealed class SetupMaintenance
   foreach(var hive in Hives){
    var location=registry.Read(hive,UninstallKey,"InstallLocation");
    if(location is not null&&Path.IsPathFullyQualified(location)){
-    try{var root=Normalize(location);if(KnownRoot(root)&&AbsentInstallation(root)&&registry.Read(hive,UninstallKey,"DisplayName")=="Syphon"&&string.Equals(registry.Read(hive,UninstallKey,"UninstallString"),UninstallCommand(root),StringComparison.OrdinalIgnoreCase))result.Add(new(hive,UninstallKey,"Broken Syphon entry in Windows Installed apps"));}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
+    try{var root=Normalize(location);if(KnownRoot(root)&&AbsentInstallation(root)&&registry.Read(hive,UninstallKey,"DisplayName")=="Syphon"&&string.Equals(registry.Read(hive,UninstallKey,"UninstallString"),UninstallCommand(root),StringComparison.OrdinalIgnoreCase))result.Add(new(hive,UninstallKey,"Broken Syphon entry in Windows Installed apps",root,registry.Read(hive,UninstallKey,"DisplayVersion")??""));}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
    }
    foreach(var root in knownRoots){
     try{if(!AbsentInstallation(root))continue;var manifest=Path.Combine(root,"host","com.syphon.downloads.json");if(Present(manifest))continue;
-     foreach(var key in HostKeys)if(string.Equals(registry.Read(hive,key,""),manifest,StringComparison.OrdinalIgnoreCase))result.Add(new(hive,key,"Broken "+(key.Contains("Chrome")?"Chrome":"Edge")+" connection to the missing installation"));
+     foreach(var key in HostKeys)if(string.Equals(registry.Read(hive,key,""),manifest,StringComparison.OrdinalIgnoreCase))result.Add(new(hive,key,"Broken "+(key.Contains("Chrome")?"Chrome":"Edge")+" connection to the missing installation",root));
     }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
    }
   }

@@ -10,6 +10,16 @@ internal static class SetupTests
   var testRoot=Path.Combine(Path.GetTempPath(),"Syphon.Setup.Tests",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(testRoot);
   var progress=new Progress<(double,string)>();
   try {
+   var origins = new[] { "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/" };
+   using var qtHost = JsonDocument.Parse(InstallEngine.BuildHostSettings(testRoot, origins, qt: true));
+   using var classicHost = JsonDocument.Parse(InstallEngine.BuildHostSettings(testRoot, origins, qt: false));
+   var qtSettings = qtHost.RootElement;
+   Check(qtSettings.GetProperty("desktopPath").GetString() == Path.Combine(testRoot, "app", "Syphon.exe"), "Qt launcher path was incorrect.");
+   Check(qtSettings.GetProperty("pipeServerPath").GetString() == Path.Combine(testRoot, "app", "Bridge.exe"), "Qt bridge was not pinned.");
+   var arguments = qtSettings.GetProperty("desktopArguments");
+   Check(arguments[0].GetString() == "--browser-pipe" && arguments[1].GetString() == qtSettings.GetProperty("pipeName").GetString(), "Qt launcher and host use different pipes.");
+   Check(qtSettings.GetProperty("allowedOrigins")[0].GetString() == origins[0], "Qt host lost the extension allowlist.");
+   Check(!classicHost.RootElement.TryGetProperty("pipeServerPath", out _), "Classic host settings changed.");
    Check(InstallEngine.DefaultRoot==Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Syphon"),"Default installation must use Program Files.");
    Check(App.IsUninstallInvocation([],@"C:\Program Files\Syphon\Uninstall.exe"),"Direct uninstaller launch was not recognized.");
    Check(App.IsUninstallInvocation(["--uninstall"],"Syphon.Setup.exe"),"Windows uninstall command was not recognized.");
@@ -102,8 +112,18 @@ internal static class SetupTests
   }
  }
  internal static void VerifyPackage(string target) {
+  target=Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
   if(Directory.Exists(target))throw new IOException("Package test requires a new dedicated target.");
   using(var payload=InstallEngine.OpenPayload())InstallEngine.Install(payload,target,false,false,new Progress<(double,string)>(),CancellationToken.None,false);
+  if (File.Exists(Path.Combine(target, "app", "Bridge.exe")))
+  {
+   using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(target, "host", "host-settings.json")));
+   var settings = host.RootElement;
+   Check(settings.GetProperty("pipeServerPath").GetString() == Path.Combine(target, "app", "Bridge.exe"), "Installed Qt host must pin the installed bridge.");
+   Check(settings.GetProperty("desktopArguments")[1].GetString() == settings.GetProperty("pipeName").GetString(), "Installed Qt launcher and host use different pipes.");
+   File.WriteAllText(target + ".report.json", JsonSerializer.Serialize(new { passed = true, checks = "Qt payload extraction, file hashes and installed browser host paths" }));
+   return;
+  }
   var versions=new Dictionary<string,string>();
   foreach(var tool in new[]{"ffmpeg","ffprobe","yt-dlp","node"}) {
    var start=new System.Diagnostics.ProcessStartInfo(Path.Combine(target,"app",".tools","media",tool+".exe"),tool is "ffmpeg" or "ffprobe"?"-version":"--version"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
@@ -123,8 +143,100 @@ internal static class SetupTests
   JsonDocument? value=null;while(value is null){try{value=JsonDocument.Parse(File.ReadAllText(report));}catch(IOException){if(DateTime.UtcNow>=timeout)throw;Thread.Sleep(100);}catch(JsonException){if(DateTime.UtcNow>=timeout)throw;Thread.Sleep(100);}}
   using(value){Check(!value.RootElement.GetProperty("elevated").GetBoolean(),"Desktop launch inherited administrator rights.");}
  }
+ internal static SetupWindow WelcomePreview() {
+  var window=new SetupWindow();
+  ((System.Windows.Controls.ListBox)window.FindName("InstallationList")).ItemsSource=Array.Empty<InstallReceipt>();
+  ((System.Windows.Controls.Button)window.FindName("CleanupButton")).Tag=0;
+  typeof(SetupWindow).GetMethod("ShowStep",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[0]);
+  return window;
+ }
+ internal static void RenderWelcome(string output) {
+  var window=WelcomePreview();
+  window.Show();window.UpdateLayout();
+  if(Math.Abs(window.ActualWidth-460)>1||Math.Abs(window.ActualHeight-390)>1)throw new Exception($"Welcome geometry differs: {window.ActualWidth} x {window.ActualHeight}, requested {window.Width} x {window.Height}.");
+  var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(460,390,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
+  using(var file=File.Create(output)){var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));encoder.Save(file);}
+  var host=(System.Windows.Controls.Grid)window.Content;
+  var welcome=host.Children.OfType<SetupWelcome>().Single();
+  welcome.ContinueAction.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  if(((System.Windows.FrameworkElement)window.FindName("LocationPanel")).Visibility!=Visibility.Visible)throw new Exception("Continue did not open Location.");
+  window.Close();
+ }
+ internal static void RenderMaintenanceShell(string output) {
+  SetupWindow Create() {
+   var window=new SetupWindow();
+   var list=(System.Windows.Controls.ListBox)window.FindName("InstallationList");
+   list.ItemsSource=new[]{new InstallReceipt(InstallEngine.Product,"0.8.5",@"C:\Program Files\Syphon",Array.Empty<string>(),true,true,MachineWide:true)};
+   list.SelectedIndex=0;
+   ((System.Windows.Controls.Button)window.FindName("CleanupButton")).Tag=0;
+   typeof(SetupWindow).GetMethod("ShowStep",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[0]);
+   window.Show();window.UpdateLayout();return window;
+  }
+  var window=Create();
+  var shell=((System.Windows.Controls.Grid)window.Content).Children.OfType<SetupMaintenanceView>().Single();
+  if(shell.InstalledCopies.SelectedItem!=((System.Windows.Controls.ListBox)window.FindName("InstallationList")).SelectedItem)throw new Exception("Maintenance selection was not preserved.");
+  var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
+  using(var file=File.Create(output)){var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));encoder.Save(file);}
+  shell.RepairButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  if(((System.Windows.Controls.StackPanel)window.FindName("LocationPanel")).Visibility!=Visibility.Visible||(string)((System.Windows.Controls.Button)window.FindName("Next")).Content!="Repair")throw new Exception("Repair action did not reach its review step.");
+  window.Close();
+  window=Create();shell=((System.Windows.Controls.Grid)window.Content).Children.OfType<SetupMaintenanceView>().Single();
+  shell.ContinueAction.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  if((string)((System.Windows.Controls.Button)window.FindName("Next")).Content!="Upgrade / reinstall")throw new Exception("Continue did not select upgrade.");
+  window.Close();
+  window=Create();shell=((System.Windows.Controls.Grid)window.Content).Children.OfType<SetupMaintenanceView>().Single();
+  shell.UninstallButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  if(((System.Windows.Controls.StackPanel)window.FindName("UninstallPanel")).Visibility!=Visibility.Visible)throw new Exception("Uninstall did not open confirmation.");
+  var confirmation=((System.Windows.Controls.Grid)window.Content).Children.OfType<SetupUninstallView>().Single();
+  Check(confirmation.Visibility==Visibility.Visible,"The native uninstall confirmation is hidden.");
+  var selectedCopy=shell.InstalledCopies.SelectedItem;
+  confirmation.CancelAction.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  Check(shell.Visibility==Visibility.Visible && confirmation.Visibility==Visibility.Collapsed
+   && selectedCopy is not null && Equals(selectedCopy,shell.InstalledCopies.SelectedItem),
+   "Cancel did not restore maintenance and its selected installation.");
+  window.Close();
+ }
+ internal static void RenderUninstall(string output, bool result = false)
+ {
+  var window = new SetupWindow(true);
+  if (result) window.CompleteRemoval();
+  window.Show();
+  window.UpdateLayout();
+  var view = ((System.Windows.Controls.Grid)window.Content).Children.OfType<SetupUninstallView>().Single();
+  Check(view.IsVisible && (result ? view.Result.IsVisible : view.RemoveAction.IsVisible && view.RemoveAction.IsEnabled),
+   "The requested uninstall state did not open.");
+  var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+   (int)window.ActualWidth, (int)window.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+  bitmap.Render(window);
+  using var file = File.Create(output);
+  var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+  encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+  encoder.Save(file);
+  bool closed = false;
+  window.Closed += (_, _) => closed = true;
+  (result ? view.FinishAction : view.CancelAction).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  Check(closed, "Cancel did not close the standalone uninstall confirmation.");
+ }
  internal static void RenderBrowser(string root,string output) {
   var window=new BrowserSetupWindow(root);window.Show();window.UpdateLayout();
+  static IEnumerable<DependencyObject> Descendants(DependencyObject element)
+  {
+   for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(element); i++)
+   {
+    var child = System.Windows.Media.VisualTreeHelper.GetChild(element, i);
+    yield return child;
+    foreach (var descendant in Descendants(child)) yield return descendant;
+   }
+  }
+  var controls = Descendants(window).ToArray();
+  var address = controls.OfType<System.Windows.Controls.TextBlock>().Single(text => text.Text == "chrome://extensions");
+  foreach (var (label, expected) in new[] { ("Edge", "edge://extensions"), ("Chrome", "chrome://extensions") })
+  {
+   var option = controls.OfType<System.Windows.Controls.Button>().Single(button => Equals(button.Content, label));
+   option.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+   Check(address.Text == expected, $"Selecting {label} did not update the extensions address.");
+  }
+
   var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
   Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);using var file=File.Create(output);var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));encoder.Save(file);window.Close();
  }

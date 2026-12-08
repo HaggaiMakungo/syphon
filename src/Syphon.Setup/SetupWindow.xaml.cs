@@ -13,7 +13,8 @@ namespace Syphon.Setup;
 public partial class SetupWindow : Window
 {
  internal Action<string> LaunchInstalledApp {get;set;}=SetupAppLauncher.Open;
- private int step;private bool busy;private bool uninstall;private readonly SetupMaintenance maintenance;private InstallReceipt? maintenanceReceipt;private bool repair;private string? removalRoot;private string installedRoot="";private readonly CancellationTokenSource cancellation=new();
+ private bool hadPreviousInstallation;
+ private int step;private bool busy;private bool uninstall;private readonly SetupMaintenance maintenance;private InstallReceipt? maintenanceReceipt;private bool repair;private string? removalRoot;private string? helperRemovalRoot;private string installedRoot="";private readonly CancellationTokenSource cancellation=new();
  public SetupWindow(bool uninstall=false):this(uninstall,new SetupMaintenance()){}
  internal SetupWindow(bool uninstall,SetupMaintenance maintenance) {
   this.maintenance=maintenance;InitializeComponent();this.uninstall=uninstall;
@@ -47,6 +48,7 @@ public partial class SetupWindow : Window
    if(step==1&&maintenanceReceipt is not null){Heading.Text=repair?"Repair Syphon":"Upgrade or reinstall Syphon";Subtitle.Text=$"Installed: {maintenanceReceipt.Version} · Package: {PackageVersion}";}
    if(step==2&&maintenanceReceipt is not null){Heading.Text=repair?"Repairing Syphon":"Updating Syphon";}
    if(step==4&&maintenanceReceipt is not null){Heading.Text=repair?"Syphon has been repaired":"Syphon has been updated";Subtitle.Text="Your downloads, history and preferences were preserved.";FinishNote.Text="Open Syphon now, or finish setup and launch it later. Your previous browser connection choice was preserved.";}}
+  UpdateWelcomeShell();
  }
  private string PackageVersion=>typeof(SetupWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]??"this package";
  private void RefreshMaintenance() {
@@ -78,8 +80,8 @@ public partial class SetupWindow : Window
   ((TextBlock)((Border)Steps.Children[0]).Child).Text="○    Confirm removal";((TextBlock)((Border)Steps.Children[2]).Child).Text="○    Removing";((TextBlock)((Border)Steps.Children[4]).Child).Text="○    Done";ShowStep(0);
  }
  private void CleanupClick(object sender,RoutedEventArgs e) {
-  try{var count=maintenance.Cleanup();CleanupResult.Text=$"Cleaned {count} broken setup {(count==1?"entry":"entries")}. No personal files were changed.";CleanupButton.IsEnabled=false;CleanupSummary.Text="No folders or personal files were deleted. Other installations and development connections were left intact.";if(InstallationList.Items.Count==0){Heading.Text="Setup entries cleaned";Subtitle.Text="Continue below to install Syphon.";}Error.Visibility=Visibility.Collapsed;}
-  catch(Exception ex){Error.Text="Cleanup stopped: "+ex.Message;Error.Visibility=Visibility.Visible;}
+  try{var count=maintenance.Cleanup();CleanupResult.Text=$"Cleaned {count} broken setup {(count==1?"entry":"entries")}. No personal files were changed.";CleanupButton.IsEnabled=false;cleanupReceipt=true;cleanupShell?.ShowReceipt(count);CleanupSummary.Text="No folders or personal files were deleted. Other installations and development connections were left intact.";if(InstallationList.Items.Count==0){Heading.Text="Setup entries cleaned";Subtitle.Text="Continue below to install Syphon.";}Error.Visibility=Visibility.Collapsed;}
+  catch(Exception ex){Error.Text="Cleanup stopped: "+ex.Message;Error.Visibility=Visibility.Visible;cleanupShell?.ShowError(Error.Text);}
  }
  private void DragHeader(object sender,MouseButtonEventArgs e){if(e.ChangedButton==MouseButton.Left)DragMove();}
  private void BrowseClick(object sender,RoutedEventArgs e){var picker=new OpenFolderDialog{Title="Choose the Syphon installation folder"};if(picker.ShowDialog(this)==true)Location.Text=picker.FolderName;}
@@ -97,13 +99,14 @@ public partial class SetupWindow : Window
   if(!uninstall&&step==0){if(InstallationList.SelectedItem is InstallReceipt)PrepareMaintenance(false);else ShowStep(1);return;}
   try {
    var root=uninstall?Path.TrimEndingDirectorySeparator(Path.GetFullPath(removalRoot??AppContext.BaseDirectory)):InstallEngine.ValidateRoot(Location.Text.Trim());
+   hadPreviousInstallation = !uninstall && File.Exists(Path.Combine(root, InstallEngine.Marker));
    if(!uninstall&& !Environment.Is64BitOperatingSystem)throw new IOException("This installer requires 64-bit Windows.");
    if(uninstall){StartUninstallerCopy(root);return;}
    var browser=maintenanceReceipt?.Browser??false;var desktop=DesktopOption.IsChecked==true;
    ShowStep(2);busy=true;Next.IsEnabled=false;Back.IsEnabled=false;
    Status.Text="Verifying the installer and available space…";
-   await Task.Run(()=>{using var payload=InstallEngine.OpenPayload();using var zip=new ZipArchive(payload,ZipArchiveMode.Read);var needed=zip.Entries.Sum(f=>f.Length)+200L*1024*1024;var drive=new DriveInfo(Path.GetPathRoot(root)!);if(drive.AvailableFreeSpace<needed)throw new IOException($"Setup needs at least {needed/1048576:N0} MB free on this drive.");});
-   if(!WindowsIntegration.WebViewPresent()) {
+   var needsWebView=await Task.Run(()=>{using var payload=InstallEngine.OpenPayload();using var zip=new ZipArchive(payload,ZipArchiveMode.Read);var manifestEntry=zip.GetEntry("release-manifest.json")??throw new InvalidDataException("Package manifest missing.");if(manifestEntry.Length>2_000_000)throw new InvalidDataException("Package manifest is too large.");using var manifestStream=manifestEntry.Open();var manifest=System.Text.Json.JsonSerializer.Deserialize<PackageManifest>(manifestStream)??throw new InvalidDataException("Invalid package manifest.");var needed=manifest.Files.Values.Sum(f=>f.Length)+200L*1024*1024;var drive=new DriveInfo(Path.GetPathRoot(root)!);if(drive.AvailableFreeSpace<needed)throw new IOException($"Setup needs at least {needed/1048576:N0} MB free on this drive.");return zip.GetEntry("app/qml.exe") is null;});
+   if(needsWebView && !WindowsIntegration.WebViewPresent()) {
     Status.Text="Installing Microsoft WebView2. An internet connection is required…";Cancel.IsEnabled=false;
     await Task.Run(Prerequisites.EnsureWebView);Cancel.IsEnabled=true;
    }
@@ -113,7 +116,13 @@ public partial class SetupWindow : Window
 
   } catch(Exception ex) {
    busy=false;Next.IsEnabled=true;Back.IsEnabled=true;Cancel.IsEnabled=true;
-   ShowStep(uninstall?0:1);Error.Text=ex is OperationCanceledException?"Installation cancelled. Your previous installation was preserved. Close setup and run it again when ready.":ex.Message;Error.Visibility=Visibility.Visible;
+   if (ex is OperationCanceledException && cancellation.IsCancellationRequested)
+   {
+    ShowCancellationResult();
+    return;
+   }
+   ShowStep(uninstall?0:1);
+   Error.Text=ex.Message;Error.Visibility=Visibility.Visible;
    if(cancellation.IsCancellationRequested)Next.IsEnabled=false;
   }
  }
@@ -136,11 +145,23 @@ public partial class SetupWindow : Window
  internal void CompleteRemoval() {
   busy=false;Next.IsEnabled=true;Progress.Value=100;Percent.Text="100%";Status.Text="Syphon has been removed.";ShowStep(4);
   Heading.Text="Syphon has been removed";Subtitle.Text="Your downloads, history and preferences were preserved.";OpenSyphon.Visibility=Visibility.Collapsed;ExtensionHelp.Visibility=Visibility.Collapsed;
-  FinishNote.Text="The application and its shortcuts have been removed. You can close this window. Your browser extension can be removed separately in your browser.";FinishPath.Text="";Next.Content="Close";Next.Focus();
+  FinishNote.Text="The application and its shortcuts have been removed. You can close this window. Your browser extension can be removed separately in your browser.";FinishPath.Text="";Next.Content="Close";uninstallShell?.FinishAction.Focus();
  }
  internal void RemoveFrom(string root,int parentProcessId=0) {
+  helperRemovalRoot=root;
+  ShowStep(0);
   Next.Content="Uninstall";
-  Next.Click-=NextClick;Next.Click+=async (_,_)=>{if(step==4){Close();return;}if(busy)return;try{busy=true;Next.IsEnabled=false;Cancel.IsEnabled=false;ShowStep(2);Status.Text="Removing application files. Keeping your downloads and history…";await Task.Run(()=>{WaitForUninstallerExit(parentProcessId);InstallEngine.Uninstall(root);});CompleteRemoval();}catch(Exception ex){busy=false;Next.IsEnabled=true;Cancel.IsEnabled=true;Error.Text=ex.Message;Error.Visibility=Visibility.Visible;}};
+  Next.Click-=NextClick;Next.Click+=async (_,_)=>{if(step==4){Close();return;}if(busy)return;try{busy=true;Next.IsEnabled=false;Cancel.IsEnabled=false;ShowStep(2);Status.Text="Removing application files. Keeping your downloads and history…";await Task.Run(()=>{WaitForUninstallerExit(parentProcessId);InstallEngine.Uninstall(root);});CompleteRemoval();}catch(Exception ex){busy=false;ShowStep(0);Next.Content="Retry removal";Next.IsEnabled=true;Cancel.IsEnabled=true;if(uninstallShell is not null)uninstallShell.RemoveAction.Content="Retry removal";Error.Text=ex.Message;Error.Visibility=Visibility.Visible;}};
+ }
+ private async void CloseRunningSyphon(string root) {
+  if(busy)return;
+  busy=true;Next.IsEnabled=false;
+  Error.Text="Waiting for Syphon to save its downloads and close…";Error.Visibility=Visibility.Visible;
+  try {
+   await InstallEngine.CloseRunningAsync(root,cancellation.Token);
+   Error.Text="Syphon has closed. You can continue.";
+  } catch(Exception ex) { Error.Text=ex.Message; }
+  finally { busy=false;Next.IsEnabled=true; }
  }
  internal void ContinueConfirmedRemoval(){Loaded+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))),System.Windows.Threading.DispatcherPriority.ApplicationIdle);}
  private void BrowserChoiceChanged(object sender,RoutedEventArgs e){if(step==3)Next.IsEnabled=ReadyBrowser.IsChecked==true||SkipBrowser.IsChecked==true;}
@@ -154,7 +175,44 @@ public partial class SetupWindow : Window
  private void OpenExtensionsClick(object sender,RoutedEventArgs e){try{Process.Start(new ProcessStartInfo(ExtensionsFolder){UseShellExecute=true});}catch(Exception ex){Error.Text=ex.Message;Error.Visibility=Visibility.Visible;}}
  private void CopyExtensionsClick(object sender,RoutedEventArgs e){try{Clipboard.SetText(ExtensionsFolder);}catch(Exception ex){Error.Text=ex.Message;Error.Visibility=Visibility.Visible;}}
  private void ExtensionClick(object sender,RoutedEventArgs e){try{new BrowserSetupWindow(installedRoot){Owner=this}.ShowDialog();}catch(Exception ex){Error.Text=ex.Message;Error.Visibility=Visibility.Visible;}}
+ private void ShowCancellationResult()
+ {
+  installationCancelled = true;
+  ShowStep(-1);
+  locationShell?.CloseResult.Focus();
+ }
 #if SETUP_DIAGNOSTICS
- internal void RenderPreview(string destination){Loaded+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Directory.CreateDirectory(destination);ExtensionPath.Text=Path.Combine(InstallEngine.DefaultRoot,"Extensions");foreach(var i in (uninstall?new[]{0,2,4}:maintenanceReceipt is not null?new[]{0,1,2,4}:new[]{0,1,2,3,4})){if(uninstall&&i==4)CompleteRemoval();else ShowStep(i);UpdateLayout();var bitmap=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(this);using var output=File.Create(Path.Combine(destination,$"setup-{i}.png"));var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));encoder.Save(output);}Application.Current.Shutdown();}),System.Windows.Threading.DispatcherPriority.ApplicationIdle);}
+ internal void RenderPreview(string destination)
+ {
+  Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+  {
+   Directory.CreateDirectory(destination);
+   ExtensionPath.Text = Path.Combine(InstallEngine.DefaultRoot, "Extensions");
+   int[] stages = uninstall ? [0, 2, 4] : maintenanceReceipt is not null ? [0, 1, 2, 4] : [0, 1, 2, 3, 4];
+   foreach (var stage in stages)
+   {
+    if (uninstall && stage == 4) CompleteRemoval();
+    else ShowStep(stage);
+    Capture($"setup-{stage}.png");
+   }
+   if (!uninstall)
+   {
+    ShowCancellationResult();
+    Capture("setup-canceled.png");
+   }
+   Application.Current.Shutdown();
+  }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+  void Capture(string filename)
+  {
+   UpdateLayout();
+   var bitmap = new RenderTargetBitmap((int)ActualWidth, (int)ActualHeight, 96, 96, PixelFormats.Pbgra32);
+   bitmap.Render(this);
+   using var output = File.Create(Path.Combine(destination, filename));
+   var encoder = new PngBitmapEncoder();
+   encoder.Frames.Add(BitmapFrame.Create(bitmap));
+   encoder.Save(output);
+  }
+ }
 #endif
 }
