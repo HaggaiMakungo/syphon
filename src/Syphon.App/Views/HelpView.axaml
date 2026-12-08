@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Syphon.App.Controls"
+             x:Class="Syphon.App.Views.HelpView">
+  <Grid RowDefinitions="Auto,*">
+    <ctrl:EngravedText Grid.Row="0"
+                       Text="Help"
+                       Margin="0,0,0,12"
+                       FontFamily="{StaticResource HeadingFont}"
+                       FontSize="22"
+                       FontWeight="SemiBold" />
+
+    <ScrollViewer Grid.Row="1"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="0,0,8,0">
+      <StackPanel Spacing="10">
+        <!-- Quick Start -->
+        <Border Classes="weave-card">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Quick start"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+            <TextBlock Text="• Click + Add download (or press Ctrl+N) to queue a direct file or supported video page link."
+                       FontSize="12.5"
+                       Foreground="#c4bdce"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="• Pause, resume, or inspect completed transfers anytime from the row action pill or ⋯ menu."
+                       FontSize="12.5"
+                       Foreground="#c4bdce"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="• Drag the ⠿ Drag file handle inside the Download complete dialog directly into Explorer or another app."
+                       FontSize="12.5"
+                       Foreground="#c4bdce"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <!-- Keyboard Shortcuts -->
+        <Border Classes="weave-card">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Keyboard shortcuts"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="New download" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
+                  <TextBlock Text="Ctrl" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+                <TextBlock Text="+" FontSize="11" Foreground="#c4bdce" VerticalAlignment="Center" />
+                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
+                  <TextBlock Text="N" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="Search downloads" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
+                  <TextBlock Text="Ctrl" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+                <TextBlock Text="+" FontSize="11" Foreground="#c4bdce" VerticalAlignment="Center" />
+                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
+                  <TextBlock Text="F" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="Close active dialog" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
+              <Border Grid.Column="1" CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
+                <TextBlock Text="Esc" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Engine & Storage -->
+        <Border Classes="weave-card">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Engine &amp; storage"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+            <TextBlock Text="HTTP/3 &amp; HTTP/2 transport · Dynamic work-stealing segmentation (up to 16 connections) · Automatic Repr-Digest / Digest SHA-256 verification · Resumable concurrent media fragments."
+                       FontSize="12.5"
+                       Foreground="#c4bdce"
+                       TextWrapping="Wrap" />
+
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Data directory"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock x:Name="DataDirectoryText"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Classes="weave weave-matte"
+                      Height="32"
+                      FontSize="12"
+                      Content="Open data folder"
+                      Click="OnOpenDataFolderClicked" />
+            </Grid>
+
+            <TextBlock x:Name="ErrorText"
+                       IsVisible="False"
+                       FontSize="12"
+                       Foreground="{StaticResource StatusRoseBrush}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

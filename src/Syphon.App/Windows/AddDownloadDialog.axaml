@@ -1,0 +1,240 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.AddDownloadDialog"
+                    Title="Add download"
+                    Width="540">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="12">
+      <StackPanel Spacing="6">
+        <TextBlock Text="Download link"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBox x:Name="UrlBox"
+                 Classes="weave"
+                 Watermark="https://example.com/file.iso, video, playlist, or Spotify link"
+                 TextChanged="OnUrlTextChanged" />
+      </StackPanel>
+
+      <!-- Video / Media Options (shown when URL is a supported video page) -->
+      <Border x:Name="MediaOptionsPanel"
+              IsVisible="False"
+              Classes="etched-row">
+        <Grid>
+          <Border Background="{StaticResource ShadedTextureBrush}"
+                  IsHitTestVisible="False" />
+          <StackPanel Spacing="10" Margin="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="2">
+              <TextBlock Text="Video page detected"
+                         FontSize="12.5"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource AccentLavenderSoftBrush}" />
+              <TextBlock x:Name="MediaStatusText"
+                         Text="Choose MP4 or audio extraction, or inspect available qualities."
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+            <Button x:Name="InspectButton"
+                    Grid.Column="1"
+                    Classes="weave weave-matte"
+                    Height="30"
+                    FontSize="12"
+                    Content="Inspect qualities"
+                    Click="OnInspectClicked" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,*">
+            <StackPanel Grid.Column="0" Margin="0,0,8,0" Spacing="4">
+              <TextBlock Text="Format"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <ComboBox x:Name="FormatBox"
+                        Classes="weave"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnFormatSelectionChanged" />
+            </StackPanel>
+
+            <StackPanel x:Name="QualityContainer"
+                        Grid.Column="1"
+                        Spacing="4">
+              <TextBlock Text="Quality"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <ComboBox x:Name="QualityBox"
+                        Classes="weave"
+                        HorizontalAlignment="Stretch" />
+            </StackPanel>
+          </Grid>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Collection / Playlist / Spotify Panel -->
+      <Border x:Name="CollectionPanel"
+              IsVisible="False"
+              Classes="etched-row">
+        <Grid>
+          <Border Background="{StaticResource ShadedTextureBrush}"
+                  IsHitTestVisible="False" />
+          <StackPanel Spacing="10" Margin="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="2">
+              <TextBlock x:Name="CollectionHeadingText"
+                         Text="Collection detected"
+                         FontSize="12.5"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource AccentLavenderSoftBrush}" />
+              <TextBlock x:Name="CollectionStatusText"
+                         Text="Choose a format and load items to select what to download."
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+            <Button x:Name="LoadCollectionButton"
+                    Grid.Column="1"
+                    Classes="weave weave-matte"
+                    Height="30"
+                    FontSize="12"
+                    Content="Load items"
+                    Click="OnLoadCollectionClicked" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Margin="0,0,8,0" Spacing="4">
+              <TextBlock Text="Output format"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <ComboBox x:Name="CollectionFormatBox"
+                        Classes="weave"
+                        HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel x:Name="SelectionButtonsPanel"
+                        Grid.Column="1"
+                        IsVisible="False"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Bottom">
+              <Button Classes="weave weave-matte"
+                      Height="34"
+                      FontSize="11.5"
+                      Content="Select all"
+                      Click="OnSelectAllClicked" />
+              <Button Classes="weave weave-matte"
+                      Height="34"
+                      FontSize="11.5"
+                      Content="None"
+                      Click="OnSelectNoneClicked" />
+            </StackPanel>
+          </Grid>
+
+          <ScrollViewer x:Name="CollectionListScroll"
+                        IsVisible="False"
+                        MaxHeight="160"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="CollectionItemsControl">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                            IsEnabled="{Binding IsAvailable}"
+                            Margin="0,2"
+                            FontSize="12"
+                            Foreground="{StaticResource TextPrimaryBrush}">
+                    <TextBlock Text="{Binding DisplayLabel}"
+                               TextTrimming="CharacterEllipsis" />
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <StackPanel Spacing="6">
+        <TextBlock Text="Save to folder"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox x:Name="FolderBox"
+                   Grid.Column="0"
+                   Margin="0,0,8,0"
+                   Classes="weave" />
+          <Button Grid.Column="1"
+                  Classes="weave weave-matte"
+                  Content="Browse…"
+                  Click="OnBrowseClicked" />
+        </Grid>
+      </StackPanel>
+
+      <StackPanel x:Name="FilenameContainer" Spacing="6">
+        <TextBlock Text="Filename (optional)"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBox x:Name="FilenameBox"
+                 Classes="weave"
+                 Watermark="Auto-detected from URL or video title" />
+      </StackPanel>
+
+      <!-- Direct File Advanced Options -->
+      <Expander x:Name="AdvancedExpander"
+                Header="Advanced options"
+                IsExpanded="False"
+                Foreground="{StaticResource TextMutedBrush}"
+                FontSize="12.5">
+        <StackPanel Spacing="10" Margin="0,8,0,0">
+          <CheckBox x:Name="SingleConnectionCheck"
+                    Content="Use a single connection (disable segmented transfer)"
+                    FontSize="12.5"
+                    Foreground="{StaticResource TextPrimaryBrush}" />
+          <StackPanel Spacing="4">
+            <TextBlock Text="Expected SHA-256 checksum (optional)"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBox x:Name="ExpectedSha256Box"
+                     Classes="weave"
+                     Watermark="64-character SHA-256 hex digest" />
+          </StackPanel>
+        </StackPanel>
+      </Expander>
+
+      <TextBlock x:Name="ErrorText"
+                 IsVisible="False"
+                 TextWrapping="Wrap"
+                 FontSize="12"
+                 Foreground="{StaticResource StatusRoseBrush}" />
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto,Auto">
+      <Button Grid.Column="0"
+              HorizontalAlignment="Left"
+              Classes="weave"
+              Content="Cancel"
+              IsCancel="True"
+              Click="OnCancelClicked" />
+      <Button x:Name="AddPausedButton"
+              Grid.Column="1"
+              Margin="0,0,8,0"
+              Classes="weave weave-matte"
+              Content="Add paused"
+              Click="OnAddPausedClicked" />
+      <Button x:Name="DownloadNowButton"
+              Grid.Column="2"
+              Classes="weave weave-primary"
+              Content="Download now"
+              IsDefault="True"
+              Click="OnDownloadNowClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

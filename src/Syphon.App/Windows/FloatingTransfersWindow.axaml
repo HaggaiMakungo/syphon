@@ -1,0 +1,344 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="using:Syphon.App.Controls"
+        xmlns:win="using:Syphon.App.Windows"
+        x:Class="Syphon.App.Windows.FloatingTransfersWindow"
+        Title="Syphon transfers"
+        Width="470"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        TransparencyBackgroundFallback="Transparent"
+        Background="Transparent"
+        CanResize="False"
+        SizeToContent="Height"
+        ShowInTaskbar="False">
+  <Border Classes="arachne-surface" CornerRadius="22">
+    <Grid>
+      <Border Background="{StaticResource SurfaceGrainBrush}"
+              IsHitTestVisible="False" />
+      <StackPanel Spacing="12" Margin="16">
+        <!-- Draggable Header -->
+        <Grid ColumnDefinitions="*,Auto">
+          <Grid Grid.Column="0"
+                ColumnDefinitions="Auto,*"
+                Background="Transparent"
+                PointerPressed="OnHeaderPointerPressed">
+            <Image Grid.Column="0"
+                   Source="avares://Syphon/Assets/syphon-app-32.png"
+                   Width="22" Height="22"
+                   Margin="0,0,8,0"
+                   VerticalAlignment="Center" />
+            <ctrl:EngravedText Grid.Column="1"
+                               Text="Syphon"
+                               VerticalAlignment="Center"
+                               FontFamily="{StaticResource HeadingFont}"
+                               FontSize="14.5"
+                               FontWeight="SemiBold" />
+          </Grid>
+
+          <Border Grid.Column="1"
+                  Classes="weave-well"
+                  CornerRadius="12"
+                  Padding="4">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="OpenDownloadsButton"
+                      Classes="weave weave-icon weave-flush"
+                      Width="28" Height="28"
+                      ToolTip.Tip="Open downloads"
+                      Click="OnOpenDownloadsClicked">
+                <Path Width="12" Height="12"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.6"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Data="M 10,7 V 11 H 1 V 2 H 5 M 7,1 H 11 V 5 M 6,6 L 11,1" />
+              </Button>
+              <Button x:Name="ExpandButton"
+                      Classes="weave weave-icon weave-flush"
+                      Width="28" Height="28"
+                      ToolTip.Tip="Collapse speed graph"
+                      Click="OnToggleExpandedClicked">
+                <Path x:Name="ExpandIcon"
+                      Width="12" Height="12"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.6"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Data="M 2,8 L 6,4 L 10,8" />
+              </Button>
+              <Button x:Name="PinButton"
+                      Classes="weave weave-icon weave-flush"
+                      Width="28" Height="28"
+                      ToolTip.Tip="Pin on top"
+                      Click="OnTogglePinClicked">
+                <Path x:Name="PinIcon"
+                      Width="12" Height="12"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.5"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Data="M 6,1 V 5 L 9,8 H 3 L 6,5 M 6,8 V 12" />
+              </Button>
+              <Button Classes="weave weave-icon weave-flush"
+                      Width="28" Height="28"
+                      ToolTip.Tip="Hide"
+                      Click="OnHideClicked">
+                <Path Width="10" Height="10"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.6"
+                      StrokeLineCap="Round"
+                      Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+              </Button>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Hero Block: Silk Weave Left Rail + Carved Title & Track -->
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Grid.Column="0"
+                  Classes="weave-well"
+                  CornerRadius="17"
+                  Padding="9"
+                  Margin="0,0,14,0"
+                  VerticalAlignment="Center">
+            <StackPanel Spacing="8" HorizontalAlignment="Center">
+              <!-- 54x54 Pressed Socket Ring Gauge -->
+              <Border Width="54" Height="54"
+                      CornerRadius="27"
+                      Background="#17161c"
+                      BorderBrush="{StaticResource PressedRimBrush}"
+                      BorderThickness="1">
+                <Grid>
+                  <Ellipse Width="46" Height="46"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Stroke="#14ffffff"
+                           StrokeThickness="3.5" />
+                  <Arc x:Name="RingArc"
+                       Width="46" Height="46"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       StartAngle="-90"
+                       SweepAngle="0"
+                       Stroke="{StaticResource AccentLavenderBrush}"
+                       StrokeThickness="3.5"
+                       StrokeLineCap="Round"
+                       Stretch="None" />
+                  <TextBlock x:Name="PercentText"
+                             Text="0%"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="12.5"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextPrimaryBrush}" />
+                </Grid>
+              </Border>
+
+              <Button x:Name="PlayPauseButton"
+                      Classes="socket-btn"
+                      HorizontalAlignment="Center"
+                      ToolTip.Tip="Pause download"
+                      Click="OnPlayPauseClicked">
+                <Path x:Name="PlayPauseIcon"
+                      Width="13" Height="13"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.9"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Data="M 3,2 V 11 M 10,2 V 11" />
+              </Button>
+
+              <Button x:Name="FolderButton"
+                      Classes="socket-btn"
+                      HorizontalAlignment="Center"
+                      ToolTip.Tip="Open folder"
+                      Click="OnOpenFolderClicked">
+                <Path Width="14" Height="14"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextPrimaryBrush}"
+                      StrokeThickness="1.6"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Data="M 1,3.5 A 1.5,1.5 0 0 1 2.5,2 H 5.5 L 7,4 H 11.5 A 1.5,1.5 0 0 1 13,5.5 V 10.5 A 1.5,1.5 0 0 1 11.5,12 H 2.5 A 1.5,1.5 0 0 1 1,10.5 Z" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+            <ctrl:EngravedText x:Name="FilenameText"
+                               Text="No active transfers"
+                               FontFamily="{StaticResource HeadingFont}"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+            <TextBlock x:Name="StatusText"
+                       Text="Start a download to track live progress here."
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       TextTrimming="CharacterEllipsis" />
+            <Border Classes="weave-well"
+                    Height="13"
+                    CornerRadius="7"
+                    Padding="1"
+                    ctrl:RoundedClip.Enabled="True"
+                    Margin="0,4,0,2">
+              <Border x:Name="TrackFill"
+                      IsVisible="False"
+                      CornerRadius="6"
+                      Background="{StaticResource AccentLavenderBrush}"
+                      RenderTransformOrigin="0%,50%" />
+            </Border>
+            <TextBlock x:Name="BytesText"
+                       Text=""
+                       FontSize="12"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Expanded Transfer Speed Ribbon -->
+        <StackPanel x:Name="RibbonSection" Spacing="6" IsVisible="False">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="Transfer speed"
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="SpeedValueText"
+                       Grid.Column="1"
+                       Text="0 B/s"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       VerticalAlignment="Center" />
+          </Grid>
+
+          <Border Classes="weave-well"
+                  Height="148"
+                  CornerRadius="14"
+                  ctrl:RoundedClip.Enabled="True">
+            <Canvas x:Name="SparklineCanvas" SizeChanged="OnSparklineSizeChanged">
+              <Path x:Name="SparklineGrid"
+                    Stroke="#3c3348"
+                    StrokeThickness="1" />
+              <Polyline x:Name="SparklineHalo"
+                        Stroke="#2ea697f3"
+                        StrokeThickness="14"
+                        StrokeJoin="Round"
+                        StrokeLineCap="Round" />
+              <Polyline x:Name="SparklineTrace"
+                        Stroke="#b8a7fb"
+                        StrokeThickness="3"
+                        StrokeJoin="Round"
+                        StrokeLineCap="Round" />
+              <Ellipse x:Name="SparklineDot"
+                       Width="10" Height="10"
+                       Fill="#eee9ff"
+                       IsVisible="False" />
+            </Canvas>
+          </Border>
+
+          <TextBlock Text="Last 30 seconds"
+                     FontSize="11"
+                     Foreground="#9890a4" />
+        </StackPanel>
+
+        <!-- Collapsible Split Queue Drawer -->
+        <Border x:Name="QueueSection"
+                Classes="weave-well"
+                CornerRadius="14"
+                Padding="10,8"
+                IsVisible="False">
+          <StackPanel>
+            <Button Background="Transparent"
+                    BorderThickness="0"
+                    Padding="2,2"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Cursor="Hand"
+                    Click="OnToggleQueueClicked">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="QueueHeaderText"
+                           Grid.Column="0"
+                           Text="More downloads"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           VerticalAlignment="Center" />
+                <Path x:Name="QueueChevron"
+                      Grid.Column="1"
+                      Width="10" Height="10"
+                      Stretch="Uniform"
+                      Stroke="{StaticResource TextMutedBrush}"
+                      StrokeThickness="1.6"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      VerticalAlignment="Center"
+                      Data="M 1,7 L 5,3 L 9,7" />
+              </Grid>
+            </Button>
+
+            <ItemsControl x:Name="QueueList" IsVisible="True">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="win:FloatingQueueRow">
+                  <Border Classes="etched-row" CornerRadius="9" Margin="0,6,0,0">
+                    <Grid>
+                      <Border Background="{StaticResource ShadedTextureBrush}"
+                              IsHitTestVisible="False" />
+                      <Border Width="3"
+                              HorizontalAlignment="Left"
+                              Margin="5,8,0,8"
+                              CornerRadius="2"
+                              Background="{Binding AccentBrush}"
+                              IsHitTestVisible="False" />
+                      <Grid ColumnDefinitions="36,*,Auto" Margin="14,8,8,8">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding PercentText}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentLavenderSoftBrush}"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center" />
+                        <StackPanel Grid.Column="1"
+                                    Margin="8,0"
+                                    VerticalAlignment="Center"
+                                    Spacing="1">
+                          <TextBlock Text="{Binding Filename}"
+                                     FontSize="12.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource TextPrimaryBrush}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding StateText}"
+                                     FontSize="11"
+                                     Foreground="{StaticResource TextMutedBrush}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button Grid.Column="2"
+                                Classes="socket-btn"
+                                Width="30" Height="30"
+                                ToolTip.Tip="{Binding ActionTooltip}"
+                                Click="OnQueueRowActionClicked">
+                          <Path Width="11" Height="11"
+                                Stretch="Uniform"
+                                Stroke="{StaticResource TextPrimaryBrush}"
+                                StrokeThickness="1.8"
+                                StrokeLineCap="Round"
+                                StrokeJoin="Round"
+                                Data="{Binding ActionIconGeometry}" />
+                        </Button>
+                      </Grid>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

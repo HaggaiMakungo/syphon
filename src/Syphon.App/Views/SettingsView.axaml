@@ -1,0 +1,227 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Syphon.App.Controls"
+             x:Class="Syphon.App.Views.SettingsView">
+  <Grid RowDefinitions="Auto,*">
+    <ctrl:EngravedText Grid.Row="0"
+                       Text="Settings"
+                       Margin="0,0,0,12"
+                       FontFamily="{StaticResource HeadingFont}"
+                       FontSize="22"
+                       FontWeight="SemiBold" />
+
+    <ScrollViewer Grid.Row="1"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="0,0,8,0">
+      <StackPanel Spacing="10">
+        <!-- Downloads & Behavior Card -->
+        <Border Classes="weave-card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="Downloads &amp; behavior"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="Default save folder"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock x:Name="SaveFolderText"
+                         FontSize="12"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                <Button Classes="weave weave-matte"
+                        Height="32"
+                        FontSize="12"
+                        Content="Choose folder…"
+                        Click="OnChooseFolderClicked" />
+                <Button x:Name="ResetFolderButton"
+                        Classes="weave weave-matte"
+                        Height="32"
+                        FontSize="12"
+                        Content="Use default folder"
+                        Click="OnResetFolderClicked" />
+              </StackPanel>
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource HairlineBrush}" />
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Show completion dialog"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Pop up details and quick drag-out when a download finishes"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="ShowCompletionToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Minimize to the system tray"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Keep downloads running in the background when minimizing Syphon"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="MinimizeToTrayToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Use a single connection by default"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Avoid multi-part splitting for servers with strict connection limits"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="SingleConnectionToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Duplicate downloads"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Choose what happens when a link or filename already exists"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="DuplicateActionBox"
+                        Grid.Column="1"
+                        Classes="weave"
+                        Width="220"
+                        VerticalAlignment="Center"
+                        SelectionChanged="OnDuplicateActionChanged" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Transfer Performance Card -->
+        <Border Classes="weave-card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="Transfer performance"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Connections per file"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Dynamic work-stealing splits large files across parallel streams"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="ConnectionsPerFileBox"
+                        Grid.Column="1"
+                        Classes="weave"
+                        Width="110"
+                        VerticalAlignment="Center"
+                        SelectionChanged="OnPerformanceSelectionChanged" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Concurrent downloads"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Maximum active transfers running at the same time"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="ConcurrentDownloadsBox"
+                        Grid.Column="1"
+                        Classes="weave"
+                        Width="110"
+                        VerticalAlignment="Center"
+                        SelectionChanged="OnPerformanceSelectionChanged" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                <TextBlock Text="Global speed limit (KB/s)"
+                           FontSize="13.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Set 0 for unlimited bandwidth"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}" />
+              </StackPanel>
+              <TextBox x:Name="SpeedLimitBox"
+                       Grid.Column="1"
+                       Classes="weave"
+                       Width="110"
+                       Margin="0,0,8,0"
+                       VerticalAlignment="Center" />
+              <Button Grid.Column="2"
+                      Classes="weave weave-matte"
+                      Height="34"
+                      FontSize="12"
+                      Content="Apply"
+                      Click="OnApplySpeedClicked" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Browser Integration Card -->
+        <Border Classes="weave-card">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+              <TextBlock Text="Browser integration"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource AccentLavenderSoftBrush}" />
+              <TextBlock Text="Set up the Syphon extension for Chrome or Edge to capture downloads and video links."
+                         FontSize="12"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+              <TextBlock x:Name="BrowserBridgeStatusText"
+                         Text="Browser pipe: starting…"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="weave weave-matte"
+                    Height="34"
+                    FontSize="12"
+                    VerticalAlignment="Center"
+                    Content="Connect your browser"
+                    Click="OnConnectBrowserClicked" />
+          </Grid>
+        </Border>
+
+        <TextBlock x:Name="StatusText"
+                   IsVisible="False"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

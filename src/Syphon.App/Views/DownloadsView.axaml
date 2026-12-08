@@ -1,0 +1,270 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Syphon.App.ViewModels"
+             xmlns:ctrl="using:Syphon.App.Controls"
+             x:Class="Syphon.App.Views.DownloadsView"
+             x:DataType="vm:DownloadsViewModel">
+  <Grid RowDefinitions="Auto,*,Auto,Auto">
+    <!-- Top Header: Page Title + Search & Status Filter -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,10">
+      <ctrl:EngravedText Grid.Column="0"
+                         Text="Downloads"
+                         VerticalAlignment="Center"
+                         Margin="0,0,12,0"
+                         FontFamily="{StaticResource HeadingFont}"
+                         FontSize="22"
+                         FontWeight="SemiBold" />
+
+      <Border Grid.Column="1"
+              Classes="weave-well"
+              HorizontalAlignment="Right"
+              MinWidth="240"
+              MaxWidth="362"
+              Height="41"
+              CornerRadius="12"
+              Padding="4">
+        <Grid ColumnDefinitions="*,Auto">
+          <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center" Margin="0,0,6,0">
+            <Path Grid.Column="0"
+                  Width="14" Height="14"
+                  Stretch="Uniform"
+                  Margin="10,0,6,0"
+                  Stroke="{StaticResource TextMutedBrush}"
+                  StrokeThickness="1.6"
+                  StrokeLineCap="Round"
+                  Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.5,15.5 L 20,20" />
+            <TextBox x:Name="SearchBox"
+                     Grid.Column="1"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="2,0"
+                     MinHeight="30"
+                     VerticalContentAlignment="Center"
+                     FontSize="13"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     CaretBrush="{StaticResource AccentLavenderSoftBrush}"
+                     Watermark="Search downloads"
+                     Text="{Binding SearchQuery, Mode=TwoWay}" />
+            <Button Grid.Column="2"
+                    Classes="weave weave-icon weave-flush"
+                    Width="26" Height="26"
+                    IsVisible="{Binding HasSearchQuery}"
+                    ToolTip.Tip="Clear search"
+                    Click="OnClearSearchClicked">
+              <Path Width="9" Height="9"
+                    Stretch="Uniform"
+                    Stroke="{StaticResource TextMutedBrush}"
+                    StrokeThickness="1.6"
+                    StrokeLineCap="Round"
+                    Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+            </Button>
+          </Grid>
+
+          <ComboBox Grid.Column="1"
+                    Classes="weave"
+                    Width="140"
+                    Height="33"
+                    MinHeight="33"
+                    ItemsSource="{x:Static vm:DownloadsViewModel.FilterOptions}"
+                    SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" />
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Download List & Empty State -->
+    <Grid Grid.Row="1" MinHeight="0">
+      <ScrollViewer IsVisible="{Binding !IsEmpty}"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    Padding="0,0,8,0">
+        <ItemsControl ItemsSource="{Binding FilteredItems}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DownloadItemViewModel">
+              <Border Margin="0,0,0,8"
+                      Classes="etched-row">
+                <Grid>
+                  <!-- Translucent Progress Wash -->
+                  <Border IsVisible="{Binding ShowWash}"
+                          Background="{Binding WashBrush}"
+                          RenderTransformOrigin="0%,50%"
+                          IsHitTestVisible="False">
+                    <Border.RenderTransform>
+                      <ScaleTransform ScaleX="{Binding Fraction}" />
+                    </Border.RenderTransform>
+                  </Border>
+
+                  <!-- Shaded Micro-Texture Overlay -->
+                  <Border Background="{StaticResource ShadedTextureBrush}"
+                          IsHitTestVisible="False" />
+
+                  <!-- Left State Accent Bar -->
+                  <Border Width="3"
+                          HorizontalAlignment="Left"
+                          Margin="6,10,0,10"
+                          CornerRadius="2"
+                          Background="{Binding AccentBrush}"
+                          IsHitTestVisible="False" />
+
+                  <!-- Row Content -->
+                  <Grid ColumnDefinitions="*,Auto" Margin="18,12,12,12">
+                    <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                      <TextBlock Text="{Binding Filename}"
+                                 FontSize="13.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding Destination}" />
+                      <TextBlock Text="{Binding Subtitle}"
+                                 FontSize="12"
+                                 Foreground="{Binding SubtitleBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                VerticalAlignment="Center">
+                      <Button Classes="weave"
+                              Height="28"
+                              Padding="10,0"
+                              CornerRadius="7"
+                              FontSize="12"
+                              Content="{Binding PrimaryActionText}"
+                              Click="OnRowPrimaryActionClicked" />
+                      <Button Classes="weave weave-icon weave-flush"
+                              Width="28" Height="28"
+                              ToolTip.Tip="Download actions">
+                        <TextBlock Text="⋯"
+                                   FontSize="16"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                        <Button.Flyout>
+                          <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="Details" IsVisible="{Binding CanShowDetails}" Click="OnMenuDetailsClicked" />
+                            <MenuItem Header="Review tracks…" IsVisible="{Binding CanReviewSpotify}" Click="OnMenuReviewSpotifyClicked" />
+                            <MenuItem Header="Open" IsVisible="{Binding CanOpen}" Click="OnMenuOpenClicked" />
+                            <MenuItem Header="Open folder" IsVisible="{Binding CanOpenFolder}" Click="OnMenuOpenFolderClicked" />
+                            <MenuItem Header="Pause" IsVisible="{Binding CanPause}" Click="OnMenuPauseClicked" />
+                            <MenuItem Header="Resume" IsVisible="{Binding CanResume}" Click="OnMenuResumeClicked" />
+                            <MenuItem Header="Restart" IsVisible="{Binding CanRestart}" Click="OnMenuRestartClicked" />
+                            <Separator />
+                            <MenuItem Header="Remove from list" Click="OnMenuRemoveClicked" />
+                          </MenuFlyout>
+                        </Button.Flyout>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+      <!-- Editorial Empty State -->
+      <Border IsVisible="{Binding IsEmpty}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              MaxWidth="440"
+              Margin="12,0"
+              CornerRadius="14"
+              Background="#1a191f"
+              BorderBrush="#14ffffff"
+              BorderThickness="1">
+        <Grid>
+          <Border Width="3"
+                  HorizontalAlignment="Left"
+                  Margin="12,18,0,18"
+                  CornerRadius="2"
+                  Background="{StaticResource AccentLavenderBrush}" />
+          <StackPanel Margin="28,22,24,22" Spacing="8">
+            <TextBlock Text="{Binding EmptyHeadline}"
+                       FontFamily="{StaticResource HeadingFont}"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding EmptyBody}"
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,6" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="weave weave-primary"
+                      Content="+ Add download"
+                      Click="OnAddDownloadClicked" />
+              <Button Classes="weave"
+                      Content="Clear filters"
+                      IsVisible="{Binding IsFiltered}"
+                      Click="OnClearFiltersClicked" />
+              <Button Classes="weave weave-matte"
+                      Content="Connect browser"
+                      IsVisible="{Binding !IsFiltered}"
+                      Click="OnConnectBrowserClicked" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Inline Error Message -->
+    <TextBlock Grid.Row="2"
+               IsVisible="{Binding HasError}"
+               Text="{Binding ErrorMessage}"
+               Margin="0,8,0,0"
+               FontSize="12"
+               Foreground="{StaticResource StatusRoseBrush}"
+               TextWrapping="Wrap" />
+
+    <!-- Bottom Action & Status Bar -->
+    <Border Grid.Row="3"
+            Classes="weave-well"
+            Margin="0,10,0,0"
+            Height="40"
+            CornerRadius="12"
+            Padding="4">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <Button Grid.Column="0"
+                Classes="weave"
+                Height="32"
+                CornerRadius="8"
+                Foreground="{StaticResource AccentLavenderSoftBrush}"
+                Content="+  Add download"
+                Click="OnAddDownloadClicked" />
+
+        <Button Grid.Column="2"
+                Classes="weave weave-icon"
+                Width="32" Height="32"
+                Margin="0,0,6,0"
+                ToolTip.Tip="Toggle floating transfers"
+                Click="OnFloatingTransfersClicked">
+          <Path Width="14" Height="14"
+                Stretch="Uniform"
+                Stroke="{StaticResource TextPrimaryBrush}"
+                StrokeThickness="1.6"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                Data="M 14,9 V 14 H 2 V 2 H 7 M 10,2 H 14 V 6 M 8,8 L 14,2" />
+        </Button>
+
+        <Border Grid.Column="3"
+                Height="32"
+                CornerRadius="7"
+                Background="#242129"
+                Padding="12,0">
+          <StackPanel Orientation="Horizontal"
+                      VerticalAlignment="Center"
+                      Spacing="7">
+            <TextBlock Text="{Binding StatusCountText}"
+                       FontSize="12"
+                       Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock IsVisible="{Binding HasActiveSpeed}"
+                       Text="{Binding ActiveSpeedText}"
+                       FontSize="12"
+                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
