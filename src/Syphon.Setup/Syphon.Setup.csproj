@@ -4,11 +4,11 @@
   <EnableSetupDiagnostics Condition="'$(EnableSetupDiagnostics)' == ''">false</EnableSetupDiagnostics>
   <DefineConstants Condition="'$(EnableSetupDiagnostics)' == 'true'">$(DefineConstants);SETUP_DIAGNOSTICS</DefineConstants>
   <ApplicationManifest>app.manifest</ApplicationManifest>
-  <AssemblyName>Syphon.Setup</AssemblyName><Version>0.1.0-beta.20</Version><ApplicationIcon>../../design/brand/arachne/charcoal-lavender-ribbon.ico</ApplicationIcon>
+  <AssemblyName>Syphon.Setup</AssemblyName><Version>0.1.0-beta.20</Version><ApplicationIcon>../../brand/charcoal-lavender-ribbon.ico</ApplicationIcon>
   <PublishSingleFile>true</PublishSingleFile><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile><PublishTrimmed>false</PublishTrimmed>
   <NoWarn>$(NoWarn);IL3000</NoWarn>
  </PropertyGroup>
  <ItemGroup Condition="'$(EnableSetupDiagnostics)' != 'true'"><Compile Remove="SetupTests.cs;SetupMaintenanceTests.cs;SetupProductionTests.cs;SetupUpdateTests.cs"/></ItemGroup>
- <ItemGroup><Resource Include="../Syphon.Arachne/assets/syphon-app-32.png" Link="Brand/lavender.png"/><Resource Include="../../design/brand/arachne/charcoal-lavender-ribbon-128.png" Link="Brand/emblem.png"/><Resource Include="../../design/brand/syphon_wordmark_clean.png" Link="Brand/wordmark.png"/></ItemGroup>
+ <ItemGroup><Resource Include="../Syphon.Arachne/assets/syphon-app-32.png" Link="Brand/lavender.png"/><Resource Include="../../brand/charcoal-lavender-ribbon-128.png" Link="Brand/emblem.png"/><Resource Include="../../brand/syphon_wordmark_clean.png" Link="Brand/wordmark.png"/></ItemGroup>
  <ItemGroup Condition="'$(PayloadPath)' != ''"><EmbeddedResource Include="$(PayloadPath)" LogicalName="Syphon.Payload.zip"/></ItemGroup>
-<ItemGroup><Resource Include="Fonts/chivo.ttf"/><Resource Include="Fonts/zalandosansexpanded.ttf"/><Resource Include="Fonts/*-OFL.txt"/></ItemGroup><ItemGroup><Resource Include="Fonts/chivo-cleanup-*.ttf"/></ItemGroup><ItemGroup><Resource Include="../../design/brand/syphon-weave-lavender.png" Link="Brand/cleanup-reference.png"/></ItemGroup><ItemGroup><Resource Include="Fonts/browser-setup-grain.png" Link="Brand/browser-setup-grain.png"/></ItemGroup></Project>
+<ItemGroup><Resource Include="Fonts/chivo.ttf"/><Resource Include="Fonts/zalandosansexpanded.ttf"/><Resource Include="Fonts/*-OFL.txt"/></ItemGroup><ItemGroup><Resource Include="Fonts/chivo-cleanup-*.ttf"/></ItemGroup><ItemGroup><Resource Include="../../brand/syphon-weave-lavender.png" Link="Brand/cleanup-reference.png"/></ItemGroup><ItemGroup><Resource Include="Fonts/browser-setup-grain.png" Link="Brand/browser-setup-grain.png"/></ItemGroup></Project>

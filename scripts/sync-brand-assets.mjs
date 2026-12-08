@@ -1,7 +1,7 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
-const icons = new URL('design/brand/arachne/', root);
+const icons = new URL('brand/', root);
 const source = size => new URL('charcoal-lavender-ribbon-' + size + '.png', icons);
 const ico = new URL('charcoal-lavender-ribbon.ico', icons);
 
@@ -10,7 +10,7 @@ for (const prefix of ['src/Syphon.Desktop/DesktopAssets/brand/', 'extensions/syp
   for (const size of [16, 24, 32, 48, 64, 128])
     await copyFile(source(size), new URL(prefix + 'icon-' + size + '.png', root));
   await copyFile(source(256), new URL(prefix + 'emblem.png', root));
-  await copyFile(new URL('design/brand/syphon_wordmark_clean.png', root), new URL(prefix + 'wordmark.png', root));
+  await copyFile(new URL('brand/syphon_wordmark_clean.png', root), new URL(prefix + 'wordmark.png', root));
 }
 for (const [file, destination] of [
   [source(256), 'src/Syphon.Desktop/Assets/Brand/syphon_window_icon.png'],
