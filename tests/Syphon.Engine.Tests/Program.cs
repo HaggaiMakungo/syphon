@@ -7,6 +7,22 @@ using Syphon.Core;
 using Syphon.Engine;
 using Syphon.TestServer;
 
+if (args.FirstOrDefault() == "--http3-probe") {
+    using var probeEngine = new HttpDownloadEngine();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    var versions = new List<string>();
+    for (var attempt = 0; attempt < 3; attempt++) {
+        using var response = await probeEngine.GetResponseAsync(new Uri("https://www.cloudflare.com/cdn-cgi/trace"), deadline.Token);
+        response.EnsureSuccessStatusCode();
+        versions.Add(response.Version.ToString());
+        await response.Content.ReadAsByteArrayAsync(deadline.Token);
+        await Task.Delay(500, deadline.Token);
+    }
+    var report = JsonSerializer.Serialize(new { http3Verified = versions.Contains("3.0"), protocols = versions });
+    Console.WriteLine(report);
+    if (args.Length > 1) await File.WriteAllTextAsync(args[1], report);
+    return 0;
+}
 if (args.FirstOrDefault() == "--first-update-media-tests") return await FirstUpdateEngineTests.MediaAsync();
 if (args.FirstOrDefault() == "--first-update-engine-tests") return FirstUpdateEngineTests.Run();
 if (args.FirstOrDefault() == "--media-tool-security-tests") return MediaToolSecurityTests.Run(args.Skip(1).ToArray());
@@ -39,6 +55,7 @@ Directory.CreateDirectory(root);
 var results = new List<object>();
 var failed = 0;
 var large = args.Contains("--large");
+var testName = args.FirstOrDefault(arg => arg.StartsWith("--test-name=", StringComparison.Ordinal))?["--test-name=".Length..];
 await using var server = await FixtureServer.StartAsync();
 using var engine = new HttpDownloadEngine();
 Uri Url(string route) => new(server.BaseAddress, route);
@@ -46,6 +63,7 @@ string Destination() => Path.Combine(root, Guid.NewGuid().ToString("N") + ".bin"
 
 async Task Run(string name, Func<Task> action)
 {
+    if (!string.IsNullOrWhiteSpace(testName) && !name.Contains(testName, StringComparison.OrdinalIgnoreCase)) return;
     if (args.Contains("--first-update-adaptive-tests") && !name.StartsWith("Adaptive ranges", StringComparison.Ordinal)) return;
     var clock = Stopwatch.StartNew();
     var before = Directory.GetFileSystemEntries(root).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -238,6 +256,7 @@ try
     await DurableTests.RunAsync(root, server, Run);
     }
     if (!args.Contains("--segments-only") && !args.Contains("--internet-only")) { await QueueTests.RunAsync(root, server, Run); await SiteCompatibilityTests.RunAsync(root, server, Run); await RateScheduleTests.RunAsync(root, server, Run); await FileVerificationTests.RunAsync(root, Run); await ProgressiveTests.RunAsync(root, server, Run); await ManifestValidationTests.RunAsync(server, Run); }
+    if (!args.Contains("--segments-only") && !args.Contains("--internet-only")) await RecoveryTests.RunAsync(root, server, Run);
     if (!args.Contains("--queue-only") && !args.Contains("--internet-only"))
         await SegmentTests.RunAsync(root, server, (name, action) => args.Contains("--crash-only") && !name.StartsWith("Killed segmented") ? Task.CompletedTask : Run(name, action));
     if (args.Contains("--internet") || args.Contains("--internet-only")) await InternetChecks.RunAsync(root, Run);
@@ -256,7 +275,7 @@ if (reportIndex >= 0 && reportIndex + 1 < args.Length)
     await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { large, internet = args.Contains("--internet") || args.Contains("--internet-only"), queueOnly = args.Contains("--queue-only"), internetOnly = args.Contains("--internet-only"), failed, results }, new JsonSerializerOptions { WriteIndented = true }));
 }
 Console.WriteLine($"{results.Count - failed}/{results.Count} passed");
-return failed == 0 ? 0 : 1;
+return failed == 0 && (testName is null || results.Count > 0) ? 0 : 1;
 
 static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 static async Task ExpectFailure(Func<Task<DownloadResult>> action, params DownloadFailure[] failures)

@@ -69,7 +69,7 @@ internal static class DurableTests
                 owner.Resume(id);
                 await Until(() => owner.Get(id).Received > 131072);
                 await owner.PauseAsync(id);
-                owner.Resume(id);
+                try { owner.Resume(id); } catch (InvalidOperationException) when (owner.Get(id).RestartRequired) { }
                 await owner.WaitForIdleAsync(id);
                 Check(owner.Get(id).RestartRequired && !File.Exists(owner.Get(id).Destination), "Unvalidated bytes reused.");
                 owner.Restart(id);
@@ -206,7 +206,8 @@ internal static class DurableTests
                 var folder = Folder();
                 var start = new ProcessStartInfo(Environment.ProcessPath!)
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+                if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                    start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
                 foreach (var argument in new[] { "--crash-worker", folder, boundary, Url().AbsoluteUri }) start.ArgumentList.Add(argument);
                 using var process = Process.Start(start)!;
                 var stdout = process.StandardOutput.ReadToEndAsync();
@@ -242,7 +243,8 @@ internal static class DurableTests
         int triggered = 0;
         owner.Boundary = (point, task) =>
         {
-            if (point != (boundary == "AfterRenamePausing" ? "AfterRename" : boundary)) return;
+            if (point != (boundary == "AfterRenamePausing" ? "AfterRename" : boundary == "StolenSegmentAfterCommit" ? "SegmentAfterCommit" : boundary)) return;
+            if (boundary == "StolenSegmentAfterCommit" && task.Segments.Length <= 4) return;
             if (Interlocked.CompareExchange(ref triggered, 1, 0) != 0) return;
             if (boundary == "AfterRenamePausing") _ = owner.PauseAsync(task.Id);
             File.WriteAllText(Path.Combine(folder, "boundary.ready"), point);

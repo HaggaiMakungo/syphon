@@ -28,7 +28,7 @@ public sealed record TransferOptions
             throw new ArgumentOutOfRangeException(nameof(HeaderTimeout), "Timeouts must be positive.");
         if (MaximumRedirects is < 0 or > 20)
             throw new ArgumentOutOfRangeException(nameof(MaximumRedirects));
-        if (MaximumConnectionsPerFile is < 1 or > 4 || MaximumConnectionsPerOrigin is < 1 or > 8 || SegmentationThreshold < 65536)
+        if (MaximumConnectionsPerFile is < 1 or > 16 || MaximumConnectionsPerOrigin is < 1 or > 16 || SegmentationThreshold < 65536)
             throw new ArgumentOutOfRangeException(nameof(MaximumConnectionsPerFile));
         if (MaximumConcurrentDownloads is < 1 or > 8 || MaximumRetries is < 0 or > 10 ||
             RetryBaseDelay <= TimeSpan.Zero || RetryMaximumDelay < RetryBaseDelay ||

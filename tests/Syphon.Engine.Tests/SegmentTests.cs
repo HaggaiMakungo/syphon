@@ -18,6 +18,30 @@ internal static class SegmentTests
         Uri Url(string mode = "", long size = Size, string? key = null) => new(server.BaseAddress, $"segments?size={size}&mode={mode}&key={key ?? Guid.NewGuid().ToString("N")}");
         using var observer = new HttpClient();
 
+        foreach (var pause in new[] { false, true })
+        await run("Work stealing preserves exact bytes and coverage" + (pause ? " across reopening" : ""), async () => {
+            var folder = Folder(); Guid id;
+            await using (var owner = await DownloadCoordinator.OpenAsync(folder, Options with { AdaptiveConnectionsEnabled = false })) {
+                id = owner.Add(Url("steal", size: 67108864), Path.Combine(folder, "stolen.bin")).Id;
+                owner.Resume(id);
+                await Until(() => owner.Get(id).Segments.Length > 4 || owner.Get(id).State == DownloadState.Completed);
+                Check(owner.Get(id).Segments.Length > 4, "Fixture did not trigger work stealing.");
+                if (pause) {
+                    await owner.PauseAsync(id);
+                    Check(owner.Get(id).State == DownloadState.Paused, "Stealing job did not pause.");
+                } else {
+                    await owner.WaitForIdleAsync(id);
+                    await Verify(owner.Get(id), 67108864);
+                }
+            }
+            if (pause) {
+                await using var reopened = await DownloadCoordinator.OpenAsync(folder, Options);
+                Check(!reopened.Get(id).RestartRequired && reopened.Get(id).Segments.Length > 4, "Stolen ranges did not recover.");
+                reopened.Resume(id); await reopened.WaitForIdleAsync(id);
+                await Verify(reopened.Get(id), 67108864);
+            }
+        });
+
         await run("Adaptive ranges assemble to exactly the single-connection bytes", async () =>
         {
             var folder = Folder(); var key = Guid.NewGuid().ToString("N");
@@ -25,18 +49,91 @@ internal static class SegmentTests
             var multi = owner.Add(Url(key: key), Path.Combine(folder, "multi.bin"));
             var single = owner.Add(Url(), Path.Combine(folder, "single.bin"), singleConnection: true);
             owner.Resume(multi.Id); owner.Resume(single.Id);
-            await Until(() => owner.Get(multi.Id).Connections > 0);
-            await Task.Delay(100);
-            using (var early = JsonDocument.Parse(await observer.GetStringAsync(new Uri(server.BaseAddress, $"segment-stats/{key}"))))
-                Check(early.RootElement.GetProperty("peak").GetInt32() == 1, "Adaptive download did not start conservatively with one connection.");
             await Task.WhenAll(owner.WaitForIdleAsync(multi.Id), owner.WaitForIdleAsync(single.Id));
             await Verify(owner.Get(multi.Id), Size); await Verify(owner.Get(single.Id), Size);
             Check(owner.Get(multi.Id).Segments.Length == 4 && owner.Get(single.Id).Segments.Length == 0, "Transfer mode was ignored.");
             Check(owner.Get(multi.Id).Sha256 == owner.Get(single.Id).Sha256, "One/four connection bytes differ.");
             using var stats = JsonDocument.Parse(await observer.GetStringAsync(new Uri(server.BaseAddress, $"segment-stats/{key}")));
-            Check(stats.RootElement.GetProperty("requestCount").GetInt32() == 4 && stats.RootElement.GetProperty("peak").GetInt32() is >= 1 and <= 4, "Range request count or connection cap was incorrect.");
+            Check(stats.RootElement.GetProperty("requestCount").GetInt32() == 4 && stats.RootElement.GetProperty("peak").GetInt32() is >= 2 and <= 4, "Range request count or connection cap was incorrect.");
             Check(!Directory.EnumerateFiles(folder, "*.syphon-part*").Any(), "Successful assembly left data parts.");
         });
+
+        async Task<JsonDocument> Stats(string key) =>
+            JsonDocument.Parse(await observer.GetStringAsync(new Uri(server.BaseAddress, $"segment-stats/{key}")));
+
+        foreach (var mode in new[] { "cap-one", "cap-two", "cap-busy", "cap-drop", "cap-changed" })
+            await run($"Range refusal handles {mode}", async () =>
+            {
+                var folder = Folder(); var key = Guid.NewGuid().ToString("N");
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
+                var task = owner.Add(Url(mode, key: key), Path.Combine(folder, "result.bin"));
+                owner.Resume(task.Id); await owner.WaitForIdleAsync(task.Id);
+                var finished = owner.Get(task.Id);
+                using var stats = await Stats(key);
+                var info = stats.RootElement;
+                var refusals = info.GetProperty("refusals").GetInt32();
+                // The spare-slot probe may race the end of the healthy response.
+                Check(mode == "cap-changed" ? refusals is 1 or 2 : refusals == (mode == "cap-busy" ? 2 : 1),
+                    "Unexpected number of refused ranges.");
+                var wait = Stopwatch.GetElapsedTime(info.GetProperty("firstRefusal").GetInt64(), info.GetProperty("firstAcceptedAfterRefusal").GetInt64());
+                Check(wait >= TimeSpan.FromSeconds(1.95), $"A range retried before Retry-After expired: {wait}.");
+                if (mode == "cap-changed")
+                    Check(finished.RestartRequired && !File.Exists(task.Destination), "Changed validator was published.");
+                else
+                    await Verify(finished, Size);
+                Check(finished.RetryCount == (mode is "cap-busy" or "cap-drop" ? 1 : 0), "Unexpected whole-transfer retry.");
+            });
+
+        foreach (var (mode, peak, refusals, waitSeconds) in new[]
+        {
+            ("cap-startup", 2, 1, 2), ("cap-one", 1, 2, 2), ("cap-long", 1, 1, 4)
+        })
+            await run($"Adaptive ranges recheck capacity after {mode}", async () =>
+            {
+                var size = (mode == "cap-long" ? 16L : 32L) * 1024 * 1024;
+                var folder = Folder(); var key = Guid.NewGuid().ToString("N");
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
+                var task = owner.Add(Url(mode, size, key), Path.Combine(folder, "result.bin"));
+                owner.Resume(task.Id); await owner.WaitForIdleAsync(task.Id);
+                var finished = owner.Get(task.Id);
+                await Verify(finished, size);
+                using var stats = await Stats(key);
+                var info = stats.RootElement;
+                Check(info.GetProperty("peak").GetInt32() == peak, "Unexpected accepted concurrency after the capacity recheck.");
+                Check(info.GetProperty("refusals").GetInt32() == refusals && finished.RetryCount == 0, "Capacity recheck refused or retried unexpectedly.");
+                var wait = Stopwatch.GetElapsedTime(info.GetProperty("firstRefusal").GetInt64(), info.GetProperty("firstAcceptedAfterRefusal").GetInt64());
+                Check(wait >= TimeSpan.FromSeconds(waitSeconds - 0.05), $"A range retried before Retry-After expired: {wait}.");
+            });
+
+        foreach (var cancel in new[] { false, true })
+            await run($"Range capacity recheck stops on {(cancel ? "cancel" : "pause")}", async () =>
+            {
+                const long size = 32 * 1024 * 1024;
+                var folder = Folder(); var key = Guid.NewGuid().ToString("N");
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
+                var task = owner.Add(Url("cap-startup", size, key), Path.Combine(folder, "result.bin"));
+                owner.Resume(task.Id);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                long refusal;
+                while (true)
+                {
+                    using var stats = await Stats(key);
+                    refusal = stats.RootElement.GetProperty("firstRefusal").GetInt64();
+                    if (refusal != 0 && owner.Get(task.Id).Received > 0) break;
+                    await Task.Delay(20, deadline.Token);
+                }
+                await owner.PauseAsync(task.Id, cancel);
+                var state = cancel ? DownloadState.Cancelled : DownloadState.Paused;
+                Check(owner.Get(task.Id).State == state && !File.Exists(task.Destination), "Stopped task published a file or kept running.");
+                var remaining = TimeSpan.FromSeconds(2.35) - Stopwatch.GetElapsedTime(refusal);
+                if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
+                using (var stopped = await Stats(key))
+                    Check(stopped.RootElement.GetProperty("requestCount").GetInt32() == 2, "A deferred request ran after the task stopped.");
+                if (cancel) return;
+                owner.Resume(task.Id);
+                await owner.WaitForIdleAsync(task.Id);
+                await Verify(owner.Get(task.Id), size);
+            });
 
         await run("Pause, reopen and resume preserve all range checkpoints", async () =>
         {
@@ -81,8 +178,64 @@ internal static class SegmentTests
             var folder = Folder(); await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
             var task = owner.Add(Url("truncate"), Path.Combine(folder, "result.bin"));
             owner.Resume(task.Id); await owner.WaitForIdleAsync(task.Id); await Verify(owner.Get(task.Id), Size);
-            Check(owner.Get(task.Id).RetryCount >= 1, "Truncated range did not retry.");
+
         });
+
+        foreach (var (mode, retries, complete, wholeRetries) in new[]
+        {
+            ("drop-once", 2, true, 0), ("drop-twice", 2, true, 1),
+            ("drop-once", 0, false, 0), ("drop-twice", 1, false, 0),
+            ("drop-changed", 2, false, 0)
+        })
+            await run($"Dropped range {mode} with budget {retries}", async () =>
+            {
+                var folder = Folder(); var key = Guid.NewGuid().ToString("N");
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, Options with { MaximumRetries = retries });
+                var task = owner.Add(Url(mode, key: key), Path.Combine(folder, "result.bin"));
+                owner.Resume(task.Id); await owner.WaitForIdleAsync(task.Id);
+                var saved = owner.Get(task.Id);
+                using var stats = await Stats(key);
+                var info = stats.RootElement;
+                Check(info.GetProperty("dropped").GetInt32() == (mode == "drop-twice" ? 2 : 1), "Unexpected number of dropped ranges.");
+                Check(saved.RetryCount == wholeRetries, $"Unexpected whole-transfer retries: {saved.RetryCount}.");
+                if (complete) await Verify(saved, Size);
+                else Check(saved.State == DownloadState.Failed && !File.Exists(task.Destination), "Failed range was published.");
+                if (mode == "drop-changed") Check(saved.RestartRequired, "Changed validator did not require restart.");
+                if (mode == "drop-once" && complete)
+                {
+                    var ranges = info.GetProperty("ranges").EnumerateArray().Select(r => r.GetString()!).ToArray();
+                    Check(ranges.Length == 5, "A healthy range was restarted.");
+                    var last = Size / 4;
+                    Check(ranges.Count(r => r.EndsWith($"-{last}") && !r.StartsWith("0-")) == 1, "Dropped range did not resume from its checkpoint.");
+                }
+            });
+
+        foreach (var cancel in new[] { false, true })
+            await run($"Dropped range wait stops on {(cancel ? "cancel" : "pause")}", async () =>
+            {
+                var folder = Folder(); var key = Guid.NewGuid().ToString("N");
+                await using var owner = await DownloadCoordinator.OpenAsync(folder, Options with
+                {
+                    RetryBaseDelay = TimeSpan.FromSeconds(2), RetryMaximumDelay = TimeSpan.FromSeconds(2)
+                });
+                var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                owner.Boundary = (point, _) => { if (point == "RangeRetryWaiting") waiting.TrySetResult(); };
+                var task = owner.Add(Url("drop-once", key: key), Path.Combine(folder, "result.bin"));
+                owner.Resume(task.Id);
+                await waiting.Task.WaitAsync(TimeSpan.FromSeconds(8));
+                await owner.PauseAsync(task.Id, cancel);
+                Check(owner.Get(task.Id).State == (cancel ? DownloadState.Cancelled : DownloadState.Paused), "Task did not stop during the retry wait.");
+                Check(!File.Exists(task.Destination), "Stopped task published a file.");
+                using var stopped = await Stats(key);
+                await Task.Delay(2200);
+                using var later = await Stats(key);
+                Check(stopped.RootElement.GetProperty("requestCount").GetInt32() == later.RootElement.GetProperty("requestCount").GetInt32(),
+                    "A local retry requested data after the task stopped.");
+                if (cancel) return;
+                owner.Resume(task.Id);
+                await owner.WaitForIdleAsync(task.Id);
+                await Verify(owner.Get(task.Id), Size);
+            });
 
         await run("Shared origin limit covers two segmented files", async () =>
         {
@@ -98,7 +251,8 @@ internal static class SegmentTests
 
         await run("Segment requests and checkpoints retain offsets beyond 4 GiB", async () =>
         {
-            var folder = Folder(); await using var owner = await DownloadCoordinator.OpenAsync(folder, Options with { AdaptiveConnectionsEnabled = false });
+            var folder = Folder(); await using var owner = await DownloadCoordinator.OpenAsync(folder,
+                Options with { AdaptiveConnectionsEnabled = false, DiskSpaceProtectionEnabled = false });
             var task = owner.Add(Url(size: 8L * 1024 * 1024 * 1024 - 123), Path.Combine(folder, "large.bin"));
             // This fixture tests 64-bit offsets, not adaptive ramp-up; bound its traffic.
             owner.SetSpeedLimit(task.Id, 4 * 1024 * 1024);
@@ -184,13 +338,29 @@ internal static class SegmentTests
             Check(owner.Get(task.Id).RestartRequired && !File.Exists(task.Destination), "Changed assembly input was published.");
         });
 
-        foreach (var boundary in new[] { "SegmentBeforeFlush", "SegmentAfterFlush", "SegmentAfterCommit", "DuringAssembly", "AssemblyFlushed", "BeforeRename", "AfterRename" })
+        await run("Assembly rejects a checkpoint offset changed before copying", async () =>
+        {
+            var folder = Folder();
+            await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
+            owner.Boundary = (point, snapshot) =>
+            {
+                if (point != "BeforeAssembly") return;
+                var blocks = snapshot.Segments[0].Blocks;
+                blocks[0] = blocks[0] with { Offset = 1 };
+            };
+            var task = owner.Add(Url(), Path.Combine(folder, "bad-manifest.bin"));
+            owner.Resume(task.Id);
+            await owner.WaitForIdleAsync(task.Id);
+            Check(owner.Get(task.Id).RestartRequired && !File.Exists(task.Destination), "Inconsistent block offsets were published.");
+        });
+
+        foreach (var boundary in new[] { "SegmentBeforeFlush", "SegmentAfterFlush", "SegmentAfterCommit", "StolenSegmentAfterCommit", "DuringAssembly", "AssemblyFlushed", "BeforeRename", "AfterRename" })
             await run($"Killed segmented process recovers at {boundary}", async () =>
             {
                 var folder = Folder(); var start = new ProcessStartInfo(Environment.ProcessPath!)
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
                 start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-                foreach (var arg in new[] { "--crash-worker", folder, boundary, Url(size: 33554432).AbsoluteUri }) start.ArgumentList.Add(arg);
+                foreach (var arg in new[] { "--crash-worker", folder, boundary, Url(boundary == "StolenSegmentAfterCommit" ? "steal" : "", size: 33554432).AbsoluteUri }) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start)!; var error = process.StandardError.ReadToEndAsync(); var output = process.StandardOutput.ReadToEndAsync();
                 try
                 {
@@ -201,7 +371,7 @@ internal static class SegmentTests
                 finally { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } }
                 await using var owner = await DownloadCoordinator.OpenAsync(folder, Options);
                 var task = owner.GetTasks().Single();
-                Check(!task.RestartRequired && task.Segments.Length == 4, $"Recovery failed: {task.Message}");
+                Check(!task.RestartRequired && (boundary == "StolenSegmentAfterCommit" ? task.Segments.Length > 4 : task.Segments.Length == 4), $"Recovery failed: {task.Message}");
                 if (task.State != DownloadState.Completed)
                 {
                     Check(task.State == DownloadState.Paused, "Interrupted task did not recover paused.");

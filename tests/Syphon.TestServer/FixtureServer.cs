@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Logging;
@@ -56,7 +57,7 @@ public sealed class FixtureServer : IAsyncDisposable
         app.MapGet("/segment-stats/{key}", (string key) =>
         {
             var stats = segmentStats.GetOrAdd(key, _ => new());
-            lock (stats) return Results.Json(new { stats.Peak, stats.ActiveRequests, stats.RequestCount, Ranges = stats.Ranges.ToArray() });
+            lock (stats) return Results.Json(new { stats.Peak, stats.ActiveRequests, stats.RequestCount, stats.Dropped, stats.Refusals, stats.FirstRefusal, stats.FirstAcceptedAfterRefusal, Ranges = stats.Ranges.ToArray() });
         });
         app.MapGet("/segments", async (HttpContext c) =>
         {
@@ -92,19 +93,70 @@ public sealed class FixtureServer : IAsyncDisposable
                 return;
             }
             if (probe) { await Payload.WriteAsync(c.Response.Body, 0, 1, c.RequestAborted); return; }
-            Interlocked.Increment(ref stats.Calls);
-            var active = Interlocked.Increment(ref stats.Active);
-            lock (stats) { stats.Peak = Math.Max(stats.Peak, active); stats.Ranges.Add($"{start}-{end}"); }
+            var capped = mode.StartsWith("cap-", StringComparison.Ordinal);
+            var refused = false;
+            lock (stats)
+            {
+                stats.Calls++;
+                var limit = mode switch { "cap-two" or "cap-startup" => 2, "cap-busy" => 4, _ => 1 };
+                if (capped && (stats.Active >= limit || (mode == "cap-busy" && stats.Calls <= 2) || (mode == "cap-startup" && stats.Calls == 2)))
+                {
+                    refused = true;
+                    stats.Refusals++;
+                    if (stats.FirstRefusal == 0) stats.FirstRefusal = Stopwatch.GetTimestamp();
+                }
+                else
+                {
+                    stats.Active++;
+                    stats.Peak = Math.Max(stats.Peak, stats.Active);
+                    stats.Ranges.Add($"{start}-{end}");
+                    if (stats.FirstRefusal != 0 && stats.FirstAcceptedAfterRefusal == 0)
+                        stats.FirstAcceptedAfterRefusal = Stopwatch.GetTimestamp();
+                    if (mode == "cap-changed" && stats.FirstRefusal != 0) c.Response.Headers.ETag = "\"changed\"";
+                }
+            }
+            var localDrop = mode.StartsWith("drop-", StringComparison.Ordinal);
+            var firstPart = end == length / 4 + Math.Min(1, length % 4) - 1;
+            if (localDrop && firstPart && start > 0 && mode == "drop-changed")
+                c.Response.Headers.ETag = "\"changed\"";
+            if (refused)
+            {
+                c.Response.StatusCode = 503;
+                c.Response.Headers.Remove("Content-Range");
+                c.Response.Headers.RetryAfter = mode == "cap-long" ? "4" : "2";
+                c.Response.ContentLength = 0;
+                return;
+            }
             try
             {
+                if (localDrop && firstPart && Volatile.Read(ref stats.Dropped) < (mode == "drop-twice" ? 2 : 1))
+                {
+                    Interlocked.Increment(ref stats.Dropped);
+                    await Payload.WriteAsync(c.Response.Body, start, 512 * 1024, c.RequestAborted, 12);
+                    await c.Response.Body.FlushAsync(c.RequestAborted);
+                    await Task.Delay(60, c.RequestAborted);
+                    c.Abort();
+                    return;
+                }
+                if (mode == "cap-drop" && Interlocked.CompareExchange(ref stats.Dropped, 1, 0) == 0)
+                {
+                    await Payload.WriteAsync(c.Response.Body, start, 512 * 1024, c.RequestAborted, 10);
+                    await c.Response.Body.FlushAsync(c.RequestAborted);
+                    while (Volatile.Read(ref stats.Refusals) == 0)
+                        await Task.Delay(20, c.RequestAborted);
+                    await Task.Delay(300, c.RequestAborted);
+                    c.Abort();
+                    return;
+                }
                 if (mode == "truncate" && start == 0 && Interlocked.CompareExchange(ref stats.Dropped, 1, 0) == 0)
                 {
                     await Payload.WriteAsync(c.Response.Body, start, Math.Min(65536, end - start + 1), c.RequestAborted);
                     await c.Response.Body.FlushAsync(c.RequestAborted); await Task.Delay(50, c.RequestAborted); c.Abort(); return;
                 }
-                await Payload.WriteAsync(c.Response.Body, start, end - start + 1, c.RequestAborted, 5);
+                await Payload.WriteAsync(c.Response.Body, start, end - start + 1, c.RequestAborted,
+                    mode == "steal" ? (start < length / 4 ? 40 : 1) : capped ? 25 : localDrop ? 12 : 5);
             }
-            finally { Interlocked.Decrement(ref stats.Active); }
+            finally { lock (stats) stats.Active--; }
         });
         app.MapGet("/attempts/{key}", (string key) => Results.Text(attempts.GetValueOrDefault(key).ToString(CultureInfo.InvariantCulture)));
         app.MapGet("/retry", async (HttpContext c) =>
@@ -176,6 +228,16 @@ public sealed class FixtureServer : IAsyncDisposable
             c.Response.ContentLength = length - start;
             if (mode == "encoded") c.Response.Headers.ContentEncoding = "gzip";
             await Payload.WriteAsync(c.Response.Body, start, length - start, c.RequestAborted, 10);
+        });
+        var digestRevision = 0;
+        app.MapPost("/digest-file/bump", () => Results.Ok(Interlocked.Increment(ref digestRevision)));
+        app.MapGet("/digest-file", async (HttpContext c) => {
+            var revision = Volatile.Read(ref digestRevision);
+            var expected = Enumerable.Repeat((byte)revision, 65536).ToArray();
+            var body = c.Request.Query["wrong"] == "1" && revision == 0 ? Enumerable.Repeat((byte)1, 65536).ToArray() : expected;
+            c.Response.Headers["Repr-Digest"] = "sha-256=:" + Convert.ToBase64String(SHA256.HashData(expected)) + ":";
+            c.Response.ContentLength = body.Length;
+            await c.Response.Body.WriteAsync(body, c.RequestAborted);
         });
         app.MapGet("/file", c => SendPayload(c, knownLength: true));
         app.MapGet("/unknown", c => SendPayload(c, knownLength: false));
@@ -291,6 +353,9 @@ public sealed class SegmentStats
     public int Peak { get; set; }
     public int Calls;
     public int Dropped;
+    public int Refusals;
+    public long FirstRefusal;
+    public long FirstAcceptedAfterRefusal;
     public List<string> Ranges { get; set; } = [];
     public int ActiveRequests => Volatile.Read(ref Active);
     public int RequestCount => Volatile.Read(ref Calls);
