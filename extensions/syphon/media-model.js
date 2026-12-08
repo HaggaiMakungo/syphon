@@ -320,7 +320,7 @@
     if(/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(host))return null;
     return /\.(mp4|webm|mkv|mov|m4v|ts|mp3|m4a|wav|ogg|m3u8|mpd|vtt|srt|jpg|jpeg|png|gif|webp)$/i.test(new URL(url).pathname)?null:url;
   }
-  function knownVideoPage(value){try{const u=new URL(value),host=u.hostname;return u.pathname.length>1&&['facebook.com','fb.watch','vimeo.com','instagram.com','tiktok.com','twitter.com','x.com','dailymotion.com','dai.ly','reddit.com','redd.it','twitch.tv','pinterest.com','pin.it','bilibili.com','b23.tv','rumble.com','streamable.com'].some(site=>host===site||host.endsWith('.'+site));}catch{return false;}}
+  function knownVideoPage(value){try{const u=new URL(value),host=u.hostname;if (/(^|\.)(ok\.ru|odnoklassniki\.ru)$/.test(host)) return /^\/(video|videoembed)\/[0-9]+\/?$/.test(u.pathname);return u.pathname.length>1&&['facebook.com','fb.watch','vimeo.com','instagram.com','tiktok.com','twitter.com','x.com','dailymotion.com','dai.ly','reddit.com','redd.it','twitch.tv','pinterest.com','pin.it','bilibili.com','b23.tv','rumble.com','streamable.com'].some(site=>host===site||host.endsWith('.'+site));}catch{return false;}}
   function titleCandidates(video) {
 
     const values=[];const add=v=>{if(typeof v==='string'&&v.trim())values.push(v.trim().slice(0,512));};
@@ -339,7 +339,19 @@
 
   }
 
-  function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>v.replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
+function filenameTitle(value) {
+ const text=value.trim();
+ const candidate=/^https?:\/\//i.test(text)?text:/^[\w.-]+\.[a-z]{2,}(?::\d+)?\//i.test(text)?'https://'+text:null;
+ if(!candidate)return text;
+ try {
+  const url=new URL(candidate);
+  const leaf=url.pathname.split('/').pop();
+  if(!leaf || !/\.[a-z0-9]{2,5}$/i.test(leaf))return '';
+  try{return decodeURIComponent(leaf);}catch{return leaf;}
+ }catch{return '';}
+}
+
+  function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
 
   globalThis.SyphonMedia = { videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
 

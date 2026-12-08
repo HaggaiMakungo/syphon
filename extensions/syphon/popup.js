@@ -14,9 +14,27 @@ const card = document.getElementById("handoff-card");
 const connection = document.getElementById("connection");
 const connectionLabel = document.getElementById("connection-label");
 const connectionDescription = document.getElementById("connection-description");
+const connectionMeter = document.getElementById("connection-meter");
+const connectionResult = document.getElementById("connection-result");
 document.getElementById("extension-id").textContent = `Extension ID: ${chrome.runtime.id}`;
 const probeButton = document.getElementById('check-connection');
-let last, busy = false;
+let last, busy = false, checkingConnection = false;
+
+function showConnection(state, label, description) {
+  if (checkingConnection && state !== "checking") return;
+  connection.dataset.state = connectionMeter.dataset.state = state;
+  connectionLabel.textContent = connectionResult.textContent = label;
+  connectionDescription.textContent = description;
+}
+
+async function showCurrentSite() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || tab.incognito || !supportedLink(tab.url)) return;
+    document.getElementById("current-site").textContent = new URL(tab.url).host;
+  } catch { /* The active tab can be unavailable on browser-owned pages. */ }
+}
+void showCurrentSite();
 
 function renderHandoffIcon(attention,received){
  const name=attention?'alert-triangle':received?'circle-check':'download',svg=card.querySelector('.handoff-icon svg');
@@ -45,15 +63,19 @@ async function refresh() {
   renderHandoffIcon(attention,!!last);
   // A saved acknowledgment proves a past reply, not that the app is still running.
   const replied = ["accepted", "ready", "removed", "not_found", "rejected", "cancelled"].includes(outcome);
-  connection.dataset.state = replied ? "replied" : outcome === "unavailable" ? "unavailable" : "unknown";
-  connectionLabel.textContent = replied ? "App replied" : outcome === "unavailable" ? "Check setup" : "Not checked";
-  connectionDescription.textContent = replied ? "Syphon replied to the last request. Refresh status to contact the app again." : outcome === "unavailable" ? "The last handoff could not be confirmed. Open Syphon or check the setup instructions below." : "Send a link to check the desktop connection. Setup instructions are below.";
   const { desktopConnection: probe } = await chrome.storage.local.get('desktopConnection');
   if (['ready', 'unavailable'].includes(probe?.status) && Number.isFinite(probe.checkedAt) && probe.checkedAt <= Date.now() + 1000 && probe.checkedAt >= (last?.time || 0)) {
-    connection.dataset.state = probe.status === 'ready' ? 'replied' : 'unavailable';
-    connectionLabel.textContent = probe.status === 'ready' ? 'App replied' : 'Check setup';
     const when = new Date(probe.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    connectionDescription.textContent = probe.status === 'ready' ? `Syphon answered the connection check at ${when}. Check again to contact the app now.` : `Connection check at ${when} did not reach Syphon. Run Setup with Browser integration enabled, then try again.`;
+    if (probe.status === 'ready')
+      showConnection("replied", "App replied", `Syphon answered the connection check at ${when}. Check again to contact the app now.`);
+    else
+      showConnection("unavailable", "Check setup", `Connection check at ${when} did not reach Syphon. Run Setup with Browser integration enabled, then try again.`);
+  } else if (replied) {
+    showConnection("replied", "App replied", "Syphon replied to the last request. Refresh status to contact the app again.");
+  } else if (outcome === "unavailable") {
+    showConnection("unavailable", "Check setup", "The last handoff could not be confirmed. Open Syphon or check the setup instructions below.");
+  } else {
+    showConnection("unknown", "Not checked", "Check the connection to contact Syphon.");
   }
   retry.hidden = last?.request?.action !== "download";
   check.hidden = !last?.request?.requestId;
@@ -74,9 +96,17 @@ async function runAction(action) {
   }
 }
 probeButton.addEventListener('click', () => runAction(async () => {
-  connectionLabel.textContent = 'Checking…';
-  connectionDescription.textContent = 'Contacting the desktop app. Syphon may open to complete this check.';
-  await probeDesktop(chrome);
+  checkingConnection = true;
+  showConnection("checking", "Checking…", "Contacting the desktop app. Syphon may open to complete this check.");
+  try {
+    await probeDesktop(chrome);
+  } catch {
+    checkingConnection = false;
+    showConnection("unavailable", "Check setup", "Could not complete the connection check. Reopen this menu and try again.");
+    throw new Error("Connection check failed");
+  } finally {
+    checkingConnection = false;
+  }
 }));
 retry.addEventListener("click", () => {
   if (last?.request?.action === "download") runAction(() => handoff(chrome, last.request));
@@ -161,9 +191,47 @@ findMedia.addEventListener('click', async () => {
     const currentSettings = await chrome.storage.local.get('detectVideos');
     if (currentTab?.id !== tab.id || currentTab.url !== expectedPageUrl || currentTab.incognito || !currentSettings.detectVideos || !await chrome.permissions.contains(VIDEO_PERMISSION)) throw new Error('The page or permissions changed. Find media again.');
     if (!Array.isArray(reply?.sources)) throw new Error(reply?.message || 'Could not find media on this page.');
-    const seen = new Set();
+    const players = Array.isArray(reply.players) ? reply.players : [];
+    const seen = new Set(players.flatMap(player => player.sourceUrls || []));
     const sources = reply.sources.filter(source => supportedLink(source?.url) && !seen.has(source.url) && seen.add(source.url));
-    mediaStatus.textContent = sources.length ? 'Observed sources; these may not be the complete video. Choose one to review desktop options.' : 'No observed media sources. Play media on this page, then try again.';
+    mediaStatus.textContent = players.length ? 'Choose a detected player or source.' : sources.length ? 'Observed sources may include previews or duplicate qualities.' : 'No media found. Play a video, then try again.';
+    for (const player of players) {
+      const row = document.createElement('div');
+      row.className = 'feature';
+      const title = document.createElement('p');
+      title.className = 'note';
+      title.textContent = player.title || 'Video';
+      const actions = document.createElement('div');
+      actions.className = 'page-action-buttons';
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.textContent = 'Show video';
+      show.onclick = async () => {
+        try {
+          const result = await chrome.runtime.sendMessage({type: 'syphon-page-player-focus', tabId: tab.id, expectedPageUrl, playerId: player.id});
+          if (result?.ok) window.close();
+          else mediaStatus.textContent = result?.message || 'This player changed. Find media again.';
+        } catch { mediaStatus.textContent = 'Could not show this player. Find media again.'; }
+      };
+      actions.append(show);
+      const url = player.sourceUrls?.find(supportedLink);
+      if (url) {
+        const review = document.createElement('button');
+        review.type = 'button';
+        review.textContent = 'Review download';
+        review.onclick = async () => {
+          review.disabled = true;
+          try {
+            const result = await chrome.runtime.sendMessage({type: 'syphon-page-media-download', tabId: tab.id, expectedPageUrl, playerId: player.id, url});
+            mediaStatus.textContent = result?.message || 'Could not open download options.';
+          } catch { mediaStatus.textContent = 'Could not open download options.'; }
+          finally { review.disabled = false; }
+        };
+        actions.append(review);
+      }
+      row.append(title, actions);
+      mediaResults.append(row);
+    }
     for (const source of sources) {
       const row = document.createElement('div'); row.className = 'feature';
       const label = document.createElement('p'); label.className = 'note';

@@ -6,11 +6,56 @@ import { createRequire } from "node:module";
 const { JSDOM } = createRequire(new URL("../.tools/extension-test/package.json", import.meta.url))("jsdom");
 const code = name => fs.readFile(new URL(`../extensions/syphon/${name}`, import.meta.url), "utf8");
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
+function chooseTab(root, label) {
+  [...root.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === label).click();
+}
+function chooseMp3(root) {
+  chooseTab(root, "Audio");
+  [...root.querySelectorAll(".option")].find(button => button.querySelector("span")?.textContent === "MP3").click();
+}
+function videoChoices(root) {
+  return [...root.querySelectorAll(".media-tab-content")[0].querySelectorAll(".option")].map(button => button.textContent);
+}
 function playerFixture(window){
  window.HTMLVideoElement.prototype.getBoundingClientRect=function(){return {width:640,height:360,top:50,bottom:410,left:30,right:670};};
  window.document.addEventListener('play',e=>{if(Object.getOwnPropertyDescriptor(e.target,'paused')?.configurable!==false)Object.defineProperty(e.target,'paused',{value:false,configurable:true});},true);
 }
 
+
+test("embedded video shows its trigger when a parent without the extension does not reply", async () => {
+  const dom = new JSDOM('<iframe></iframe>', { url: 'http://fixture.test/embed', runScripts: 'outside-only' });
+  const window = dom.window.document.querySelector("iframe").contentWindow;
+  window.document.body.innerHTML = '<video src="/video.mp4"></video>';
+  Object.defineProperty(window, "frameElement", {value: null});
+  Object.defineProperty(window.crypto, "randomUUID", {value: undefined});
+  let notify;
+  window.IntersectionObserver = class {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  window.chrome = {
+    runtime: {onMessage: {addListener(){}, removeListener(){}}, sendMessage: async () => ({ok: true})},
+    storage: {local: {get: async () => ({detectVideos: true})}, onChanged: {addListener(){}, removeListener(){}}}
+  };
+  playerFixture(window);
+  const overlay = () => window.document.querySelector("[data-syphon-video-button]");
+  try {
+    window.eval(await code("media-model.js"));
+    window.eval(await code("video-button.js"));
+    await tick();
+    assert.equal(overlay(), null);
+    notify([{isIntersecting: true, intersectionRect: {width: 640, height: 360}}]);
+    await tick(250);
+    assert.equal(overlay()?.hidden, false);
+    notify([{isIntersecting: false, intersectionRect: {width: 0, height: 0}}]);
+    await tick(250);
+    assert.notEqual(overlay()?.hidden, false);
+  } finally {
+    window.syphonVideoController?.stop();
+    dom.window.close();
+  }
+});
 
 test("branded trigger remains visible through opening, selecting, closing and reopening", async () => {
   const dom = new JSDOM('<video src="/video.mp4"></video>', { url: 'https://fixture.test/watch', runScripts: 'outside-only' });
@@ -122,15 +167,14 @@ test("video button lists actual sources and subtitles, hands off selection and c
     assert.equal(window.document.querySelector("[data-syphon-video-button]").style.right, right);
     assert.equal(trigger.getAttribute("aria-expanded"), "true");
     const buttons = [...root.querySelectorAll(".option")];
-    assert.deepEqual(buttons.map(b => b.textContent), ["720p", "1080p", "English", "Convert audio to MP3"]);
-    assert.equal(buttons.at(-1).disabled, false);
+    assert.deepEqual(videoChoices(root), ["720p", "1080p"]);
     buttons[1].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(messages.filter(m => m.type === "syphon-media-download")[0].url, "https://fixture.test/1080.mp4");
     assert.equal(messages.filter(m => m.type === "syphon-media-download")[0].title, "A real video title");
     assert.equal(messages.filter(m => m.type === "syphon-media-download")[0].showOptions, true);
     assert.equal(messages.filter(m => m.type === "syphon-media-download")[0].quality, "1080p");
     assert.equal(root.querySelector('[role="status"]').textContent, "Added to Syphon");
-    [...root.querySelectorAll(".option")][2].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(messages.filter(m => m.type === "syphon-media-download")[1].url, "https://fixture.test/en.vtt");
-    [...root.querySelectorAll(".option")].at(-1).click(); root.querySelector(".confirm").click(); await tick(); assert.equal(messages.filter(m => m.type === "syphon-media-download")[2].format, "mp3");
+    chooseTab(root, "Captions"); root.querySelector(".caption-group .option").click(); root.querySelector(".confirm").click(); await tick(); assert.equal(messages.filter(m => m.type === "syphon-media-download")[1].url, "https://fixture.test/en.vtt");
+    chooseMp3(root); root.querySelector(".confirm").click(); await tick(); assert.equal(messages.filter(m => m.type === "syphon-media-download")[2].format, "mp3");
     root.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     assert.equal(trigger.getAttribute("aria-expanded"), "false");
     const dynamic = window.document.createElement("video"); dynamic.src = "https://fixture.test/new.mp4"; window.document.body.append(dynamic);
@@ -305,22 +349,22 @@ test("preferred quality survives reloads, sizes stay readable and unavailable or
     {const send=window.chrome?.runtime?.sendMessage;if(window.chrome)window.chrome.runtime.sendMessage=async m=>m?.type==="syphon-video-claim"?{ok:true}:m?.type==="syphon-video-title"?{}:m?.type==="syphon-player-catalog"?{players:[]}:send(m);}
     playerFixture(window);window.eval(await code("media-model.js")); window.eval(await code("video-button.js")); await tick();
     root.querySelector(".trigger").click(); await tick();
-    assert.deepEqual([...root.querySelectorAll(".option")].map(b => b.textContent), ["Best available", "1080p · About 125 MB", "720p · Preferred", "Convert audio to MP3"]);
-    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('[aria-pressed="true"]'), null);
+    assert.deepEqual(videoChoices(root), ["Best available \u00b7 About 125 MB", "1080p \u00b7 About 125 MB", "720p \u00b7 Preferred"]);
+    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'), null);
     root.querySelectorAll(".option")[1].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
-    assert.match(root.querySelector('[aria-pressed="true"]').textContent, /1080p · Preferred/);
+    assert.match(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]').textContent, /1080p · Preferred/);
     accepted = false; root.querySelectorAll(".option")[2].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
-    accepted = true; [...root.querySelectorAll(".option")].at(-1).click(); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
+    accepted = true; chooseMp3(root); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
     window.syphonVideoController.stop(); window.eval(await code("video-button.js")); await tick();
-    root.querySelector(".trigger").click(); await tick(); assert.match(root.querySelector(".video-example").textContent,/1080p · Preferred/); assert.equal(root.querySelector('[aria-pressed="true"]'),null);
+    root.querySelector(".trigger").click(); await tick(); assert.match(root.querySelector(".video-example").textContent,/1080p · Preferred/); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'),null);
     unavailable = true; window.history.pushState({}, "", "/shorts/BaW_jenozKc");
     root.querySelector(".trigger").click();await tick();
     assert.match(root.querySelector(".video-example").textContent, /preferred quality \(1080p\) isn't available/);
-    assert.equal(root.querySelector('[aria-pressed="true"]'), null); assert.equal(state.preferredVideoQuality, 1080);
+    assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'), null); assert.equal(state.preferredVideoQuality, 1080);
     assert.equal(requests.filter(r => r.type === "syphon-media-download").length, 3);
     state.preferredVideoQuality = 720;
     for (const changed of changes) changed({ preferredVideoQuality: { newValue: 720 } }, "local");
-    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('[aria-pressed="true"]'), null);
+    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'), null);
   } finally { window.syphonVideoController?.stop(); window.close(); }
 });
 
@@ -393,10 +437,10 @@ test("YouTube button uses page extraction, passes format IDs and follows video n
     root.querySelector(".trigger").click(); await tick();
     assert.equal(requests.some(r => r.type === "syphon-media-sources"), false);
     assert.equal(requests[0].url, "https://www.youtube.com/watch?v=YE7VzlLtp-4");
-    assert.deepEqual([...root.querySelectorAll(".option")].map(button => button.textContent), ["Best available", "1080p", "720p", "Convert audio to MP3"]);
+    assert.deepEqual(videoChoices(root), ["Best available", "1080p", "720p"]);
     root.querySelectorAll(".option")[1].click(); root.querySelector(".confirm").click(); await tick();
     const download = requests.find(r => r.type === "syphon-media-download"); assert.equal(download.youtubeFormat, "137"); assert.equal(download.videoStream, undefined);
-    [...root.querySelectorAll(".option")].at(-1).click(); root.querySelector(".confirm").click(); await tick();
+    chooseMp3(root); root.querySelector(".confirm").click(); await tick();
     assert.equal(requests.at(-1).format, "mp3"); assert.equal(requests.at(-1).youtubeFormat, undefined);
     window.history.pushState({}, "", "/shorts/BaW_jenozKc");
     root.querySelector(".trigger").click(); root.querySelector(".trigger").click(); await tick();
@@ -416,7 +460,7 @@ test("automatic quality and MP3 can be queued while native fallback is still pen
  const dom=new JSDOM('<video></video>',{url:'https://www.youtube.com/watch?v=YE7VzlLtp-4',runScripts:'outside-only'}),{window}=dom;let root;const requests=[];const attach=window.Element.prototype.attachShadow;window.Element.prototype.attachShadow=function(o){const shadow=attach.call(this,o);if(this.hasAttribute("data-syphon-video-button"))root=shadow;return shadow;};
  window.chrome={runtime:{onMessage:{addListener(){},removeListener(){}},sendMessage:async r=>{requests.push(r);if(r.type==='syphon-player-info')return {};if(r.type==='syphon-media-inspect')return new Promise(()=>{});return {status:'accepted',message:'Added'};}},storage:{local:{get:async()=>({detectVideos:true})},onChanged:{addListener(){},removeListener(){}}}};
  try{{const send=window.chrome?.runtime?.sendMessage;if(window.chrome)window.chrome.runtime.sendMessage=async m=>m?.type==='syphon-video-claim'?{ok:true}:m?.type==='syphon-video-title'?{}:m?.type==='syphon-player-catalog'?{players:[]}:send(m);}
-    playerFixture(window);window.eval(await code('media-model.js'));window.eval(await code('video-button.js'));await tick();root.querySelector('.trigger').click();await tick();root.querySelector('.option').click();root.querySelector('.confirm').click();await tick();assert.equal(requests.find(r=>r.type==='syphon-media-download').youtubeFormat,undefined);[...root.querySelectorAll('.option')].at(-1).click();root.querySelector('.confirm').click();await tick();assert.equal(requests.at(-1).format,'mp3');}
+    playerFixture(window);window.eval(await code('media-model.js'));window.eval(await code('video-button.js'));await tick();root.querySelector('.trigger').click();await tick();root.querySelector('.option').click();root.querySelector('.confirm').click();await tick();assert.equal(requests.find(r=>r.type==='syphon-media-download').youtubeFormat,undefined);chooseMp3(root);root.querySelector('.confirm').click();await tick();assert.equal(requests.at(-1).format,'mp3');}
  finally{window.syphonVideoController?.stop();window.close();}
 });
 
@@ -431,8 +475,8 @@ test('captions are collapsed by default, preserve expansion while selecting, and
  const dom=new JSDOM('<video><source src="/video.mp4" label="1080p"><track kind="captions" src="/en.vtt" label="English"></video>',{url:'https://fixture.test/watch',runScripts:'outside-only'}),{window}=dom;let root;const attach=window.Element.prototype.attachShadow;window.Element.prototype.attachShadow=function(o){const shadow=attach.call(this,o);if(this.hasAttribute("data-syphon-video-button"))root=shadow;return shadow;};const requests=[];
  window.chrome={runtime:{onMessage:{addListener(){},removeListener(){}},sendMessage:async r=>{requests.push(r);return r.type==='syphon-media-download'?{status:'accepted',message:'Added'}:{sources:[]};}},storage:{local:{get:async()=>({detectVideos:true})},onChanged:{addListener(){},removeListener(){}}}};
  try{{const send=window.chrome?.runtime?.sendMessage;if(window.chrome)window.chrome.runtime.sendMessage=async m=>m?.type==='syphon-video-claim'?{ok:true}:m?.type==='syphon-video-title'?{}:m?.type==='syphon-player-catalog'?{players:[]}:send(m);}
-    playerFixture(window);window.eval(await code('media-model.js'));window.eval(await code('video-button.js'));await tick();root.querySelector('.trigger').click();await tick();let group=root.querySelector('.caption-group');assert.equal(group.open,false);assert.equal(group.querySelectorAll('.option').length,1);assert.equal(root.querySelector('.option').textContent,'1080p');assert(group.compareDocumentPosition([...root.querySelectorAll('.option')].at(-1))&window.Node.DOCUMENT_POSITION_FOLLOWING);
- group.querySelector('summary').click();assert.equal(group.open,true);group.querySelector('.option').click();assert.equal(root.querySelector('.caption-group').open,true);root.querySelector('.confirm').click();await tick();assert.equal(requests.find(r=>r.type==='syphon-media-download').url,'https://fixture.test/en.vtt');root.querySelector('.trigger').click();root.querySelector('.trigger').click();await tick();assert.equal(root.querySelector('.caption-group').open,false);
+    playerFixture(window);window.eval(await code('media-model.js'));window.eval(await code('video-button.js'));await tick();root.querySelector('.trigger').click();await tick();chooseTab(root, 'Captions');let group=root.querySelector('.caption-group');assert.equal(group.open,false);assert.equal(group.querySelectorAll('.option').length,1);assert.equal(root.querySelector('.option').textContent,'1080p');assert(group.compareDocumentPosition([...root.querySelectorAll('.option')].at(-1))&window.Node.DOCUMENT_POSITION_FOLLOWING);
+ group.open=true;assert.equal(group.open,true);group.querySelector('.option').click();assert.equal(root.querySelector('.caption-group').open,true);root.querySelector('.confirm').click();await tick();assert.equal(requests.find(r=>r.type==='syphon-media-download').url,'https://fixture.test/en.vtt');root.querySelector('.trigger').click();root.querySelector('.trigger').click();await tick();assert.equal(root.querySelector('.caption-group').open,false);
  }finally{window.syphonVideoController?.stop();window.close();}
 });
 

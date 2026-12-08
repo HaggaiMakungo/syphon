@@ -44,6 +44,14 @@ test("capture persists exact redirected URL and cancels only after matching dura
   assert.equal(f.state.captureJobs[12].done, true); assert.equal(f.state.captureJobs[12].request, undefined);
   assert.match(f.state.captureStatus, /cancelled after Syphon saved/);
 });
+test("capture shares the browser's resolved basename without its local path", async () => {
+  const f = fixture();
+  const download = { ...item(), filename: "C:/Users/example/Downloads/résumé (1).pdf" };
+  f.setCurrent(download);
+  await createCapture(f.api).run(download);
+  assert.equal(f.calls[0].suggestedFilename, "résumé (1).pdf");
+  assert.deepEqual(f.cancelled, [12]);
+});
 test("unavailable or malformed acknowledgments leave browser running", async () => {
   for (const response of [() => { throw Error("offline"); }, r => ({ ...accepted(r), requestId: "wrong" }), r => ({ ...accepted(r), status: "removed" }), r => ({ ...accepted(r), taskState: "Failed" }), r => ({ ...accepted(r), taskId: null })]) {
     const f = fixture(response); await createCapture(f.api).run(item()); assert.deepEqual(f.cancelled, []);
@@ -83,15 +91,22 @@ test("cancellation error explicitly reports possible duplicate files", async () 
   await createCapture(race.api).run(item()); assert.match(race.state.captureStatus, /browser finished before cancellation/);
 });
 test("video injection registers only after permission and is idempotent", async () => {
-  let registered = [], injected = 0, removed = 0;
+  let registered = [], injected = 0, removed = 0, updated = 0;
   const state = { detectVideos: true };
   const api = { storage: { local: { get: async () => state } }, permissions: { contains: async () => true },
     scripting: { getRegisteredContentScripts: async () => registered,
       registerContentScripts: async values => { registered = values; },
+      updateContentScripts: async values => { registered = values; updated++; },
       unregisterContentScripts: async () => { registered = []; removed++; }, executeScript: async () => { injected++; } },
     tabs: { query: async () => [{ id: 1 }, { id: 2, incognito: true }], sendMessage: async () => {} } };
   await syncDetection(api); await syncDetection(api);
   assert.equal(registered.length, 1); assert.deepEqual(registered[0].js, ["media-model.js", "video-button.js"]); assert.equal(injected, 2);
+  assert.equal(registered[0].matchOriginAsFallback, true);
+  assert.equal(updated, 0);
+  registered = [{ ...registered[0], matchOriginAsFallback: false }];
+  await syncDetection(api);
+  assert.equal(updated, 1);
+  assert.equal(registered[0].matchOriginAsFallback, true);
   state.detectVideos = false; await syncDetection(api); assert.equal(removed, 1);
   api.permissions.contains = async () => false;
   api.scripting.getRegisteredContentScripts = async () => { throw Error("must not use ungranted API"); };

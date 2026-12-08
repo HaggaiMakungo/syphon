@@ -52,7 +52,14 @@ export function createCapture(api) {
       } else await finish(item.id);
       return;
     }
-    const request = job?.request ?? downloadRequest(url, undefined, { sourcePage: live.referrer, ...(/\.(m3u8|mpd)(?:$|[?#])/i.test(url) ? { format: "mp4" } : {}) });
+    const media = /\.(m3u8|mpd)$/i.test(new URL(url).pathname);
+    const suggestedFilename = [live.filename, item.filename]
+      .map(path => path?.split(/[\\/]/).pop())
+      .find(name => name && name.length <= 512 && !/[\x00-\x1f\x7f]/.test(name) && !/\.crdownload$/i.test(name));
+    const request = job?.request ?? downloadRequest(url, undefined, {
+      sourcePage: live.referrer,
+      ...(media ? { format: "mp4" } : { suggestedFilename })
+    });
     // Persist intent BEFORE pausing so worker suspension cannot strand a download.
     await updateJob(item.id, { request, pauseIntent: true, time: Date.now() });
     if (!live.paused) {

@@ -26,13 +26,17 @@ export function downloadRequest(url, requestId = crypto.randomUUID(), options = 
     if (!Number.isSafeInteger(options.estimatedBytes) || options.estimatedBytes <= 0) throw new Error("Invalid size estimate.");
     request.estimatedBytes = options.estimatedBytes;
   }
+  if (options.suggestedFilename) request.suggestedFilename = options.suggestedFilename;
   if (options.title !== undefined) {
     if (typeof options.title !== "string" || options.title.length > 512) throw new Error("Invalid video title.");
     request.title = options.title;
   }
   if (options.format !== undefined) {
-    if (!["mp3", "mp4"].includes(options.format)) throw new Error("Unsupported media output.");
+    if (!["mp3", "wav", "flac", "m4a", "opus", "mp4", "srt", "vtt", "ass"].includes(options.format)) throw new Error("Unsupported media output.");
     request.format = options.format;
+    if (typeof options.inspectionId === "string" &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(options.inspectionId))
+      request.inspectionId = options.inspectionId;
     if (options.qualityHeight != null) { if (options.format !== "mp4" || ![144,240,360,480,720,1080,1440,2160,4320].includes(options.qualityHeight) || options.videoStream != null || options.youtubeFormat != null) throw new Error("Invalid advertised quality."); request.qualityHeight = options.qualityHeight; }
     if (options.youtubeFormat !== undefined && options.youtubeFormat !== null) {
       if (typeof options.youtubeFormat !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(options.youtubeFormat)) throw new Error("Invalid YouTube format.");

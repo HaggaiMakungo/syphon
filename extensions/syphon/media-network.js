@@ -3,6 +3,14 @@ import { VIDEO_PERMISSION } from "./detection.js";
 export function mediaResponse(details) {
   if (details.incognito || details.tabId < 0 || !supportedLink(details.url) || details.statusCode < 200 || details.statusCode >= 300) return null;
   const mime = details.responseHeaders?.find(h => h.name.toLowerCase() === "content-type")?.value ?? "";
+  const caption = /\.(vtt|srt|ass)(?:$|[?#])/i.test(details.url) ||
+    /^(text\/vtt|application\/(?:x-subrip|x-ass))(?:$|;)/i.test(mime);
+  if (caption) {
+    const documentUrl = details.documentUrl;
+    const documentId = typeof details.documentId === "string" ? details.documentId : undefined;
+    if (!documentId && !supportedLink(documentUrl)) return null;
+    return { url: details.url, caption: true, frameId: details.frameId, documentUrl, documentId, time: Date.now() };
+  }
   const manifest = /\.(m3u8|mpd)(?:$|[?#])/i.test(details.url) || /mpegurl|dash\+xml/i.test(mime);
   const direct = /\.(mp4|webm|mkv|mp3|m4a)(?:$|[?#])/i.test(details.url) || /^(video\/(mp4|webm)|audio\/(mpeg|mp4))/i.test(mime);
   return manifest || direct ? { url: details.url, manifest, frameId: details.frameId, time: Date.now() } : null;

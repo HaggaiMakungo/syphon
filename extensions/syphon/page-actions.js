@@ -32,7 +32,6 @@ export async function openPageLinks(api, tab) {
  if (!await api.permissions.request({permissions:['scripting']})) throw new Error('Page link access was cancelled.');
  const results = await api.scripting.executeScript({target:{tabId:tab.id},func:() => Array.from(document.querySelectorAll('a[href]'), a => a.href).slice(0,2000)});
  const rows = normalizeLinks(results.flatMap(r => r.result || [])).map(row => ({...row,sourcePage:tab.url}));
- if (!rows.length) throw new Error('No HTTP or HTTPS links were found on this page.');
  const key = 'page-links-' + crypto.randomUUID();
  // Session-only staging; review consumes it immediately. Never write page links to local history.
  await api.storage.session.set({[key]:rows});
