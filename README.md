@@ -44,7 +44,7 @@ The floating window is there for a quick look instead. You may still make the no
 
 The **Syphon this** companion connects Chrome or Edge to the desktop app. Send a supported link manually, or enable optional download capture and video detection. Quality and caption choices appear where the source supports them.
 
-Capture waits for Syphon's saved-task acknowledgment before cancelling an eligible browser transfer. Optional sign-in sharing can pass scoped context for supported direct-file downloads. Permissions are requested when you enable the relevant feature.
+Capture waits for Syphon's saved-task acknowledgment before cancelling an eligible browser transfer. Optional sign-in sharing can pass scoped context for supported file and media downloads. Permissions are requested when you enable the relevant feature.
 
 There is a practical reason for the acknowledgment: snatching a download out of the browser before the desktop app has accepted it would be the software equivalent of throwing a parcel out of a moving van and shouting “DELIVERY” at a hedge. The hedge has not signed for anything. The hedge does not even live here.
 
@@ -93,9 +93,9 @@ The sensible paragraph has arrived. Please allow it to finish before I start acc
 
 Resume depends on the server supporting the required validators and range requests. A changed source, missing partial data or incompatible server can require **Restart fresh**. Existing destination files are preserved.
 
-Syphon does not bypass DRM. Browser sign-in sharing is optional, limited to eligible direct-file downloads, and does not give YouTube extraction a browser account session. A recorded SHA-256 shows the downloaded file's digest; verifying its origin requires a trusted reference.
+Syphon does not bypass DRM. Browser sign-in sharing is optional and uses only cookies matching the requested source. Source compatibility and account requirements vary. A recorded SHA-256 shows the downloaded file's digest; verifying its origin requires a trusted reference. Server-provided checksums detect transfer mismatches but are not independent proof of publisher identity.
 
-Download URLs and history are stored locally in `%LOCALAPPDATA%\Syphon\tasks.db`. URLs can contain access tokens, so treat that database as private. Temporary browser sign-in context stays in memory rather than the task database. Removing a task erases its resume history; unfinished file deletion is a separate choice. Completed files are preserved.
+Download URLs and history are stored locally in `%LOCALAPPDATA%\Syphon\tasks.db`. URLs can contain access tokens, so treat that database as private. Browser sign-in context is not saved in the task database. Authenticated media tools receive cookies through a restricted temporary cookie file, removed after the tool exits, including cancellation and failure. An abrupt system crash may leave a temporary file behind. Removing a task erases its resume history; unfinished file deletion is a separate choice. Completed files are preserved.
 
 Successful tests on the owner's PC are not clean-machine or power-loss certification. FFmpeg's engineering source-material review has passed; other component obligations and browser-store distribution remain separate release work.
 

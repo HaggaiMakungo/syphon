@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "ytDlpVersion": "2026.08.19",
+  "ytDlpVersion": "2026.11.23",
   "python": "3.13.16",
-  "sourceRevision": "3a08beaf031ab68f966401ead017ac81fe8486cf",
-  "releaseGitHead": "594bd50c2c78ac432f81600d309fdc4e0a92d82c",
+  "sourceRevision": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+  "releaseGitHead": "696c0673e9e06bf50514a11e6796644771ce330e",
   "variant": "syphon_win_x64_py313",
   "files": [
     {
@@ -14,11 +14,11 @@
       "source": "https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-amd64.zip"
     },
     {
-      "file": "yt-dlp-git-3a08beaf031ab68f966401ead017ac81fe8486cf.tar.gz",
+      "file": "yt-dlp-git-6f73a8d1664a58cdef8c25f01ffb5ab9cf730408.tar.gz",
       "kind": "source",
-      "bytes": 3115089,
-      "sha256": "7206981142eb461cfa603c360a55e0d08f3ed58cc754000ed821ad3ebac31ea0",
-      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/3a08beaf031ab68f966401ead017ac81fe8486cf"
+      "bytes": 3090283,
+      "sha256": "b166214b906f15aaf4c5aa30f92deee8bb50f70b43fe19c0f31e3dd123192cac",
+      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408"
     },
     {
       "file": "altgraph-0.17.5-py2.py3-none-any.whl",
