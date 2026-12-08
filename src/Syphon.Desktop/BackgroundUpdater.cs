@@ -8,11 +8,16 @@ namespace Syphon.Desktop;
 public static class BackgroundUpdater
 {
     public static async Task<string> DownloadAsync(UpdatePackage package, string cacheRoot, IProgress<(long Received, long? Total)> progress,
-        CancellationToken token, HttpClient? client = null, Action<string>? verifyPublisher = null)
+        CancellationToken token, HttpClient? client = null, Action<string>? verifyPublisher = null) =>
+        await DownloadEditionAsync(package, cacheRoot, progress, token, qt: false, client, verifyPublisher);
+
+    public static async Task<string> DownloadEditionAsync(UpdatePackage package, string cacheRoot, IProgress<(long Received, long? Total)> progress,
+        CancellationToken token, bool qt, HttpClient? client = null, Action<string>? verifyPublisher = null)
     {
-        if (!Regex.IsMatch(package.Name, @"^Syphon-Setup-\d+\.\d+\.\d+-beta\.\d+-win-x64\.exe$") ||
+        var name = Regex.Match(package.Name, @"\A" + Regex.Escape(ReleaseUpdates.InstallerPrefix(qt)) + @"(?<version>\d+\.\d+\.\d+(?:-beta\.\d+)?)-win-x64\.exe\z");
+        if (!name.Success ||
             package.Size is <= 0 or > 2_000_000_000 || package.Sha256.Length != 64 || !package.Sha256.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid update metadata.");
-        var version = package.Name[13..^12];
+        var version = name.Groups["version"].Value;
         var expected = $"https://github.com/HaggaiMakungo/syphon/releases/download/v{version}/{package.Name}";
         if (package.Url != expected) throw new InvalidDataException("The update is not a matching Syphon release asset.");
         token.ThrowIfCancellationRequested();

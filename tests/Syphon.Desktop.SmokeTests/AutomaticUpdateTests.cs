@@ -30,6 +30,13 @@ internal static class AutomaticUpdateTests
             const string url="https://github.com/HaggaiMakungo/syphon/releases/download/v0.1.0-beta.19/Syphon-Setup-0.1.0-beta.19-win-x64.exe";
             var release=ReleaseUpdates.SelectRelease(Release(url,"sha256:"+hash),"0.1.0-beta.18",null)!;
             if(release.Installer is null)throw new Exception("Matching installer asset was not selected.");
+            if(ReleaseUpdates.SelectEditionRelease(Release(url,"sha256:"+hash),"0.1.0-beta.18",null,qt:true) is not null)
+                throw new Exception("Qt accepted a WPF installer.");
+            var stableQtJson=Release(url,"sha256:"+hash).Replace("0.1.0-beta.19","0.1.0").Replace("Syphon-Setup-","Syphon-Qt-Setup-");
+            var stableQt=ReleaseUpdates.SelectEditionRelease(stableQtJson,"0.1.0-beta.18",null,qt:true)?.Installer
+                ?? throw new Exception("Stable Qt installer was not selected.");
+            using(var stableClient=new HttpClient(new FixtureHandler(bytes)))
+                await BackgroundUpdater.DownloadEditionAsync(stableQt,root,new Progress<(long,long?)>(),CancellationToken.None,qt:true,client:stableClient,verifyPublisher:_=>{});
             if(ReleaseUpdates.SelectRelease(Release("https://evil.example/update.exe","sha256:"+hash),"0.1.0-beta.18",null)!.Installer is not null)throw new Exception("Untrusted installer URL selected.");
             if(ReleaseUpdates.SelectRelease(Release(url,"missing"),"0.1.0-beta.18",null)!.Installer is not null)throw new Exception("Missing release digest was accepted.");
             var type=typeof(MainWindow).Assembly.GetType("Syphon.Desktop.BackgroundUpdater")??throw new Exception("Background downloader is missing.");
