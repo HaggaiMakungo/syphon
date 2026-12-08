@@ -43,3 +43,6 @@ research/**/*.json
 /design/beta20/html/*.png
 /design/beta20/html/*.jpg
 
+
+# Design mockups, explorations and source brand art stay local. Build-required brand files live in /brand/.
+/design/

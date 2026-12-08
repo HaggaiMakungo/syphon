@@ -5,7 +5,7 @@
     <AssemblyName>Syphon</AssemblyName>
     <RootNamespace>Syphon.App</RootNamespace>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <ApplicationIcon>../../design/brand/arachne/charcoal-lavender-ribbon.ico</ApplicationIcon>
+    <ApplicationIcon>../../brand/charcoal-lavender-ribbon.ico</ApplicationIcon>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
 

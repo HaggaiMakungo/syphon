@@ -3,6 +3,6 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>Syphon</AssemblyName>
-    <ApplicationIcon>../../../design/brand/arachne/charcoal-lavender-ribbon.ico</ApplicationIcon>
+    <ApplicationIcon>../../../brand/charcoal-lavender-ribbon.ico</ApplicationIcon>
   </PropertyGroup>
 </Project>

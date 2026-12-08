@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 const root = new URL('../', import.meta.url);
 const bytes = path => readFile(new URL(path, root));
-const ribbon = size => bytes(`design/brand/arachne/charcoal-lavender-ribbon-${size}.png`);
+const ribbon = size => bytes(`brand/charcoal-lavender-ribbon-${size}.png`);
 
 test('extension deploys the approved lavender ribbon icons without changing identity or required permissions', async () => {
   const manifest = JSON.parse(await bytes('extensions/syphon/manifest.json'));
@@ -27,10 +26,10 @@ test('extension deploys the approved lavender ribbon icons without changing iden
 test('all app and popup surfaces use the approved lavender ribbon artwork with the clean wordmark', async () => {
   for (const prefix of ['src/Syphon.Desktop/DesktopAssets/brand/', 'extensions/syphon/brand/']) {
     assert.deepEqual(await bytes(prefix+'emblem.png'), await ribbon(256));
-    assert.deepEqual(await bytes(prefix+'wordmark.png'), await bytes('design/brand/syphon_wordmark_clean.png'));
+    assert.deepEqual(await bytes(prefix+'wordmark.png'), await bytes('brand/syphon_wordmark_clean.png'));
   }
   const nativeIcon = await bytes('src/Syphon.Desktop/Assets/Brand/syphon_windows.ico');
-  assert.deepEqual(nativeIcon, await bytes('design/brand/arachne/charcoal-lavender-ribbon.ico'));
+  assert.deepEqual(nativeIcon, await bytes('brand/charcoal-lavender-ribbon.ico'));
   assert.deepEqual(nativeIcon, await bytes('src/Syphon.Arachne/assets/syphon-app.ico'));
   for (let i = 0; i < nativeIcon.readUInt16LE(4); i++) {
     const offset = nativeIcon.readUInt32LE(6 + i * 16 + 12);
@@ -46,12 +45,4 @@ test('all app and popup surfaces use the approved lavender ribbon artwork with t
   assert.deepEqual(windowIcon,await ribbon(256));
   assert.match((await bytes('src/Syphon.Desktop/App.xaml')).toString(), /SyphonWindowIcon.*syphon_window_icon\.png/);
   assert.deepEqual(await bytes('src/Syphon.Desktop/Assets/Brand/syphon_emblem_transparent.png'), await ribbon(256));
-});
-
-test('imported v3 files match the supplied library checksums',async()=>{
-  const inventory=JSON.parse(await bytes('design/brand/hybrid-v3/verification.json'));
-  for(const entry of inventory.files) {
-    const actual=await bytes('design/brand/hybrid-v3/'+entry.file.replace(/^boxed\//,'taskbar/'));
-    assert.equal(createHash('sha256').update(actual).digest('hex'),entry.sha256,entry.file);
-  }
 });
