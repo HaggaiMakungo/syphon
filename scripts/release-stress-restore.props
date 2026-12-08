@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Test restores stay in the run folder, including generated NuGet locks. -->
+    <NuGetLockFilePath>$(ArtifactsPath)/locks/$(MSBuildProjectName).json</NuGetLockFilePath>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+  </PropertyGroup>
+</Project>

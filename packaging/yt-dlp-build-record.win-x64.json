@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "variant": "syphon_win_x64_py313",
-  "sourceRevision": "3a08beaf031ab68f966401ead017ac81fe8486cf",
-  "releaseGitHead": "594bd50c2c78ac432f81600d309fdc4e0a92d82c",
-  "buildLockSha256": "4e4cbedcbcf6c48e879b3c8b8ddabd3d752bfcb3f5ade2ae6d7c1473cf2a1abf",
+  "sourceRevision": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+  "releaseGitHead": "696c0673e9e06bf50514a11e6796644771ce330e",
+  "buildLockSha256": "7f2baf4c131e4c25b7392f248ed09f1867e371a656c74258fcf8dd658065498a",
   "runtime": {
     "python": "3.13.16",
     "openssl": "3.5.9",
@@ -18,52 +18,10 @@
       "sha256": "3b29bf9ff39bed8f660f5b935f19657f7ce7f145009851741b11364f6ebcb862"
     },
     {
-      "member": "Cryptodome/Cipher/_raw_blowfish.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_blowfish.pyd",
-      "bytes": 19456,
-      "sha256": "eea7e0597216ece6d23b351743fdc08d32a5bcde57b1efa724a3b6138b692ad9"
-    },
-    {
-      "member": "Cryptodome/Hash/_RIPEMD160.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_RIPEMD160.pyd",
-      "bytes": 13824,
-      "sha256": "ce297d6286dc9fcf54459a416fd6df0d5655dcd585c5a34fb90181428ccf6edd"
-    },
-    {
-      "member": "Cryptodome/PublicKey/_ed25519.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ed25519.pyd",
-      "bytes": 23552,
-      "sha256": "a3fb9c22c7c12de043d846cdb0a5e2456db6d626a00258652c74a5e614bd273f"
-    },
-    {
-      "member": "Cryptodome/Hash/_SHA224.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA224.pyd",
-      "bytes": 21504,
-      "sha256": "aaf140f60dba7760d89a4cd3771127db18b5fc577c8aed6596f1e75481572a25"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_ctr.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ctr.pyd",
-      "bytes": 14848,
-      "sha256": "229994e4cb838079a5711c8c0ffeb25fb4684a70ecda497ddb49c8a315594a83"
-    },
-    {
-      "member": "Cryptodome/PublicKey/_curve448.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_curve448.pyd",
-      "bytes": 58880,
-      "sha256": "aab7072304ec3274596a49fadaa2bb0467a314875d364182d459bf3921bbe609"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_cast.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_cast.pyd",
-      "bytes": 24064,
-      "sha256": "90442d012d3f918cb0f78035680db6a373148b1de7e84545e5f3596c655cd6ab"
-    },
-    {
-      "member": "Cryptodome/Cipher/_pkcs1_decode.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_pkcs1_decode.pyd",
-      "bytes": 13312,
-      "sha256": "ed12c3d512e5e0b4245fdc5a83fd46497bb2df31e49199b6265ace5142fe5021"
+      "member": "Cryptodome/Cipher/_raw_des3.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_des3.pyd",
+      "bytes": 52736,
+      "sha256": "809390256aae55a1265489283482f2fee34957e4f2b4377d7449602740724ecb"
     },
     {
       "member": "Cryptodome/Hash/_ghash_clmul.pyd",
@@ -72,76 +30,28 @@
       "sha256": "c8cc9583c2d91d8ef25073e01a863a40c09fa0a89007f8bb0442df46ba26f0e3"
     },
     {
-      "member": "Cryptodome/Cipher/_raw_eksblowfish.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_eksblowfish.pyd",
-      "bytes": 20480,
-      "sha256": "40e1a78102a078058cb06b4ff41411f89203564915bc0bce04f4c2643deb9b24"
-    },
-    {
       "member": "Cryptodome/Protocol/_scrypt.pyd",
       "privateInput": "Lib/site-packages/Cryptodome/Protocol/_scrypt.pyd",
       "bytes": 12288,
       "sha256": "11cf9155436c23de02abc126ef5abc0c59d0d5b3555fc51f167912af21ad38f6"
     },
     {
-      "member": "Cryptodome/Hash/_keccak.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_keccak.pyd",
-      "bytes": 15360,
-      "sha256": "ca84a6475c144856f5cd72a58b9d319f2086393939f14ba799b7fb65666eec03"
+      "member": "Cryptodome/Hash/_SHA224.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA224.pyd",
+      "bytes": 21504,
+      "sha256": "aaf140f60dba7760d89a4cd3771127db18b5fc577c8aed6596f1e75481572a25"
     },
     {
-      "member": "Cryptodome/Hash/_ghash_portable.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_ghash_portable.pyd",
-      "bytes": 12288,
-      "sha256": "cd1d79a0d8923c39f7368c92fae0c731ae60ecd34d1c9f387d4824b2af168036"
+      "member": "Cryptodome/Cipher/_chacha20.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_chacha20.pyd",
+      "bytes": 13312,
+      "sha256": "5736506ad6dc2f3d893b978c8727d74c2f0ae87bbc2fcfcfe8c7e982ea5e86e2"
     },
     {
-      "member": "Cryptodome/Cipher/_raw_arc2.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_arc2.pyd",
-      "bytes": 14848,
-      "sha256": "eda56aa3afb9d6adfd95ba950ad1247b5e2c6aedaa2db86af0c8fa79217359a4"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_des3.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_des3.pyd",
-      "bytes": 52736,
-      "sha256": "809390256aae55a1265489283482f2fee34957e4f2b4377d7449602740724ecb"
-    },
-    {
-      "member": "Cryptodome/PublicKey/_ed448.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ed448.pyd",
-      "bytes": 74752,
-      "sha256": "96e2b5db37b8405e1319738637fc066ddb5ad5ec7b971f3af552a623ce6bc4f5"
-    },
-    {
-      "member": "Cryptodome/Hash/_MD4.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD4.pyd",
-      "bytes": 13824,
-      "sha256": "04171e099416e1aed2252a50dbfdd4ab03a748d97ee69420b8ff50d5d099de91"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_ocb.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ocb.pyd",
-      "bytes": 17920,
-      "sha256": "61f8a3ca451db3a07b3815c4d91a37100c416f160e3ccfa6113bef0c80d0c12b"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_cbc.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_cbc.pyd",
-      "bytes": 11776,
-      "sha256": "6c6c5fac1b5933fb857fcc3e5a87765257b5484285de147e9bb5fc854223a707"
-    },
-    {
-      "member": "Cryptodome/Hash/_MD5.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD5.pyd",
-      "bytes": 15360,
-      "sha256": "ee1174e8047988975fbf32ef309f959b7d71654e636e5ab1dde1812bd78c8470"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_aes.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_aes.pyd",
-      "bytes": 35328,
-      "sha256": "889f9b558a47a4333bfd3e3814eaec2328ac8648722d912c7873fdea62fcf886"
+      "member": "Cryptodome/Hash/_MD2.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD2.pyd",
+      "bytes": 14336,
+      "sha256": "ef0440af79e09ebd665090164bdd170d10eab0e63c1e3e116088bb06b63bfb2b"
     },
     {
       "member": "Cryptodome/Cipher/_raw_cfb.pyd",
@@ -150,16 +60,76 @@
       "sha256": "26e351c4fade35c146d84df0e22c2468e01186d3a8a1e51bb6c8d8ea87f09cd7"
     },
     {
-      "member": "Cryptodome/Cipher/_ARC4.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_ARC4.pyd",
-      "bytes": 10752,
-      "sha256": "e37da2a2140eb18fb84065d4138ad1072539c82464475a94f5a87a049e601f7e"
+      "member": "Cryptodome/PublicKey/_ec_ws.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ec_ws.pyd",
+      "bytes": 755200,
+      "sha256": "0720ab37bce7023ea36261c6681154be474673f2aee0f8a2de7434bf1bd60d0c"
     },
     {
-      "member": "Cryptodome/Util/_cpuid_c.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Util/_cpuid_c.pyd",
+      "member": "Cryptodome/Hash/_SHA1.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA1.pyd",
+      "bytes": 17920,
+      "sha256": "76dd83ba91ceccd982d4daafcbb3c6950f8812a92b619fa3da24a50e23c43e17"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_ecb.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ecb.pyd",
       "bytes": 10240,
-      "sha256": "e7e6f27d5203768e6454b4066847a3af02548c811146da047c4a53b1edaf32e9"
+      "sha256": "da4eacde396e7388ec5da5133762409757dcdaae3022590a73d9ad950844c31f"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_ctr.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ctr.pyd",
+      "bytes": 14848,
+      "sha256": "229994e4cb838079a5711c8c0ffeb25fb4684a70ecda497ddb49c8a315594a83"
+    },
+    {
+      "member": "Cryptodome/Hash/_SHA384.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA384.pyd",
+      "bytes": 26112,
+      "sha256": "a30d3afce8c4bfe98c494b09d6cea4db642bbf194eceb90875a79434c703db65"
+    },
+    {
+      "member": "Cryptodome/PublicKey/_curve448.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_curve448.pyd",
+      "bytes": 58880,
+      "sha256": "aab7072304ec3274596a49fadaa2bb0467a314875d364182d459bf3921bbe609"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_blowfish.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_blowfish.pyd",
+      "bytes": 19456,
+      "sha256": "eea7e0597216ece6d23b351743fdc08d32a5bcde57b1efa724a3b6138b692ad9"
+    },
+    {
+      "member": "Cryptodome/Hash/_BLAKE2b.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_BLAKE2b.pyd",
+      "bytes": 14336,
+      "sha256": "9a10ace816f610297bcf250c6da85fabbf806dd41a65b8441e135e8390cd6870"
+    },
+    {
+      "member": "Cryptodome/Cipher/_pkcs1_decode.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_pkcs1_decode.pyd",
+      "bytes": 13312,
+      "sha256": "ed12c3d512e5e0b4245fdc5a83fd46497bb2df31e49199b6265ace5142fe5021"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_ocb.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ocb.pyd",
+      "bytes": 17920,
+      "sha256": "61f8a3ca451db3a07b3815c4d91a37100c416f160e3ccfa6113bef0c80d0c12b"
+    },
+    {
+      "member": "Cryptodome/PublicKey/_ed448.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ed448.pyd",
+      "bytes": 74752,
+      "sha256": "96e2b5db37b8405e1319738637fc066ddb5ad5ec7b971f3af552a623ce6bc4f5"
+    },
+    {
+      "member": "Cryptodome/Math/_modexp.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Math/_modexp.pyd",
+      "bytes": 30720,
+      "sha256": "4f7650be6725a70a29cc57cdf1d9a2fd886c06cc5dde35c1ccda7dd29dc5fff4"
     },
     {
       "member": "Cryptodome/Hash/_SHA256.pyd",
@@ -174,34 +144,40 @@
       "sha256": "8bd8469ecbf707b90d88fcc32213f1f6877dac36dcf767a0f4c1ce8ba81b5756"
     },
     {
-      "member": "Cryptodome/PublicKey/_ec_ws.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ec_ws.pyd",
-      "bytes": 755200,
-      "sha256": "0720ab37bce7023ea36261c6681154be474673f2aee0f8a2de7434bf1bd60d0c"
+      "member": "Cryptodome/Cipher/_ARC4.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_ARC4.pyd",
+      "bytes": 10752,
+      "sha256": "e37da2a2140eb18fb84065d4138ad1072539c82464475a94f5a87a049e601f7e"
     },
     {
-      "member": "Cryptodome/Math/_modexp.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Math/_modexp.pyd",
-      "bytes": 30720,
-      "sha256": "4f7650be6725a70a29cc57cdf1d9a2fd886c06cc5dde35c1ccda7dd29dc5fff4"
-    },
-    {
-      "member": "Cryptodome/Util/_strxor.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Util/_strxor.pyd",
-      "bytes": 10240,
-      "sha256": "c80c1b169b894b141a60f99fd80e0dceb1c9a598748315c26b955831d9df46b5"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_ofb.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ofb.pyd",
-      "bytes": 11776,
-      "sha256": "b77a2a9322c28d1dd79dd9176bd6d697f2ee3dd10cb2ce24cdfd9d42b533feff"
-    },
-    {
-      "member": "Cryptodome/Hash/_BLAKE2s.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_BLAKE2s.pyd",
+      "member": "Cryptodome/Hash/_MD4.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD4.pyd",
       "bytes": 13824,
-      "sha256": "88e734c772909ccc7158f54ce8d488bd0b412ebe2e932c5539e07cb6674243cc"
+      "sha256": "04171e099416e1aed2252a50dbfdd4ab03a748d97ee69420b8ff50d5d099de91"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_eksblowfish.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_eksblowfish.pyd",
+      "bytes": 20480,
+      "sha256": "40e1a78102a078058cb06b4ff41411f89203564915bc0bce04f4c2643deb9b24"
+    },
+    {
+      "member": "Cryptodome/PublicKey/_ed25519.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/PublicKey/_ed25519.pyd",
+      "bytes": 23552,
+      "sha256": "a3fb9c22c7c12de043d846cdb0a5e2456db6d626a00258652c74a5e614bd273f"
+    },
+    {
+      "member": "Cryptodome/Hash/_RIPEMD160.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_RIPEMD160.pyd",
+      "bytes": 13824,
+      "sha256": "ce297d6286dc9fcf54459a416fd6df0d5655dcd585c5a34fb90181428ccf6edd"
+    },
+    {
+      "member": "Cryptodome/Hash/_ghash_portable.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_ghash_portable.pyd",
+      "bytes": 12288,
+      "sha256": "cd1d79a0d8923c39f7368c92fae0c731ae60ecd34d1c9f387d4824b2af168036"
     },
     {
       "member": "Cryptodome/Hash/_SHA512.pyd",
@@ -210,28 +186,22 @@
       "sha256": "a341b50b34a4a85028ab7a4d1822d04055a65bde4ee8518b5f79cf792957ce4d"
     },
     {
-      "member": "Cryptodome/Cipher/_raw_aesni.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_aesni.pyd",
-      "bytes": 15360,
-      "sha256": "6c9a2bed5c1bd9acd8bcea7f5f20f7fa63e4465b0914ae70250bd59a8028333c"
-    },
-    {
-      "member": "Cryptodome/Hash/_SHA1.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA1.pyd",
-      "bytes": 17920,
-      "sha256": "76dd83ba91ceccd982d4daafcbb3c6950f8812a92b619fa3da24a50e23c43e17"
-    },
-    {
-      "member": "Cryptodome/Hash/_MD2.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD2.pyd",
-      "bytes": 14336,
-      "sha256": "ef0440af79e09ebd665090164bdd170d10eab0e63c1e3e116088bb06b63bfb2b"
-    },
-    {
-      "member": "Cryptodome/Cipher/_raw_ecb.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ecb.pyd",
+      "member": "Cryptodome/Util/_strxor.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Util/_strxor.pyd",
       "bytes": 10240,
-      "sha256": "da4eacde396e7388ec5da5133762409757dcdaae3022590a73d9ad950844c31f"
+      "sha256": "c80c1b169b894b141a60f99fd80e0dceb1c9a598748315c26b955831d9df46b5"
+    },
+    {
+      "member": "Cryptodome/Util/_cpuid_c.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Util/_cpuid_c.pyd",
+      "bytes": 10240,
+      "sha256": "e7e6f27d5203768e6454b4066847a3af02548c811146da047c4a53b1edaf32e9"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_arc2.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_arc2.pyd",
+      "bytes": 14848,
+      "sha256": "eda56aa3afb9d6adfd95ba950ad1247b5e2c6aedaa2db86af0c8fa79217359a4"
     },
     {
       "member": "Cryptodome/Cipher/_Salsa20.pyd",
@@ -240,16 +210,16 @@
       "sha256": "59ee075ecb9877bc24f5c27fa2d590bae0f6aa30a6e02432e1eb25cb459abc0e"
     },
     {
-      "member": "Cryptodome/Hash/_poly1305.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_poly1305.pyd",
+      "member": "Cryptodome/Hash/_BLAKE2s.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_BLAKE2s.pyd",
       "bytes": 13824,
-      "sha256": "7f39864610a7e2275d521ee8bed6093b7fefb3256eeec3c1baa3bd800d1bf423"
+      "sha256": "88e734c772909ccc7158f54ce8d488bd0b412ebe2e932c5539e07cb6674243cc"
     },
     {
-      "member": "Cryptodome/Hash/_SHA384.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_SHA384.pyd",
-      "bytes": 26112,
-      "sha256": "a30d3afce8c4bfe98c494b09d6cea4db642bbf194eceb90875a79434c703db65"
+      "member": "Cryptodome/Hash/_keccak.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_keccak.pyd",
+      "bytes": 15360,
+      "sha256": "ca84a6475c144856f5cd72a58b9d319f2086393939f14ba799b7fb65666eec03"
     },
     {
       "member": "Cryptodome/PublicKey/_curve25519.pyd",
@@ -258,16 +228,46 @@
       "sha256": "818851a9c2b838d5c9a45aaa01e3e6790f848f3ed4b7c28f2e54dabb0bb8544e"
     },
     {
-      "member": "Cryptodome/Hash/_BLAKE2b.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Hash/_BLAKE2b.pyd",
-      "bytes": 14336,
-      "sha256": "9a10ace816f610297bcf250c6da85fabbf806dd41a65b8441e135e8390cd6870"
+      "member": "Cryptodome/Hash/_MD5.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_MD5.pyd",
+      "bytes": 15360,
+      "sha256": "ee1174e8047988975fbf32ef309f959b7d71654e636e5ab1dde1812bd78c8470"
     },
     {
-      "member": "Cryptodome/Cipher/_chacha20.pyd",
-      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_chacha20.pyd",
-      "bytes": 13312,
-      "sha256": "5736506ad6dc2f3d893b978c8727d74c2f0ae87bbc2fcfcfe8c7e982ea5e86e2"
+      "member": "Cryptodome/Hash/_poly1305.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Hash/_poly1305.pyd",
+      "bytes": 13824,
+      "sha256": "7f39864610a7e2275d521ee8bed6093b7fefb3256eeec3c1baa3bd800d1bf423"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_cast.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_cast.pyd",
+      "bytes": 24064,
+      "sha256": "90442d012d3f918cb0f78035680db6a373148b1de7e84545e5f3596c655cd6ab"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_cbc.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_cbc.pyd",
+      "bytes": 11776,
+      "sha256": "6c6c5fac1b5933fb857fcc3e5a87765257b5484285de147e9bb5fc854223a707"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_ofb.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_ofb.pyd",
+      "bytes": 11776,
+      "sha256": "b77a2a9322c28d1dd79dd9176bd6d697f2ee3dd10cb2ce24cdfd9d42b533feff"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_aes.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_aes.pyd",
+      "bytes": 35328,
+      "sha256": "889f9b558a47a4333bfd3e3814eaec2328ac8648722d912c7873fdea62fcf886"
+    },
+    {
+      "member": "Cryptodome/Cipher/_raw_aesni.pyd",
+      "privateInput": "Lib/site-packages/Cryptodome/Cipher/_raw_aesni.pyd",
+      "bytes": 15360,
+      "sha256": "6c9a2bed5c1bd9acd8bcea7f5f20f7fa63e4465b0914ae70250bd59a8028333c"
     },
     {
       "member": "select.pyd",
@@ -438,16 +438,16 @@
       "sha256": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
     },
     {
-      "member": "curl_cffi.libs/libcurl-impersonate-ec8ead0e422fe4ae62a99233a63f6007.dll",
-      "privateInput": "Lib/site-packages/curl_cffi.libs/libcurl-impersonate-ec8ead0e422fe4ae62a99233a63f6007.dll",
-      "bytes": 3881472,
-      "sha256": "ec8ead0e422fe4ae62a99233a63f6007adc727caba97ff1f87385c00cafe200f"
-    },
-    {
       "member": "python3.dll",
       "privateInput": "python3.dll",
       "bytes": 72416,
       "sha256": "a1a32b2475675e784d9b34d33d3a8f3e4afaa563da1feb784b0dd69fc4d8f9dc"
+    },
+    {
+      "member": "curl_cffi.libs/libcurl-impersonate-ec8ead0e422fe4ae62a99233a63f6007.dll",
+      "privateInput": "Lib/site-packages/curl_cffi.libs/libcurl-impersonate-ec8ead0e422fe4ae62a99233a63f6007.dll",
+      "bytes": 3881472,
+      "sha256": "ec8ead0e422fe4ae62a99233a63f6007adc727caba97ff1f87385c00cafe200f"
     },
     {
       "member": "VCRUNTIME140_1.dll",
@@ -464,8 +464,8 @@
   ],
   "output": {
     "file": "yt-dlp.exe",
-    "bytes": 20944536,
-    "sha256": "d7a74ab51f7d599c7de22678cb7cb327e21b00e7d9a5453e15828269fde7059b"
+    "bytes": 20948975,
+    "sha256": "eef19d3bbfaa32a32238a7f53bf88de02ed5023dccbce0f2c0ec799f48379b2a"
   },
   "inputs": [
     {
@@ -476,11 +476,11 @@
       "source": "https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-amd64.zip"
     },
     {
-      "file": "yt-dlp-git-3a08beaf031ab68f966401ead017ac81fe8486cf.tar.gz",
+      "file": "yt-dlp-git-6f73a8d1664a58cdef8c25f01ffb5ab9cf730408.tar.gz",
       "kind": "source",
-      "bytes": 3115089,
-      "sha256": "7206981142eb461cfa603c360a55e0d08f3ed58cc754000ed821ad3ebac31ea0",
-      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/3a08beaf031ab68f966401ead017ac81fe8486cf"
+      "bytes": 3090283,
+      "sha256": "b166214b906f15aaf4c5aa30f92deee8bb50f70b43fe19c0f31e3dd123192cac",
+      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408"
     },
     {
       "file": "altgraph-0.17.5-py2.py3-none-any.whl",

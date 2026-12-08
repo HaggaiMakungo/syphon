@@ -54,7 +54,8 @@ def prepare(installer, record_path, extracted, manifest_path, output, release_da
         raise ValueError('Signing receipt version does not match the verified build.')
     if build['sourceDirty'] is not False or build['architecture'] != 'win-x64' or not re.fullmatch(r'[0-9a-f]{40}', build['sourceRevision']):
         raise ValueError('Expected clean Windows x64 build provenance.')
-    if installer.name != f'Syphon-Setup-{version}-win-x64.exe':
+    edition = 'Qt-' if 'app/qml.exe' in manifest['Files'] else ''
+    if installer.name != f'Syphon-{edition}Setup-{version}-win-x64.exe':
         raise ValueError('Installer filename/version mismatch.')
     extension = extracted / 'extensions'
     members = sorted(extension.rglob('*'))

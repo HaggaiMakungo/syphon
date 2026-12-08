@@ -18,6 +18,14 @@ python packaging/dependencies.py verify --root "D:/Syphon build inputs"
 
 Omit `--root` / `-DependencyRoot` to use `.tools/release-deps/win-x64` in this checkout. The import verifies every source before writing the cache, copies bytes rather than sharing hardlinks with installed global tools, and refuses unrelated cache files. Missing inputs, hash/length mismatches and filesystem links are errors. Changing the lock is a deliberate dependency update, not a workaround for a failed checksum.
 
+## Build the Qt edition
+
+```powershell
+./packaging/build-installer.ps1 -Version 0.1.0-beta.23 -QtRuntimeDirectory .tools/qt-runtime/win-x64 -QtSdkDirectory C:/Qt/6.8.3/msvc2022_64 -OutputDirectory artifacts/syphon-qt-setup
+```
+
+The runtime directory supplies the deployed Qt binaries, QML modules, and plugins. In this checkout the reusable deployment is in .tools/qt-runtime/win-x64. Supply the matching Qt SDK for SPDX notices and validation of the deployed Qt DLLs. Setup includes the signed app-local Microsoft runtime DLLs from the Visual Studio redistributable directory. Use -VcRuntimeDirectory to select the redistributable explicitly. Setup builds the launcher and bridge from source and stages the current QML and extension. The Qt installer uses the `Syphon-Qt-Setup-<version>-win-x64.exe` asset name and omits the WebView2 bootstrapper from its payload.
+
 ## Build guarantees and limits
 
 - Verify the dependency cache and the bootstrapper's Microsoft Authenticode signature before publishing.
@@ -28,7 +36,7 @@ Omit `--root` / `-DependencyRoot` to use `.tools/release-deps/win-x64` in this c
 - Recheck locked staged inputs during assembly. Use a matched core/uninstaller and reject stage/output overlap and linked stage paths.
 - Write ZIP entries in fixed order with fixed timestamps and permissions. Fixture tests verify identical EXE bytes from identical core/payload bytes despite changed file mtimes and output paths. This does not establish byte-identical .NET/frontend builds on different machines, SDKs or compression-library versions.
 
-Output includes the setup EXE, payload ZIP, release manifest, SHA256SUMS, build summary and build-inputs.json. Keep the source revision, clean/dirty flag, input lock and reports with any distributed candidate. A sourceDirty=true build is identifiable as a development candidate; use a clean committed revision for the final candidate.
+Output includes the setup EXE, payload archive, release manifest, SHA256SUMS, build summary and build-inputs.json. Qt uses a Brotli-compressed ZIP with one copy of each distinct file and restores the matching uninstaller from the Setup core. Setup verifies the reconstructed file lengths and hashes. The WPF packaging path retains its ZIP format. Keep the source revision, clean/dirty flag, input lock and reports with any distributed candidate. A sourceDirty=true build is identifiable as a development candidate; use a clean committed revision for the final candidate.
 
 Failed build workspaces are kept for inspection. They contain generated build files only; this change does not clean user installations or downloaded data. Old candidates retain their original checksums. Users still receive the .NET runtime and private media tools in the installer and do not need to install FFmpeg or Node separately.
 
