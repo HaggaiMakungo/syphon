@@ -41,21 +41,21 @@ export function sanitizePlayer(raw, id) {
         // Separate audio is not included in video-only contentLength; don't label it as the final size.
         estimatedBytes: f.audio && Number.isSafeInteger(f.size) && f.size > 0 ? f.size : null };
     });
-  if (!qualities.length) return null;
   const subtitles = (Array.isArray(raw.subtitles) ? raw.subtitles : []).filter(t => {
-    try { const u = new URL(t.url); return u.protocol === 'https:' && ['www.youtube.com','youtube.com'].includes(u.hostname) && u.pathname === '/api/timedtext' && !u.username && !u.password && !u.port && u.href.length <= 8192; } catch { return false; }
+    try { const u = new URL(t.url); return u.protocol === 'https:' && ['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com','www.youtube-nocookie.com'].includes(u.hostname) && u.pathname === '/api/timedtext' && !u.username && !u.password && !u.port && u.href.length <= 8192; } catch { return false; }
   }).slice(0,32).map(t => {const u=new URL(t.url);u.searchParams.set('fmt','vtt');return {url:u.href,label:String(t.label || 'Subtitles').slice(0,120)};}).filter(t=>t.url.length<=8192);
+  if (!qualities.length && !subtitles.length) return null;
   return { qualities, hasAudio: raw.formats.some(f => !f.drm && f.audio), duration, title: String(raw.title || '').slice(0,512), subtitles,
     message: 'Player qualities found. Availability is checked when downloading.' };
 }
 
 export function createPlayerMetadata(api) {
   const pending = new Map();
-  return async (url, sender) => {
+  return async (url, sender, freshCaptions = false) => {
     const id = youtubeKey(url);
     // Only inspect the requesting YouTube frame, never an arbitrary tab supplied by the page.
     if (!id || youtubeKey(sender.url) !== id || !Number.isInteger(sender.tab?.id)) return null;
-    const key = `${sender.tab.id}:${sender.frameId || 0}:${id}`;
+    const key = `${sender.tab.id}:${sender.frameId || 0}:${id}:${freshCaptions}`;
     if (pending.has(key)) return pending.get(key);
     const work = (async () => {
       const store = api.storage.session;
@@ -73,8 +73,9 @@ export function createPlayerMetadata(api) {
         }
         return media;
       })().catch(() => null);
-      if (cached) { void read; return cached; }
+      if (cached && !freshCaptions) { void read; return cached; }
       let timer;
+      if (freshCaptions) return await read ?? cached;
       try { return await Promise.race([read,new Promise(resolve => {timer=setTimeout(()=>resolve(null),1200);})]); }
       finally { clearTimeout(timer); }
     })().finally(() => pending.delete(key));

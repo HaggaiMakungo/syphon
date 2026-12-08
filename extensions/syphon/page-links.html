@@ -1,1 +1,36 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Choose page links — Syphon</title><link rel="stylesheet" href="page-links.css"></head><body><main><h1>Choose links to download</h1><p>Review up to 200 unique links from this page. Each selected link opens Syphon’s download options for confirmation. Canceling those options stops the remaining links.</p><label>Filter by extension or URL <input id="filter" placeholder="zip, pdf, or part of a URL" type="search"></label><p><button id="all">Select visible</button> <button id="none">Clear selection</button></p><div id="links"></div><p id="status" role="status"></p><button id="submit">Review selected in Syphon</button> <button id="cancel">Cancel</button></main><script type="module" src="page-links.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose page links — Syphon</title>
+  <link rel="stylesheet" href="page-links.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Choose links to download</h1>
+      <p>Selected links open in Syphon for confirmation, one at a time. Canceling in Syphon stops the remaining links.</p>
+    </header>
+    <label for="filter">Filter by extension or URL</label>
+    <div class="well"><input id="filter" placeholder="zip, pdf, or part of a URL" type="search"></div>
+    <div class="controls">
+      <button id="all" type="button">Select visible</button>
+      <button id="none" type="button">Clear selection</button>
+    </div>
+    <div id="links" role="group" aria-label="Page links"></div>
+    <div id="empty-state" class="well empty" hidden>
+      <strong id="empty-title"></strong>
+      <p id="empty-description"></p>
+      <button id="reset-filter" type="button">Clear filter</button>
+    </div>
+    <p id="selection-count" aria-live="polite"></p>
+    <p id="status" role="status"></p>
+    <footer class="well">
+      <button id="cancel" type="button">Cancel</button>
+      <button id="submit" type="button">Review selected in Syphon</button>
+    </footer>
+  </main>
+  <script type="module" src="page-links.js"></script>
+</body>
+</html>

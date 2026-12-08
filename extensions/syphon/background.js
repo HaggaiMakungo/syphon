@@ -6,7 +6,7 @@ import { HOST, MENU, downloadRequest, handoff, supportedLink, validReply } from 
 import { createCapture } from "./capture.js";
 import { syncDetection, VIDEO_PERMISSION } from "./detection.js";
 import { createMediaNetwork } from "./media-network.js";
-import { SIGNIN_PERMISSION } from "./request-context.js";
+import { SIGNIN_PERMISSION, withBrowserContext } from "./request-context.js";
 
 const playerMetadata = createPlayerMetadata(chrome);
 const capture = createCapture(chrome);
@@ -16,9 +16,20 @@ const playerCatalogs = new Map();
 const automaticOwners = new Map();
 network.listen();
 const onDownload = item => { capture.run(item).catch(() => {}); };
+const onNamedDownload = (item, suggest) => {
+  // Release Chromium's filename selection before asking it to pause the transfer.
+  suggest();
+  onDownload(item);
+};
 function listenForDownloads() {
-  const event = chrome.downloads?.onCreated;
-  if (event) { event.removeListener(onDownload); event.addListener(onDownload); }
+  const downloads = chrome.downloads;
+  if (downloads?.onDeterminingFilename) {
+    downloads.onDeterminingFilename.removeListener(onNamedDownload);
+    downloads.onDeterminingFilename.addListener(onNamedDownload);
+  } else if (downloads?.onCreated) {
+    downloads.onCreated.removeListener(onDownload);
+    downloads.onCreated.addListener(onDownload);
+  }
 }
 listenForDownloads();
 async function restoreFeatures() {
@@ -47,27 +58,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const now=Date.now();for(const [key,value]of playerCatalogs)if(now-value.time>15000)playerCatalogs.delete(key);
       while(playerCatalogs.size>128)playerCatalogs.delete(playerCatalogs.keys().next().value);
       const rows=Array.isArray(message.players)?message.players.slice(0,60).filter(p=>typeof p.id==='string'&&p.id.length<100).map(p=>({id:p.id,title:String(p.title||'Video').slice(0,300),duration:Number.isFinite(p.duration)&&p.duration>0?p.duration:null,sourceUrls:Array.isArray(p.sourceUrls)?p.sourceUrls.filter(supportedLink).slice(0,12):[],isMain:!!p.isMain,score:Number.isFinite(p.score)?Math.max(0,Math.min(100000000,p.score)):0,pageUrl:sender.url,frameId:sender.frameId||0})):[];
-      playerCatalogs.set(sender.tab.id+':'+(sender.frameId||0),{tab:sender.tab.id,topUrl:sender.tab.url,time:now,rows});
+      playerCatalogs.set(sender.tab.id+':'+(sender.frameId||0),{tab:sender.tab.id,topUrl:sender.tab.url,time:now,documentId:sender.documentId,rows});
       const owner=automaticOwners.get(sender.tab.id);if(owner&&owner.frame===(sender.frameId||0)){const main=rows.find(r=>r.isMain);if(main){owner.time=now;owner.score=main.score;}else automaticOwners.delete(sender.tab.id);}
-      const players=[...playerCatalogs.values()].filter(v=>v.tab===sender.tab.id&&v.topUrl===sender.tab.url).flatMap(v=>v.rows).slice(0,120);
-      const sources=await network.sources(sender.tab.id);
-      const settings=await chrome.storage.local.get('detectVideos');if(!settings.detectVideos||!await chrome.permissions.contains(VIDEO_PERMISSION))return {players:[]};
-      const current=await chrome.tabs.get(sender.tab.id);if(current.incognito||current.url!==sender.tab.url)return {players:[]};
-      return {players,sources:sources.slice(-24)};
-    })().then(respond,()=>respond({players:[]}));return true;
-  }
-  if(message?.type==='syphon-player-download'&&sender.tab&&!sender.tab.incognito){
-    (async()=>{const {detectVideos}=await chrome.storage.local.get('detectVideos');if(!detectVideos||!await chrome.permissions.contains(VIDEO_PERMISSION))return {message:'Video detection is disabled.'};
-      const rows=[...playerCatalogs.values()].filter(v=>v.tab===sender.tab.id&&v.topUrl===sender.tab.url&&Date.now()-v.time<15000).flatMap(v=>v.rows);
-      const row=rows.find(p=>p.id===message.id&&p.sourceUrls.includes(message.url));if(!row)return {message:'This player changed. Reopen Videos and choose it again.'};
-      return await handoff(chrome,downloadRequest(message.url,undefined,{title:row.title,showOptions:true,sourcePage:row.pageUrl,...(/\.(m3u8|mpd)(?:$|[?#])/i.test(message.url)?{format:'mp4'}:{})}));
-    })().then(respond,()=>respond({message:'This source could not be sent. Reopen Videos.'}));return true;
-  }
-  if (message?.type === 'syphon-player-focus' && sender.tab && !sender.tab.incognito) {
-    (async()=>{const {detectVideos}=await chrome.storage.local.get('detectVideos');if(!detectVideos||!await chrome.permissions.contains(VIDEO_PERMISSION))return {ok:false};
-      const rows=[...playerCatalogs.values()].filter(v=>v.tab===sender.tab.id&&v.topUrl===sender.tab.url&&Date.now()-v.time<15000).flatMap(v=>v.rows);
-      const target=rows.find(p=>p.id===message.id);if(!target)return {ok:false};
-      return await chrome.tabs.sendMessage(sender.tab.id,{type:'syphon-player-focus-target',id:target.id},{frameId:target.frameId});
+      return {ok:true};
     })().then(respond,()=>respond({ok:false}));return true;
   }
   if (message?.type === 'syphon-video-claim' && sender.tab && !sender.tab.incognito) {
@@ -91,7 +84,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     claim.then(respond, () => respond({ ok: false }));
     return true;
   }
-  if (['syphon-page-media-sources', 'syphon-page-media-download'].includes(message?.type) && !sender.tab && sender.url === chrome.runtime.getURL('popup.html')) {
+  if (['syphon-page-media-sources', 'syphon-page-media-download', 'syphon-page-player-focus'].includes(message?.type) && !sender.tab && sender.url === chrome.runtime.getURL('popup.html')) {
     (async () => {
       const { detectVideos } = await chrome.storage.local.get('detectVideos');
       if (!detectVideos || !await chrome.permissions.contains(VIDEO_PERMISSION)) return { message: 'Enable video detection and its permissions in the extension.' };
@@ -106,9 +99,30 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const current = await chrome.tabs.get(tab.id);
       const [currentActive] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!stillEnabled || !permitted || current.incognito || currentActive?.id !== tab.id || current.url !== message.expectedPageUrl) return { message: 'The page or permissions changed. Find media again.' };
-      if (message.type === 'syphon-page-media-sources') return { sources };
-      if (!sources.some(source => source.url === message.url)) return { message: 'This source is no longer available. Find media again.' };
-      return await handoff(chrome, downloadRequest(message.url, undefined, { showOptions: true, sourcePage: tab.url, ...(/\.(m3u8|mpd)(?:$|[?#])/i.test(message.url) ? { format: 'mp4' } : {}) }));
+      const players = [...playerCatalogs.values()]
+        .filter(entry => entry.tab === tab.id && entry.topUrl === current.url && Date.now() - entry.time < 15000)
+        .flatMap(entry => entry.rows.map(row => ({...row, documentId: entry.documentId}))).slice(0, 120);
+      if (message.type === 'syphon-page-media-sources') return { sources, players };
+      const player = players.find(row => row.id === message.playerId);
+      const playerTarget = player?.documentId ? {documentId: player.documentId} : {frameId: player?.frameId};
+      if (message.type === 'syphon-page-player-focus') {
+        if (!player) return { message: 'This player changed. Find media again.' };
+        return await chrome.tabs.sendMessage(tab.id, { type: 'syphon-player-focus-target', id: player.id }, playerTarget);
+      }
+      const available = message.playerId ? player?.sourceUrls.includes(message.url) : sources.some(source => source.url === message.url);
+      if (!available) return { message: 'This source is no longer available. Find media again.' };
+      if (player) {
+        const live = await chrome.tabs.sendMessage(tab.id, {type: 'syphon-player-source-current', id: player.id, url: message.url}, playerTarget);
+        const [activeTab] = await chrome.tabs.query({active: true, currentWindow: true});
+        const currentSettings = await chrome.storage.local.get('detectVideos');
+        if (!live?.ok || activeTab?.id !== tab.id || activeTab.url !== tab.url || activeTab.incognito ||
+            !currentSettings.detectVideos || !await chrome.permissions.contains(VIDEO_PERMISSION))
+          return {message: 'This player or page changed. Find media again.'};
+      }
+      return await handoff(chrome, downloadRequest(message.url, undefined, {
+        showOptions: true, title: player?.title, sourcePage: player?.pageUrl ?? tab.url,
+        ...(/\.(m3u8|mpd)(?:$|[?#])/i.test(message.url) ? { format: 'mp4' } : {})
+      }));
     })().then(respond, () => respond({ message: 'Could not access media on this page. Find media again.' }));
     return true;
   }
@@ -139,10 +153,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (async () => {
       const { detectVideos } = await chrome.storage.local.get("detectVideos");
       if (!detectVideos || !await chrome.permissions.contains(VIDEO_PERMISSION)) return { message: "Enable video detection and its permissions in the extension." };
-      if (message.type === "syphon-player-info") { const media = await playerMetadata(message.url, sender); return media ? { media } : {}; }
-      if (message.type === "syphon-media-sources") return { sources: await network.sources(sender.tab.id) };
+      if (message.type === "syphon-player-info") { const media = await playerMetadata(message.url, sender, true); return media ? { media } : {}; }
+      if (message.type === "syphon-media-sources") return { sources: (await network.sources(sender.tab.id)).filter(source => source.caption &&
+        source.frameId === sender.frameId &&
+        (source.documentId ? source.documentId === sender.documentId : source.documentUrl === sender.url)) };
       if (!supportedLink(message.url)) return { message: "A direct HTTP/HTTPS source is required." };
-      const request = { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url };
+      const request = await withBrowserContext(chrome, { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url, sourcePage: sender.url });
       const reply = await chrome.runtime.sendNativeMessage(HOST, request);
       return validReply(reply, request) ? reply : { message: "Invalid media inspection reply." };
     })().then(respond, () => respond({ message: "Media inspection failed. Open Syphon and check that FFmpeg and FFprobe are installed." }));

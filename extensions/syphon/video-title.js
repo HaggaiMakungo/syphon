@@ -1,3 +1,14 @@
+function filenameTitle(value) {
+ const text=value.trim();
+ const candidate=/^https?:\/\//i.test(text)?text:/^[\w.-]+\.[a-z]{2,}(?::\d+)?\//i.test(text)?'https://'+text:null;
+ if(!candidate)return text;
+ try {
+  const url=new URL(candidate);
+  const leaf=url.pathname.split('/').pop();
+  if(!leaf || !/\.[a-z0-9]{2,5}$/i.test(leaf))return '';
+  try{return decodeURIComponent(leaf);}catch{return leaf;}
+ }catch{return '';}
+}
 // Bounded title lookup; executed in the permitted page's isolated world.
 export function pageTitleCandidates() {
  const values=[];
@@ -9,7 +20,7 @@ export function pageTitleCandidates() {
  add(document.querySelector('h1')?.textContent);add(document.title);return values.slice(0,20);
 }
 export function readableVideoTitle(values) {
- return (Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';
+ return (Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';
 }
 export async function resolveVideoTitle(api,sender,candidates=[]) {
  const local=readableVideoTitle(candidates);if(local)return local;

@@ -26,3 +26,16 @@ test('page links require user permission and clean session staging when review c
  assert.equal(removed,Object.keys(staged)[0]);assert.equal(Object.values(staged)[0][0].sourcePage,'https://site.test/');
  api.permissions.request=async()=>false;await assert.rejects(openPageLinks(api,{id:1,url:'https://site.test/'}),/cancelled/);
 });
+
+test('a page with no eligible links opens a review with an empty session entry', async () => {
+  let staged, opened;
+  const api = {
+    permissions: { request: async () => true },
+    scripting: { executeScript: async () => [{ result: ['mailto:help@example.com'] }] },
+    storage: { session: { set: async value => { staged = value; } } },
+    runtime: { getURL: path => 'chrome-extension://fixture/' + path },
+    tabs: { create: async ({ url }) => { opened = url; } }
+  };
+  await openPageLinks(api, { id: 1, url: 'https://site.test/' });
+  assert.deepEqual(staged[new URL(opened).hash.slice(1)], []);
+});
