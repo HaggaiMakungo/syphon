@@ -56,6 +56,8 @@ function render() {
     url.textContent = row.url;
     text.append(name, url);
     label.append(check, text);
+    const type = filename.includes('.') ? filename.split('.').at(-1).toLowerCase().slice(0, 5) : '';
+    if (type) { const badge = document.createElement('em'); badge.className = 'ext'; badge.textContent = type; label.append(badge); }
     items.append(label);
   }
   list.replaceChildren(items);

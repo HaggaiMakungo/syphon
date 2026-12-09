@@ -1,87 +1,48 @@
-@font-face { font-family: Chivo; src: url("fonts/chivo.ttf") format("truetype"); }
-@font-face { font-family: "Zalando Sans Expanded"; src: url("fonts/zalandosansexpanded.ttf") format("truetype"); }
-:root {
-  color-scheme: dark;
-  font: 14px Chivo, "Segoe UI", sans-serif;
-  background: #151517;
-  color: #eeeaf2;
-}
-* { box-sizing: border-box; }
-body { margin: 0; padding: 18px; }
-main {
-  --woven: repeating-linear-gradient(135deg, #ffffff08 0 1px, transparent 1px 4px), #171719;
-  position: relative;
-  isolation: isolate;
-  max-width: 480px;
-  margin: 0 auto;
-  padding: 18px;
-  border-radius: 24px;
-  background: linear-gradient(#29292c, #202022);
-  box-shadow: inset 0 1px #fff2, 0 12px 26px #0008;
-}
-main::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: url("art/arachne-grain.png");
-  opacity: .07;
-  pointer-events: none;
-  content: "";
-}
-[hidden] { display: none !important; }
-header { border-left: 2px solid #9989ef; padding-left: 12px; }
-header p { margin: 6px 0 16px; }
-h1 { margin: 0; font: 600 19px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
-p { margin: 6px 0 0; line-height: 1.5; color: #c5bdce; }
-label[for=filter] { display: block; margin: 0 0 6px; }
-.well { padding: 5px; border-radius: 12px; background: var(--woven); box-shadow: inset 0 1px 4px #000a; }
-.controls { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
-button, input { font: inherit; color: inherit; }
-input[type=search] {
-  display: block;
-  width: 100%;
-  padding: 8px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-}
-button {
-  padding: 8px 11px;
-  border: 0;
-  border-radius: 8px;
-  background: linear-gradient(#303035, #242427);
-  box-shadow: inset 0 1px #fff2, 0 2px 4px #0006;
-  cursor: pointer;
-}
-button:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 2px solid #9989ef; outline-offset: 2px; }
-#links { max-height: 220px; overflow-y: auto; scrollbar-gutter: stable; scrollbar-color: #635a77 #151518; }
-@supports selector(::-webkit-scrollbar) {
-  #links { scrollbar-color: auto; }
-  #links::-webkit-scrollbar { width: 12px; }
-  #links::-webkit-scrollbar-track { border-radius: 99px; background: var(--woven); box-shadow: inset 0 1px 4px #000a; }
-  #links::-webkit-scrollbar-thumb { background: #635a77; border: 3px solid transparent; background-clip: padding-box; border-radius: 99px; }
-}
-.link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px;
-  margin-bottom: 5px;
-  border-radius: 8px;
-  background: #19191d;
-  overflow-wrap: anywhere;
-}
-.link[hidden] { display: none; }
-.link:has(:checked) { background: linear-gradient(#33303a, #27252d); box-shadow: inset 0 1px #fff2; }
-.link span { min-width: 0; }
-.link strong, .link small { display: block; }
-.link small { margin-top: 3px; color: #c5bdce; }
-input[type=checkbox] { flex: none; accent-color: #9989ef; }
-main > footer { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
-.empty { padding: 20px 12px; text-align: center; }
-.empty button { margin-top: 10px; }
-#status:empty { display: none; }
-#submit { flex: 1; }
-#cancel { background: transparent; box-shadow: none; }
+/* Arachne page-links picker: Crown frame, selection bar, solid link tiles. */
+@font-face{font-family:Chivo;src:url(fonts/chivo.ttf);font-weight:100 900}
+@font-face{font-family:"Zalando Sans Expanded";src:url(fonts/zalandosansexpanded.ttf);font-weight:200 900}
+:root{color-scheme:dark;--lav:#8f85f0;--lav2:#bcadff;--muted:#b4afb9;--sec:#8d8793;--well:#171719;--field:#0b0b0d;
+ --weave:repeating-linear-gradient(135deg,#ffffff09 0 1px,transparent 1px 4px);--card:linear-gradient(#29292d,#252528)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:#121215;color:#f2eff5;font:13px Chivo,"Segoe UI",sans-serif;display:grid;place-items:center;padding:16px}
+button,input{font:inherit;color:inherit}
+:is(button,input,label.link):focus-visible,label.link:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.win{width:min(520px,100%);height:min(600px,calc(100vh - 32px));border-radius:26px;padding:8px;background:linear-gradient(#2c2c30,#222225);box-shadow:inset 0 1px 0 #ffffff14,0 0 0 1px #ffffff10,0 18px 40px #000b;display:flex;flex-direction:column;gap:6px}
+.wbar{height:36px;display:flex;align-items:center;gap:9px;padding:0 4px 0 8px;flex:none}
+.logo{width:22px;height:22px;flex:none}
+.wbar h1{font-size:12.5px;font-weight:700;margin:0}
+.wwell{flex:1;min-height:0;border-radius:18px;background:var(--weave),var(--well);box-shadow:inset 0 1px 4px #000a,0 1px 0 #ffffff10;padding:12px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.field{display:flex;align-items:center;gap:8px;height:34px;border-radius:99px;background:var(--field);box-shadow:inset 0 1px 4px #000,0 1px 0 #ffffff0d;padding:0 12px;flex:none}
+.field:focus-within{box-shadow:inset 0 1px 4px #000,0 0 0 2px #8f85f099}
+.field input{flex:1;min-width:0;background:none;border:0;outline:0;color:#eeeaf2;font-size:12px}
+.field input::placeholder{color:#7d7885}
+.field svg{width:14px;height:14px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;flex:none}
+.card{border-radius:14px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007;padding:8px 10px}
+.selbar{display:flex;align-items:center;gap:8px;flex:none}
+.selbar b{flex:1;font-size:12px;min-width:0}
+.pill{white-space:nowrap;height:28px;padding:0 13px;border:0;border-radius:99px;background:#ffffff10;color:#e8e4ee;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.pill:hover:not(:disabled){background:#ffffff1c}.pill:disabled{opacity:.4;cursor:default}
+.pill.pri{background:var(--lav);color:#100d23}.pill.pri:hover:not(:disabled){background:#a299f5}
+.pill.ghost{background:transparent;color:var(--muted)}.pill.ghost:hover:not(:disabled){color:#fff;background:#ffffff0e}
+.links{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:3px;scrollbar-width:thin;scrollbar-color:#6b6390 transparent}
+label.link{display:flex;align-items:center;gap:11px;border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 2px 6px #0006;padding:9px 12px;cursor:pointer;flex:none}
+label.link:hover{background:linear-gradient(#303035,#2a2a2e)}
+label.link:has(input:checked){background:linear-gradient(#34305a,#2a2845);box-shadow:inset 0 0 0 1px #8f85f088}
+label.link input{appearance:none;margin:0;width:17px;height:17px;border-radius:6px;box-shadow:inset 0 0 0 1.5px #8a8590;flex:none;cursor:pointer;display:grid;place-items:center}
+label.link input:checked{background:var(--lav);box-shadow:none}
+label.link input:checked::after{content:"";width:9px;height:5px;border:solid #100d23;border-width:0 0 2px 2px;transform:rotate(-45deg) translate(1px,-1px)}
+label.link input:disabled{cursor:default}
+label.link>span{flex:1;min-width:0}
+label.link strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+label.link small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{flex:1;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;padding:20px;color:var(--muted);font-size:12px;line-height:1.5}
+.state strong{color:#eeeaf2;font:600 14px "Zalando Sans Expanded","Segoe UI",sans-serif}
+.state p{margin:0}
+.status{margin:0 2px;color:var(--muted);font-size:11px;line-height:1.45;flex:none}
+.status:empty{display:none}
+.lead{margin:0 2px;color:var(--muted);font-size:11px;line-height:1.45;flex:none}
+.wdock{height:48px;border-radius:99px;background:var(--field);box-shadow:inset 0 1px 4px #000,0 1px 0 #ffffff0d;padding:0 6px;display:flex;align-items:center;gap:6px;flex:none}
+.wdock .pill{height:36px}.wdock .pri{flex:1}
+.ext{font-style:normal;font-size:9.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#ffffff12;color:#cfc8ff;flex:none}

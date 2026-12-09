@@ -18,6 +18,23 @@ const connectionMeter = document.getElementById("connection-meter");
 const connectionResult = document.getElementById("connection-result");
 document.getElementById("extension-id").textContent = `Extension ID: ${chrome.runtime.id}`;
 const probeButton = document.getElementById('check-connection');
+const tabButtons = [...document.querySelectorAll('.tabs [role=tab]')];
+function selectTab(tab) {
+  for (const t of tabButtons) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  }
+}
+for (const t of tabButtons) {
+  t.addEventListener('click', () => selectTab(t));
+  t.addEventListener('keydown', e => {
+    const i = tabButtons.indexOf(t), next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
+    if (next < 0) return;
+    const target = tabButtons[(next + tabButtons.length) % tabButtons.length];
+    selectTab(target); target.focus(); e.preventDefault();
+  });
+}
 let last, busy = false, checkingConnection = false;
 
 function showConnection(state, label, description) {
@@ -175,10 +192,27 @@ const findMedia = document.getElementById('find-media');
 const mediaStatus = document.getElementById('page-media-status');
 const mediaResults = document.getElementById('page-media-results');
 let findingMedia = false;
+const mediaTabs = document.getElementById('page-media-tabs');
+function showResults(playerRows, sourceRows) {
+  const groups = [['Players', playerRows], ['Sources', sourceRows]];
+  let current = playerRows.length || !sourceRows.length ? 0 : 1;
+  const draw = () => {
+    mediaTabs.replaceChildren(...groups.map(([name, rows], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(i === current));
+      b.textContent = `${name} · ${rows.length}`;
+      b.addEventListener('click', () => { current = i; draw(); });
+      return b;
+    }));
+    mediaResults.replaceChildren(...groups[current][1]);
+  };
+  mediaTabs.hidden = playerRows.length + sourceRows.length === 0;
+  draw();
+}
 findMedia.addEventListener('click', async () => {
   if (findingMedia) return;
   findingMedia = true; findMedia.disabled = true;
-  mediaResults.replaceChildren();
+  mediaResults.replaceChildren(); mediaTabs.hidden = true;
   mediaStatus.textContent = 'Looking for observed media sources…';
   try {
     const { detectVideos } = await chrome.storage.local.get('detectVideos');
@@ -195,16 +229,16 @@ findMedia.addEventListener('click', async () => {
     const seen = new Set(players.flatMap(player => player.sourceUrls || []));
     const sources = reply.sources.filter(source => supportedLink(source?.url) && !seen.has(source.url) && seen.add(source.url));
     mediaStatus.textContent = players.length ? 'Choose a detected player or source.' : sources.length ? 'Observed sources may include previews or duplicate qualities.' : 'No media found. Play a video, then try again.';
-    for (const player of players) {
+    const playerRows = players.map(player => {
       const row = document.createElement('div');
-      row.className = 'feature';
-      const title = document.createElement('p');
-      title.className = 'note';
+      row.className = 'rescard';
+      const title = document.createElement('div');
+      title.className = 'rtitle';
       title.textContent = player.title || 'Video';
       const actions = document.createElement('div');
-      actions.className = 'page-action-buttons';
+      actions.className = 'btns';
       const show = document.createElement('button');
-      show.type = 'button';
+      show.type = 'button'; show.className = 'pill';
       show.textContent = 'Show video';
       show.onclick = async () => {
         try {
@@ -217,7 +251,7 @@ findMedia.addEventListener('click', async () => {
       const url = player.sourceUrls?.find(supportedLink);
       if (url) {
         const review = document.createElement('button');
-        review.type = 'button';
+        review.type = 'button'; review.className = 'pill pri';
         review.textContent = 'Review download';
         review.onclick = async () => {
           review.disabled = true;
@@ -230,15 +264,16 @@ findMedia.addEventListener('click', async () => {
         actions.append(review);
       }
       row.append(title, actions);
-      mediaResults.append(row);
-    }
-    for (const source of sources) {
-      const row = document.createElement('div'); row.className = 'feature';
-      const label = document.createElement('p'); label.className = 'note';
+      return row;
+    });
+    const sourceRows = sources.map(source => {
+      const row = document.createElement('div'); row.className = 'rescard';
+      const label = document.createElement('div'); label.className = 'rtitle';
       const duration = Number.isFinite(source.duration) && source.duration > 0 ? ` · ${Math.floor(source.duration / 60)}:${String(Math.floor(source.duration % 60)).padStart(2, '0')}` : '';
       label.textContent = `${typeof source.title === 'string' && source.title.trim() ? source.title : 'Unnamed media'} · ${new URL(source.url).hostname}${duration}`;
-      const address = document.createElement('p'); address.className = 'handoff-context'; address.textContent = source.url;
-      const choose = document.createElement('button'); choose.type = 'button'; choose.textContent = 'Choose source in Syphon';
+      const address = document.createElement('div'); address.className = 'rmeta'; address.textContent = source.url;
+      const actions = document.createElement('div'); actions.className = 'btns';
+      const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'pill pri'; choose.textContent = 'Choose source in Syphon';
       choose.addEventListener('click', async () => {
         if (choose.disabled) return;
         choose.disabled = true;
@@ -249,8 +284,10 @@ findMedia.addEventListener('click', async () => {
         } catch { mediaStatus.textContent = 'Could not open source options in Syphon. Try again.'; }
         finally { choose.disabled = false; }
       });
-      row.append(label, address, choose); mediaResults.append(row);
-    }
+      actions.append(choose); row.append(label, address, actions);
+      return row;
+    });
+    showResults(playerRows, sourceRows);
   } catch (error) { mediaStatus.textContent = error.message || 'Could not find media on this page.'; }
   finally { findingMedia = false; findMedia.disabled = false; }
 });
