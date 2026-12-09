@@ -23,14 +23,14 @@ test('extension deploys the approved lavender ribbon icons without changing iden
   assert.deepEqual(await bytes('extensions/syphon/icon.png'), await ribbon(64));
 });
 
-test('all app and popup surfaces use the approved lavender ribbon artwork with the clean wordmark', async () => {
-  for (const prefix of ['src/Syphon.Desktop/DesktopAssets/brand/', 'extensions/syphon/brand/']) {
-    assert.deepEqual(await bytes(prefix+'emblem.png'), await ribbon(256));
-    assert.deepEqual(await bytes(prefix+'wordmark.png'), await bytes('brand/syphon_wordmark_clean.png'));
-  }
-  const nativeIcon = await bytes('src/Syphon.Desktop/Assets/Brand/syphon_windows.ico');
-  assert.deepEqual(nativeIcon, await bytes('brand/charcoal-lavender-ribbon.ico'));
-  assert.deepEqual(nativeIcon, await bytes('src/Syphon.Arachne/assets/syphon-app.ico'));
+test('the desktop app and installer use the approved ribbon artwork from brand/', async () => {
+  const app = (await bytes('src/Syphon.App/Syphon.App.csproj')).toString();
+  assert.match(app, /ApplicationIcon>\.\.\/\.\.\/brand\/charcoal-lavender-ribbon\.ico</);
+  assert.match(app, /Include="\.\.\/\.\.\/brand\/charcoal-lavender-ribbon\.ico" Link="Assets\/syphon-app\.ico"/);
+  assert.match(app, /Include="\.\.\/\.\.\/brand\/charcoal-lavender-ribbon-32\.png" Link="Assets\/syphon-app-32\.png"/);
+  const setup = (await bytes('src/Syphon.Setup/Syphon.Setup.csproj')).toString();
+  assert.match(setup, /Include="\.\.\/\.\.\/brand\/charcoal-lavender-ribbon-32\.png" Link="Brand\/lavender\.png"/);
+  const nativeIcon = await bytes('brand/charcoal-lavender-ribbon.ico');
   for (let i = 0; i < nativeIcon.readUInt16LE(4); i++) {
     const offset = nativeIcon.readUInt32LE(6 + i * 16 + 12);
     assert.equal(nativeIcon.readUInt32LE(offset), 40, 'Icon frames must be DIBs.');
@@ -38,11 +38,8 @@ test('all app and popup surfaces use the approved lavender ribbon artwork with t
   }
   assert.equal(nativeIcon.readUInt16LE(2), 1);
   assert(nativeIcon.readUInt16LE(4) > 1, 'Windows icon must retain its multiple resolutions.');
-  const sizes=Array.from({length:nativeIcon.readUInt16LE(4)},(_,i)=>nativeIcon[6+i*16]||256);
-  assert.deepEqual(sizes.toSorted((a,b)=>a-b),[16,20,24,32,40,48,64,96,128,256]);
-  const windowIcon=await bytes('src/Syphon.Desktop/Assets/Brand/syphon_window_icon.png');
-  assert.equal(windowIcon.readUInt32BE(16),256);
-  assert.deepEqual(windowIcon,await ribbon(256));
-  assert.match((await bytes('src/Syphon.Desktop/App.xaml')).toString(), /SyphonWindowIcon.*syphon_window_icon\.png/);
-  assert.deepEqual(await bytes('src/Syphon.Desktop/Assets/Brand/syphon_emblem_transparent.png'), await ribbon(256));
+  const sizes = Array.from({ length: nativeIcon.readUInt16LE(4) }, (_, i) => nativeIcon[6 + i * 16] || 256);
+  assert.deepEqual(sizes.toSorted((a, b) => a - b), [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]);
+  assert.deepEqual(await bytes('extensions/syphon/brand/emblem.png'), await ribbon(256));
+  assert.deepEqual(await bytes('extensions/syphon/brand/wordmark.png'), await bytes('brand/syphon_wordmark_clean.png'));
 });
