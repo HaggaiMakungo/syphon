@@ -472,6 +472,14 @@ internal static class WindowHarness
             twist!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(600);
             await Save(window, directory, "use-4-expanded");
+            var reviewRow = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Content is Grid g && g.Children.OfType<TextBlock>().Any(t => t.Text?.Contains("need review") == true));
+            Check(reviewRow is not null, "expanded tile shows the need-review row");
+            reviewRow!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(1500);
+            var opened = window.OwnedWindows.OfType<Syphon.App.Windows.SpotifyReviewDialog>().FirstOrDefault();
+            Check(opened is not null, "the review row opens the Spotify review dialog");
+            await Save(opened!, directory, "use-5-review-from-tile");
+            opened!.Close();
             window.Close();
         }
         finally { Syphon.Engine.YoutubeTools.TestRunner = null; }

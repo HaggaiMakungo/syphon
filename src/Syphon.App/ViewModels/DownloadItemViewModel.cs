@@ -118,7 +118,8 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
         get => children;
         private set { children = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Children))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowChildren))); }
     }
-    public bool ShowChildren => isExpanded && children.Count > 0;
+    public bool ShowChildren => isExpanded && (children.Count > 0 || canReviewSpotify);
+    public string ReviewRowText => needsReviewCount == 1 ? "1 track needs review" : $"{needsReviewCount} tracks need review";
 
     public sealed record ChildRow(string Name, string Right, bool IsDone);
 
@@ -162,13 +163,13 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
     public int NeedsReviewCount
     {
         get => needsReviewCount;
-        private set => SetField(ref needsReviewCount, value);
+        private set { if (SetField(ref needsReviewCount, value)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReviewRowText))); }
     }
 
     public bool CanReviewSpotify
     {
         get => canReviewSpotify;
-        private set => SetField(ref canReviewSpotify, value);
+        private set { if (SetField(ref canReviewSpotify, value)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowChildren))); }
     }
 
     public string Filename
