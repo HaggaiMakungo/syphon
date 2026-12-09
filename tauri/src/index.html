@@ -265,6 +265,8 @@ html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: 
 <body>
 <div id="app"></div>
 <script>
+const REAL = !!window.__TAURI__?.core;
+let send = () => {};
 const ICON = {
   pause: 'M8 5v14M16 5v14', play: 'M7 4.5v15l12-7.5z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   remove: 'M4 7h16M18 7v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7M9 7V4h6v3', clear: 'M18 6 6 18M6 6l12 12', open: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M10 14 20 4',
@@ -291,11 +293,11 @@ const data = () => [
 ];
 
 const WHY = 'The saved link no longer gives Syphon access to this file. Reopen the download page in your browser and send the same link again. Your downloaded parts are still saved.';
-const sub = f => f.kind === 'failed' ? 'Link expired · send it again from your browser'
+const sub = f => f.kind === 'failed' ? (f.msg || 'Link expired · send it again from your browser')
   : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
   : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.kind === 'queued' ? `${size(f.mb)} · waiting for a free slot`
   : `${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
-const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? 'Expired' : Math.floor(f.p) + '%';
+const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : Math.floor(f.p) + '%';
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
   if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
@@ -350,7 +352,7 @@ const KINDS = { Active: ['active', 'queued'], Paused: ['paused'], Completed: ['d
 const isLink = t => /^(https?:\/\/|www\.)\S+$/i.test(t.trim());
 const worlds = LISTS.map(s => {
   const w = document.querySelector('.win.' + s.key), page = w.querySelector('.page');
-  const full = data(), blank = [], hist = Array.from({ length: 60 }, (_, i) => 62 + 20 * Math.sin(i * .31) + 7 * Math.sin(i * .93));
+  const full = REAL ? [] : data(), blank = [], hist = Array.from({ length: 60 }, (_, i) => 62 + 20 * Math.sin(i * .31) + 7 * Math.sin(i * .93));
   const files = () => document.body.classList.contains('empty') ? blank : full;
   let selected = 'iso', lead = 'iso', query = '', filter = 'All downloads', timer, added = 0;
   const all = () => files().flatMap(f => [f, ...(f.kids || [])]);
@@ -422,6 +424,7 @@ const worlds = LISTS.map(s => {
     if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
   }
   function add(url) {
+    if (REAL) { send({ cmd: 'add', url }); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
     const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
     const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
     files().unshift(f); lead = selected = f.id; query = ''; filter = 'All downloads';
@@ -480,6 +483,7 @@ const worlds = LISTS.map(s => {
     const b = e.target.closest('[data-act]');
     if (b) {
       const f = find(b.dataset.id), k = b.dataset.act, set = files();
+      if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
       if (k === 'expand') f.open = !f.open;
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
       else if (k === 'remove') { const i = set.indexOf(f); if (i >= 0) set.splice(i, 1); else set.forEach(g => g.kids && (g.kids = g.kids.filter(x => x !== f))); }
@@ -489,16 +493,32 @@ const worlds = LISTS.map(s => {
     const r = e.target.closest('.item'); if (r) select(r.dataset.id);
   });
   build();
-  const tick = () => {
-    const t = Date.now();
-    hist.shift(); hist.push(62 + 20 * Math.sin(t / 2100) + 7 * Math.sin(t / 520));
+  const patch = () => {
     all().filter(f => f.kind === 'active').forEach(f => {
-      f.p = Math.min(99, f.p + .25);
+      if (!REAL) f.p = Math.min(99, f.p + .25);
       page.querySelectorAll(`[data-bar="${f.id}"]`).forEach(n => n.style.width = f.p + '%');
       page.querySelectorAll(`[data-sub="${f.id}"]`).forEach(n => n.textContent = sub(f));
       page.querySelectorAll(`[data-state="${f.id}"]`).forEach(n => n.textContent = state(f));
     });
+  };
+  const tick = () => {
+    const t = Date.now();
+    hist.shift(); hist.push(62 + 20 * Math.sin(t / 2100) + 7 * Math.sin(t / 520));
+    patch();
     const g = page.querySelector('[data-wave]'); if (g) g.innerHTML = wave(spot()?.kind === 'active');
+  };
+  const KIND = { Queued: 'queued', RetryWaiting: 'queued', Starting: 'active', Downloading: 'active', Pausing: 'active', Assembling: 'active', Publishing: 'active', Paused: 'paused', Completed: 'done', Failed: 'failed', Cancelled: 'failed' };
+  tick.say = say;
+  tick.apply = rows => {
+    const next = rows.slice().reverse().map(r => ({
+      id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file',
+      mb: (r.total || r.received) / 1048576, p: r.total ? Math.min(100, r.received * 100 / r.total) : (r.state === 'Completed' ? 100 : 0),
+      speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message
+    }));
+    const sig = a => a.map(f => f.id + f.kind).join();
+    const same = sig(next) === sig(full);
+    full.splice(0, full.length, ...next);
+    if (same) patch(); else build();
   };
   tick.refresh = build;
   return tick;
@@ -523,6 +543,15 @@ document.addEventListener('click', e => {
 addEventListener('resize', syncSize);
 syncSize();
 setInterval(() => worlds.forEach(tick => tick()), 700);
+if (REAL) {
+  const { invoke } = window.__TAURI__.core;
+  send = obj => invoke('sidecar_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
+  window.__TAURI__.event.listen('sidecar', e => {
+    let m; try { m = JSON.parse(e.payload); } catch { return; }
+    if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
+    else if (m.ok === false) worlds.forEach(t => t.say(m.error));
+  });
+}
 </script>
 </body>
 </html>
