@@ -24,10 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="../Syphon.Arachne/assets/chivo.ttf" Link="Assets/Fonts/chivo.ttf" />
-    <AvaloniaResource Include="../Syphon.Arachne/assets/zalandosansexpanded.ttf" Link="Assets/Fonts/zalandosansexpanded.ttf" />
-    <AvaloniaResource Include="../Syphon.Arachne/assets/syphon-app-32.png" Link="Assets/syphon-app-32.png" />
-    <AvaloniaResource Include="../Syphon.Arachne/assets/syphon-app.ico" Link="Assets/syphon-app.ico" />
+    <AvaloniaResource Include="Assets/Fonts/chivo.ttf" />
+    <AvaloniaResource Include="Assets/Fonts/zalandosansexpanded.ttf" />
+    <AvaloniaResource Include="../../brand/charcoal-lavender-ribbon-32.png" Link="Assets/syphon-app-32.png" />
+    <AvaloniaResource Include="../../brand/charcoal-lavender-ribbon.ico" Link="Assets/syphon-app.ico" />
     <AvaloniaResource Include="../../brand/arachne-mark.png" Link="Assets/arachne-mark.png" />
     <AvaloniaResource Include="Assets/Fonts/Static/*.ttf" />
     <AvaloniaResource Include="Assets/Fonts/Static/*-OFL.txt" />

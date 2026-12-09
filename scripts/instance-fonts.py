@@ -7,7 +7,7 @@ Zalando reserves its name under the OFL, so that copy must not be called Zalando
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-SOURCE = "src/Syphon.Arachne/assets/"
+SOURCE = "src/Syphon.App/Assets/Fonts/"
 TARGET = "src/Syphon.App/Assets/Fonts/Static/"
 FACES = [
     ("chivo.ttf", "Syphon Chivo", "Regular", 400),
