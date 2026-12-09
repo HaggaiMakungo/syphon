@@ -15,6 +15,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 sha2 = "0.11"
 hex = "0.4"
+tokio-util = "0.7"
 
 # Tests hash tens of megabytes; unoptimised SHA-256 takes minutes.
 [profile.dev.package.sha2]

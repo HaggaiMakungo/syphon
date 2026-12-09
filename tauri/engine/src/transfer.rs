@@ -42,7 +42,8 @@ pub trait Sink: Send + Sync {
     fn progress(&self, received: u64, connections: u32);
 }
 
-pub(crate) fn segment_path(part: &Path, index: u32) -> PathBuf {
+/// The file a segment is written to.
+pub fn segment_path(part: &Path, index: u32) -> PathBuf {
     PathBuf::from(format!("{}.{index}", part.display()))
 }
 

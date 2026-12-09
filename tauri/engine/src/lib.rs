@@ -10,10 +10,9 @@ pub mod testserver;
 mod checkpoint;
 mod transfer;
 pub use checkpoint::{Block, Segment};
-pub use transfer::{transfer, Checkpoint, Sink};
+pub use transfer::{segment_path, transfer, Checkpoint, Sink};
 
 use reqwest::{header, Client, Response, StatusCode};
-use transfer::segment_path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -44,7 +43,7 @@ pub struct DownloadError {
 }
 
 impl DownloadError {
-    fn new(failure: Failure, message: impl Into<String>) -> Self {
+    pub fn new(failure: Failure, message: impl Into<String>) -> Self {
         Self { failure, message: message.into() }
     }
 }
@@ -322,7 +321,7 @@ fn hash_file(path: &Path) -> Result<String, DownloadError> {
 }
 
 /// No-overwrite publish: a hard link fails if the destination appeared meanwhile.
-fn publish(part: &Path, destination: &Path) -> Result<(), DownloadError> {
+pub fn publish_new_file(part: &Path, destination: &Path) -> Result<(), DownloadError> {
     match std::fs::hard_link(part, destination) {
         Ok(()) => {
             let _ = std::fs::remove_file(part);
@@ -433,7 +432,7 @@ pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: Can
     let digest = tokio::task::spawn_blocking(move || if segments.is_empty() { hash_file(&part) } else { assemble(&segments, &part, total) })
         .await
         .map_err(|e| DownloadError::new(Failure::FileSystem, e.to_string()))??;
-    publish(&paths.part, &destination)?;
+    publish_new_file(&paths.part, &destination)?;
     clear(&paths);
     progress(Progress { received: total, total: Some(total) });
     Ok(Outcome { path: destination, bytes: total, sha256: digest, connections: done.segments.len().max(1), resumed_bytes: resumed })
