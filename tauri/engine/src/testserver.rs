@@ -24,10 +24,16 @@ pub struct Behavior {
     pub chunk_delay: Option<std::time::Duration>,
     /// Answer every request with this status and no body.
     pub status: Option<u16>,
+    /// Answer the first N requests of any kind with 503.
+    pub busy: u64,
+    /// Refuse with 503 while this many bodies are already being sent.
+    pub max_live: Option<u64>,
+    /// Ranges starting at this offset pause this long between chunks.
+    pub slow_range: Option<(u64, std::time::Duration)>,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0 }
     }
 }
 
@@ -36,6 +42,10 @@ pub struct Server {
     /// Body bytes written to clients.
     pub served: Arc<AtomicU64>,
     pub requests: Arc<AtomicU64>,
+    /// Bodies being sent now, the most at once, and requests refused by `max_live`.
+    pub live: Arc<AtomicU64>,
+    pub peak: Arc<AtomicU64>,
+    pub refused: Arc<AtomicU64>,
 }
 impl Server {
     pub fn url(&self) -> String {
@@ -70,20 +80,21 @@ pub async fn start(behavior: Behavior, port: u16) -> Server {
     let requests = Arc::new(AtomicU64::new(0));
     let cuts = Arc::new(Mutex::new(0u64));
     let fails = Arc::new(Mutex::new(0u64));
-    let (s, r) = (served.clone(), requests.clone());
+    let load = Load::default();
+    let (s, r, l) = (served.clone(), requests.clone(), load.clone());
     tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else { return };
-            let (b, s, r, cuts, fails) = (behavior.clone(), s.clone(), r.clone(), cuts.clone(), fails.clone());
+            let (b, s, r, cuts, fails, l) = (behavior.clone(), s.clone(), r.clone(), cuts.clone(), fails.clone(), l.clone());
             tokio::spawn(async move {
-                let _ = handle(stream, b, s, r, cuts, fails).await;
+                let _ = handle(stream, b, s, r, cuts, fails, l).await;
             });
         }
     });
-    Server { addr, served, requests }
+    Server { addr, served, requests, live: load.live, peak: load.peak, refused: load.refused }
 }
 
-async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requests: Arc<AtomicU64>, cuts: Arc<Mutex<u64>>, fails: Arc<Mutex<u64>>) -> std::io::Result<()> {
+async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requests: Arc<AtomicU64>, cuts: Arc<Mutex<u64>>, fails: Arc<Mutex<u64>>, load: Load) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
@@ -109,7 +120,7 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     let etag = b.etag.as_ref().map(|t| if b.etag_changes { format!("{}", t.replace('"', &format!("\"r{n}-"))) } else { t.clone() });
     let etag_line = etag.map(|t| format!("ETag: {t}\r\n")).unwrap_or_default();
 
-    if let Some(code) = b.status {
+    if let Some(code) = b.status.or((n <= b.busy).then_some(503)) {
         stream.write_all(format!("HTTP/1.1 {code} Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
         return Ok(());
     }
@@ -146,6 +157,14 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     if let Some(digest) = &b.repr_digest {
         headers.push_str(&format!("Repr-Digest: {digest}\r\n"));
     }
+    let now = load.live.fetch_add(1, Ordering::SeqCst) + 1;
+    let sending = Sending(load.live.clone());
+    if b.max_live.is_some_and(|max| now > max) {
+        load.refused.fetch_add(1, Ordering::SeqCst);
+        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
+        return Ok(());
+    }
+    load.peak.fetch_max(now, Ordering::SeqCst);
     headers.push_str("\r\n");
     stream.write_all(headers.as_bytes()).await?;
 
@@ -175,16 +194,34 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
         stream.write_all(&buf[..chunk as usize]).await?;
         served.fetch_add(chunk, Ordering::Relaxed);
         sent += chunk;
-        if let Some(delay) = b.chunk_delay {
+        let slow = b.slow_range.filter(|(at, _)| status == 206 && from == *at && len > 1).map(|(_, delay)| delay);
+        // No pause after the last chunk: the client has it all, and may already be asking again.
+        if let Some(delay) = slow.or(b.chunk_delay).filter(|_| sent < len) {
             tokio::time::sleep(delay).await;
         }
     }
+    drop(sending);
     stream.flush().await?;
     stream.shutdown().await?;
     // Lingering close: wait for the client to finish reading so Windows never resets with unread data in flight.
     let mut sink = [0u8; 64];
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut sink)).await;
     Ok(())
+}
+
+#[derive(Clone, Default)]
+struct Load {
+    live: Arc<AtomicU64>,
+    peak: Arc<AtomicU64>,
+    refused: Arc<AtomicU64>,
+}
+
+/// Counts a body as live until it is sent or the client goes away.
+struct Sending(Arc<AtomicU64>);
+impl Drop for Sending {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn total_invalid(a: u64, z: u64, total: u64) -> bool {

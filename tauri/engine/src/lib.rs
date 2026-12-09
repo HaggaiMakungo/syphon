@@ -8,8 +8,10 @@
 
 pub mod testserver;
 mod checkpoint;
+mod limiter;
 mod transfer;
 pub use checkpoint::{Block, Segment};
+pub use limiter::Limiter;
 pub use transfer::{segment_path, transfer, Checkpoint, Sink};
 
 use reqwest::{header, Client, Response, StatusCode};
@@ -76,6 +78,15 @@ pub struct Options {
     pub retry_base_delay: Duration,
     pub retry_max_delay: Duration,
     pub max_server_retry_delay: Duration,
+    /// Start with two connections and grow while they make progress; back off when refused.
+    pub adaptive: bool,
+    /// Fewer live connections than segments, as after a failed attempt.
+    pub max_active: Option<usize>,
+    /// Retries for one range while others progress, when `max_retries` leaves none to the transfer.
+    pub range_retries: u32,
+    /// Speed limits and the per-server cap, shared across downloads, and the task they count against.
+    pub limiter: Option<(Arc<Limiter>, uuid::Uuid)>,
+    pub connections_per_origin: usize,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -89,6 +100,11 @@ impl Default for Options {
             retry_base_delay: Duration::from_secs(1),
             retry_max_delay: Duration::from_secs(30),
             max_server_retry_delay: Duration::from_secs(300),
+            adaptive: false,
+            max_active: None,
+            range_retries: 0,
+            limiter: None,
+            connections_per_origin: 4,
         }
     }
 }
@@ -463,5 +479,5 @@ pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: Can
     publish_new_file(&paths.part, &destination)?;
     clear(&paths);
     progress(Progress { received: total, total: Some(total) });
-    Ok(Outcome { path: destination, bytes: total, sha256: digest, connections: done.segments.len().max(1), resumed_bytes: resumed })
+    Ok(Outcome { path: destination, bytes: total, sha256: digest, connections: done.segments.len().min(opts.connections).max(1), resumed_bytes: resumed })
 }

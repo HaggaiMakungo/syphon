@@ -122,7 +122,8 @@ async fn every_commit_is_backed_by_flushed_bytes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancel_returns_after_a_final_commit_and_resume_refetches_nothing() {
     for (name, connections) in [("cancel-segments", 4usize), ("cancel-single", 1)] {
-        let total = 24 * MB;
+        // Under 4 MiB a segment, so no range is split and resume refetches exactly what is missing.
+        let total = 12 * MB;
         let server = start(Behavior::new(total), 0).await;
         let part = part(name);
         let opts = Options { connections, ..fast() };

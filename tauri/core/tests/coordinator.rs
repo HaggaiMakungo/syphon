@@ -61,7 +61,9 @@ async fn download_completes_with_matching_hash() {
         let t = finish(&c, id).await;
         assert_eq!((t.state, t.message.as_str()), (State::Completed, "Download complete."), "{name}: {t:?}");
         assert_eq!(t.sha256.as_deref(), Some(expected_sha256(total).as_str()));
-        assert_eq!((t.received, t.committed, t.segments.len(), t.publication_pending), (total, total, segments, false));
+        assert_eq!((t.received, t.committed, t.publication_pending), (total, total, false));
+        // An idle connection may have split a range.
+        assert!(t.segments.len() >= segments && (segments > 0 || t.segments.is_empty()));
         assert_eq!(fs::metadata(&t.destination).unwrap().len(), total);
         assert!(t.started_at.is_some() && t.finished_at.is_some() && t.active_seconds > 0.0);
         assert!(t.created_at.as_deref().unwrap().ends_with("+00:00"));
@@ -312,8 +314,8 @@ async fn a_busy_server_waits_without_holding_a_slot_then_completes() {
     let d = temp("retry");
     let slow = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: Duration::from_secs(5), retry_maximum_delay: Duration::from_secs(6), segmentation_threshold: MB, ..options() };
     let c = Coordinator::open(&d.join("store"), slow).await.unwrap();
-    // Segmented, so one range past byte 0 meets the 503.
-    let busy = behaving(3 * MB, |b| b.fail_503 = 1).await;
+    // The very first request is refused, so the whole attempt fails.
+    let busy = behaving(3 * MB, |b| b.busy = 1).await;
     let other = serve(MB, 0).await;
     let first = add(&c, &busy, &d.join("a.bin"));
     c.resume(first).unwrap();
@@ -396,7 +398,7 @@ async fn a_refused_link_asks_for_a_fresh_one_instead_of_retrying() {
 async fn retry_failed_resumes_a_download_the_server_dropped() {
     let d = temp("again");
     let c = Coordinator::open(&d.join("store"), TransferOptions { maximum_retries: 0, segmentation_threshold: MB, ..options() }).await.unwrap();
-    let server = behaving(3 * MB, |b| b.fail_503 = 1).await;
+    let server = behaving(3 * MB, |b| b.busy = 1).await;
     let id = add(&c, &server, &d.join("a.bin"));
     c.resume(id).unwrap();
     assert_eq!(finish(&c, id).await.state, State::Failed);
@@ -446,7 +448,7 @@ async fn a_split_download_keeps_one_part_file() {
     assert_eq!(part_files(&d), 1);
     c.pause(id, false).await;
     let paused = c.get(id).unwrap();
-    assert!(paused.single_file && paused.segments.len() == 4);
+    assert!(paused.single_file && paused.segments.len() >= 4);
     c.resume(id).unwrap();
     let done = finish(&c, id).await;
     assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(20 * MB))), "{}", done.message);
@@ -471,4 +473,49 @@ async fn a_split_download_from_the_current_app_still_finishes() {
     let done = finish(&c, id).await;
     assert_eq!((done.state, done.single_file, done.sha256), (State::Completed, false, Some(expected_sha256(total))), "{}", done.message);
     assert_eq!(part_files(&d), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_speed_limit_is_saved_and_kept() {
+    let d = temp("speed");
+    let c = open(&d).await;
+    let server = serve(MB, 0).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    assert_eq!(c.set_speed_limit(id, 10).unwrap_err(), "Choose Unlimited (0), or a speed between 1 KB/s and 1 GB/s.");
+    c.set_speed_limit(id, 512 * 1024).unwrap();
+    c.close().await;
+    // The limit applies again after reopening.
+    let c = open(&d).await;
+    assert_eq!(c.get(id).unwrap().speed_limit_bytes_per_second, 512 * 1024);
+    let started = std::time::Instant::now();
+    c.resume(id).unwrap();
+    assert_eq!(finish(&c, id).await.state, State::Completed);
+    assert!(started.elapsed() >= Duration::from_millis(1800), "{:?}", started.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_global_speed_limit_from_the_options_is_kept() {
+    let d = temp("global-speed");
+    let c = Coordinator::open(&d.join("store"), TransferOptions { global_bytes_per_second: 512 * 1024, ..options() }).await.unwrap();
+    let server = serve(MB, 0).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    let started = std::time::Instant::now();
+    c.resume(id).unwrap();
+    assert_eq!(finish(&c, id).await.state, State::Completed);
+    assert!(started.elapsed() >= Duration::from_millis(1800), "{:?}", started.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_allows_two_connections_still_completes() {
+    let d = temp("two-only");
+    let c = open(&d).await;
+    let server = behaving(20 * MB, |b| {
+        b.max_live = Some(2);
+        b.chunk_delay = Some(Duration::from_millis(3));
+    })
+    .await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    c.resume(id).unwrap();
+    let done = finish(&c, id).await;
+    assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(20 * MB))), "{}", done.message);
 }

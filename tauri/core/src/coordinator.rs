@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Options, Sink};
+use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, Sink};
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -44,6 +44,7 @@ struct Inner {
 struct Shared {
     inner: Mutex<Inner>,
     changed: watch::Sender<u64>,
+    limiter: Arc<Limiter>,
     runtime: Handle,
 }
 
@@ -80,9 +81,16 @@ fn is_video_page(url: &str) -> bool {
     SITES.iter().chain(&MORE).any(|site| host == *site || host.ends_with(&format!(".{site}"))) && path.len() > 1 && !FILES.iter().any(|ext| path.ends_with(ext))
 }
 
-fn engine_options(options: &TransferOptions, task: &Task) -> Options {
+fn engine_options(options: &TransferOptions, task: &Task, limiter: Arc<Limiter>) -> Options {
+    let per_file = if task.single_connection { 1 } else { options.maximum_connections_per_file as usize };
     Options {
-        connections: if task.single_connection { 1 } else { options.maximum_connections_per_file as usize },
+        connections: per_file,
+        // Each failed attempt halves the connections, down to an eighth.
+        max_active: Some((per_file >> task.retry_count.min(3)).max(1)),
+        adaptive: options.adaptive_connections_enabled,
+        range_retries: options.maximum_retries.saturating_sub(task.retry_count),
+        limiter: Some((limiter, task.id)),
+        connections_per_origin: options.maximum_connections_per_origin as usize,
         segmentation_threshold: options.segmentation_threshold,
         // The coordinator is the only retrier: a wait must not hold a download slot.
         max_retries: 0,
@@ -465,7 +473,7 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             single_file: task.single_file,
             server_sha256: task.server_sha256.clone(),
         };
-        let options = engine_options(&shared.lock().options, &task);
+        let options = engine_options(&shared.lock().options, &task, shared.limiter.clone());
         let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed, space: Mutex::new(None) });
         let outcome = transfer(&task.url, &task.part_path, from, &options, sink.clone(), cancel.clone()).await;
         if let Some(Err(full)) = sink.space.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -608,7 +616,13 @@ impl Coordinator {
         options.validate().map_err(StoreError::Io)?;
         let directory = directory.to_path_buf();
         let inner = tokio::task::spawn_blocking(move || load(&directory, options)).await.map_err(|e| StoreError::Io(e.to_string()))??;
-        Ok(Self { shared: Arc::new(Shared { inner: Mutex::new(inner), changed: watch::channel(0).0, runtime: Handle::current() }) })
+        let limiter = Arc::new(Limiter::new());
+        limiter.set_global(inner.options.global_bytes_per_second).map_err(|e| StoreError::Io(e.message))?;
+        for task in inner.tasks.values() {
+            // A stored rate outside the allowed range is ignored rather than failing the whole history.
+            let _ = limiter.set_task(task.id, task.speed_limit_bytes_per_second);
+        }
+        Ok(Self { shared: Arc::new(Shared { inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() }) })
     }
 
     pub fn get(&self, id: Uuid) -> Option<Task> {
@@ -827,6 +841,7 @@ impl Coordinator {
             }
             inner.store.as_ref().ok_or(CLOSING)?.remove(id).map_err(|e| e.to_string())?;
             inner.tasks.remove(&id);
+            let _ = self.shared.limiter.set_task(id, 0);
             Ok(())
         })();
         inner.removing.remove(&id);
@@ -842,6 +857,20 @@ impl Coordinator {
         let result = self.shared.lock().change(id, |t| t.priority = priority);
         self.shared.notify();
         result
+    }
+
+    /// Bytes per second for one task, kept with it; 0 is unlimited. Applies to a running download.
+    pub fn set_speed_limit(&self, id: Uuid, bytes_per_second: u64) -> Result<(), String> {
+        let mut inner = self.shared.lock();
+        let previous = inner.tasks.get(&id).ok_or(GONE)?.speed_limit_bytes_per_second;
+        self.shared.limiter.set_task(id, bytes_per_second).map_err(|e| e.message)?;
+        let saved = inner.change(id, |t| t.speed_limit_bytes_per_second = bytes_per_second);
+        if saved.is_err() {
+            let _ = self.shared.limiter.set_task(id, previous);
+        }
+        drop(inner);
+        self.shared.notify();
+        saved
     }
 
     /// Pauses active work, saves it, and releases the database.
