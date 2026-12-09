@@ -51,6 +51,70 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public Guid Id { get; }
+
+    private readonly List<double> history = [];
+    private string tone = "active";
+    private string sizeLine = "";
+    private int segmentsTotal;
+    private int segmentsDone;
+
+    /// <summary>Recent speed samples, oldest first, for the hero graph.</summary>
+    public IReadOnlyList<double> History => history;
+
+    /// <summary>"active", "paused", "failed" or "done": picks the progress bar's colouring.</summary>
+    public string Tone
+    {
+        get => tone;
+        private set => SetField(ref tone, value);
+    }
+
+    /// <summary>"3.76 GB of 6.81 GB" for a file, the collection summary for a playlist.</summary>
+    public string SizeLine
+    {
+        get => sizeLine;
+        private set => SetField(ref sizeLine, value);
+    }
+
+    public int SegmentsTotal
+    {
+        get => segmentsTotal;
+        private set => SetField(ref segmentsTotal, value);
+    }
+
+    public int SegmentsDone
+    {
+        get => segmentsDone;
+        private set => SetField(ref segmentsDone, value);
+    }
+
+    public bool IsSegmented => segmentsTotal > 1;
+    public bool IsSingle => !IsCollection;
+    public bool IsUnfinished => State is not (DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled);
+    public bool IsRunning => State is DownloadState.Starting or DownloadState.Downloading;
+    public string PercentText => $"{(int)Math.Floor(Fraction * 100)}%";
+
+    public string SpeedNumber => SplitSpeed().number;
+    public string SpeedUnit => SplitSpeed().unit;
+
+    private (string number, string unit) SplitSpeed()
+    {
+        var text = FormatBytes(BytesPerSecond);
+        var cut = text.IndexOf(' ');
+        return cut < 0 ? (text, "") : (text[..cut], text[(cut + 1)..] + "/s");
+    }
+
+    public void AddSpeedSample()
+    {
+        history.Add(IsRunning ? BytesPerSecond : 0);
+        if (history.Count > 60)
+            history.RemoveAt(0);
+    }
+
+    private void RaiseDerived()
+    {
+        foreach (var name in new[] { nameof(IsSegmented), nameof(IsSingle), nameof(IsUnfinished), nameof(IsRunning), nameof(PercentText), nameof(SpeedNumber), nameof(SpeedUnit) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
     public StoredDownload Task => task;
     public bool IsCollection => memberIds.Length > 0;
     public IReadOnlyList<Guid> MemberIds => memberIds;
@@ -279,6 +343,18 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
                 parts.Add($"{cancelled} cancelled");
         }
         Subtitle = string.Join(" · ", parts);
+
+        Tone = state switch
+        {
+            DownloadState.Completed => "done",
+            DownloadState.Failed => "failed",
+            DownloadState.Paused or DownloadState.Cancelled => "paused",
+            _ => "active"
+        };
+        SizeLine = Subtitle;
+        SegmentsTotal = totalExpected;
+        SegmentsDone = completed;
+        RaiseDerived();
     }
 
     private void Apply(StoredDownload t)
@@ -327,6 +403,18 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
 
         var detail = BuildDetail(t, denominator, nextFraction);
         Subtitle = string.IsNullOrEmpty(detail) ? stateLabel : $"{stateLabel} · {detail}";
+
+        Tone = t.State switch
+        {
+            DownloadState.Completed => "done",
+            DownloadState.Failed => "failed",
+            DownloadState.Paused or DownloadState.Cancelled or DownloadState.Queued => "paused",
+            _ => "active"
+        };
+        SizeLine = denominator > 0 ? $"{FormatBytes(t.Received)} of {(t.Total is null ? "~" : "")}{FormatBytes(denominator)}" : (t.Received > 0 ? FormatBytes(t.Received) : stateLabel);
+        SegmentsTotal = 0;
+        SegmentsDone = 0;
+        RaiseDerived();
     }
 
     private static string BuildDetail(StoredDownload t, long denominator, double frac)

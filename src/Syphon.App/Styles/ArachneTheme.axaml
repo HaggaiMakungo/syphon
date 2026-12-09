@@ -512,6 +512,91 @@
     <Setter Property="BorderThickness" Value="2" />
   </Style>
 
+
+  <!-- Pill buttons and filter chips -->
+  <Style Selector="Button.pill">
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="#10ffffff" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="#e8e4ee" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1cffffff" />
+  </Style>
+  <Style Selector="Button.pill:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#0cffffff" />
+  </Style>
+  <Style Selector="Button.pill:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="Button.pill:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#ffffff" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="Button.pill.primary">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+  </Style>
+  <Style Selector="Button.pill.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#a79ef8" />
+  </Style>
+  <Style Selector="Button.pill.round">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Button.chip">
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="11,0" />
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="#0cffffff" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#18ffffff" />
+  </Style>
+  <Style Selector="Button.chip.selected">
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Button.chip.selected /template/ ContentPresenter#PART_ContentPresenter, Button.chip.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+  </Style>
+  <Style Selector="Border.field">
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="#0b0b0d" />
+    <Setter Property="BoxShadow" Value="inset 0 1 4 0 #ff000000, 0 1 0 0 #0dffffff" />
+  </Style>
+  <Style Selector="Border.field:focus-within">
+    <Setter Property="BoxShadow" Value="inset 0 1 4 0 #ff000000, 0 0 0 2 #8f85f0" />
+  </Style>
+  <Style Selector="Border.field TextBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CaretBrush" Value="{StaticResource LavenderSoft}" />
+  </Style>
+  <Style Selector="Border.field TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Border.field TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
   <!-- Frameless DialogWindow Chrome Template -->
   <Style Selector="win|DialogWindow">
     <Setter Property="Template">

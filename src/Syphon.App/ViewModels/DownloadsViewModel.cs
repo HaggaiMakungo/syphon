@@ -36,12 +36,66 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
     private bool hasAnyTasks;
     private bool isFiltered;
     private string emptyHeadline = "No downloads yet";
-    private string emptyBody = "Drop in a direct file URL, video page, or Spotify link—Syphon handles segmentation, resume, and verification automatically.";
+    private string emptyBody = "Paste a link below to start your first download.";
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<StoredDownload>? DownloadCompleted;
 
     public ObservableCollection<DownloadItemViewModel> FilteredItems { get; } = [];
+
+    /// <summary>What the "Everything else" stack shows: the matches minus the one in the spotlight.</summary>
+    public ObservableCollection<DownloadItemViewModel> Tiles { get; } = [];
+
+    public ObservableCollection<FilterChip> FilterChips { get; } =
+    [
+        new("All downloads", "All"),
+        new("Active", "Active"),
+        new("Paused", "Paused"),
+        new("Completed", "Completed"),
+        new("Failed", "Failed")
+    ];
+
+    private DownloadItemViewModel? hero;
+    private Guid? pinnedId;
+    private string matchCountText = "";
+
+    /// <summary>The download in the spotlight, or null when nothing is running or a filter is on.</summary>
+    public DownloadItemViewModel? Hero
+    {
+        get => hero;
+        private set
+        {
+            if (SetField(ref hero, value))
+            {
+                OnPropertyChanged(nameof(HasHero));
+                OnPropertyChanged(nameof(TilesLabel));
+            }
+        }
+    }
+
+    public bool HasHero => hero is not null;
+    public string TilesLabel => hero is not null ? "Everything else" : "";
+    public string MatchCountText { get => matchCountText; private set => SetField(ref matchCountText, value); }
+
+    /// <summary>Puts a running single download in the spotlight.</summary>
+    public void Pin(DownloadItemViewModel item)
+    {
+        if (!item.IsSingle || !item.IsUnfinished)
+            return;
+        pinnedId = item.Id;
+        Refresh();
+    }
+
+    public sealed class FilterChip(string filter, string label) : INotifyPropertyChanged
+    {
+        private int count;
+        private bool isSelected;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public string Filter { get; } = filter;
+        public string Label { get; } = label;
+        public int Count { get => count; set { if (count != value) { count = value; PropertyChanged?.Invoke(this, new(nameof(Count))); } } }
+        public bool IsSelected { get => isSelected; set { if (isSelected != value) { isSelected = value; PropertyChanged?.Invoke(this, new(nameof(IsSelected))); } } }
+    }
 
     public DownloadsViewModel(EngineHost engine)
     {
@@ -253,6 +307,9 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
         }
 
         SyncFilteredItems(matching);
+        foreach (var item in itemsById.Values.Where(v => seen.Contains(v.Id)))
+            item.AddSpeedSample();
+        UpdateSpotlight(matching, seen);
 
         var totalCount = seen.Count;
         var visibleCount = matching.Count;
@@ -309,13 +366,37 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
         }
     }
 
+    private void UpdateSpotlight(List<DownloadItemViewModel> matching, HashSet<Guid> seen)
+    {
+        var all = itemsById.Values.Where(v => seen.Contains(v.Id)).ToList();
+        foreach (var chip in FilterChips)
+        {
+            chip.Count = all.Count(v => MatchesFilter(v, "", chip.Filter));
+            chip.IsSelected = chip.Filter == selectedFilter;
+        }
+
+        var plain = string.IsNullOrWhiteSpace(searchQuery) && selectedFilter == "All downloads";
+        DownloadItemViewModel? spotlight = null;
+        if (plain)
+        {
+            spotlight = all.FirstOrDefault(v => v.Id == pinnedId && v.IsSingle && v.IsUnfinished)
+                ?? all.Where(v => v.IsSingle && v.IsRunning).OrderByDescending(v => v.BytesPerSecond).FirstOrDefault();
+            if (spotlight is null)
+                pinnedId = null;
+        }
+
+        Hero = spotlight;
+        SyncList(Tiles, matching.Where(v => v != spotlight).ToList());
+        MatchCountText = plain ? "" : $"{matching.Count} of {all.Count}";
+    }
+
     private void UpdateEmptyState(int totalCount, int visibleCount)
     {
         IsEmpty = visibleCount == 0;
         if (totalCount == 0)
         {
             EmptyHeadline = "No downloads yet";
-            EmptyBody = "Drop in a direct file URL, video page, or Spotify link—Syphon handles segmentation, resume, and verification automatically.";
+            EmptyBody = "Paste a link below to start your first download.";
         }
         else if (visibleCount == 0)
         {
@@ -342,7 +423,9 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
         };
     }
 
-    private void SyncFilteredItems(List<DownloadItemViewModel> desired)
+    private void SyncFilteredItems(List<DownloadItemViewModel> desired) => SyncList(FilteredItems, desired);
+
+    private static void SyncList(ObservableCollection<DownloadItemViewModel> FilteredItems, List<DownloadItemViewModel> desired)
     {
         var desiredSet = desired.Select(x => x.Id).ToHashSet();
         for (var i = FilteredItems.Count - 1; i >= 0; i--)

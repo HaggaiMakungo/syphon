@@ -112,9 +112,9 @@ public partial class AddDownloadDialog : DialogWindow
     public bool Accepted { get; private set; }
 
     // Required for XAML runtime loader (AVLN3001); runtime callers use AddDownloadDialog(EngineHost).
-    public AddDownloadDialog() : this(new EngineHost()) { }
+    public AddDownloadDialog() : this(new EngineHost(), null) { }
 
-    public AddDownloadDialog(EngineHost engine)
+    public AddDownloadDialog(EngineHost engine, string? initialUrl = null)
     {
         this.engine = engine;
         InitializeComponent();
@@ -124,6 +124,8 @@ public partial class AddDownloadDialog : DialogWindow
         FormatBox.ItemsSource = MediaFormats;
         FormatBox.SelectedIndex = 0;
         ResetQualities();
+        if (!string.IsNullOrWhiteSpace(initialUrl))
+            UrlBox.Text = initialUrl;
 
         FilenameBox.TextChanged += (_, _) =>
         {
