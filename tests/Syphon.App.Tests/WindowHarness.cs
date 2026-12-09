@@ -1,3 +1,4 @@
+using Syphon.Engine;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
@@ -276,6 +277,31 @@ internal static class WindowHarness
         await Save(window, directory, "main-3-help");
 
         window.ForceQuit();
+    });
+
+    public static int DialogShots(string directory) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var root = Path.Combine(Path.GetTempPath(), "Syphon.App.Dialogs", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("SYPHON_DATA_DIR", Path.Combine(root, "data"));
+        await using var engine = new EngineHost();
+        await engine.InitializeAsync();
+
+        async Task Shot(Window dialog, string name)
+        {
+            dialog.Show();
+            await Task.Delay(400);
+            await Save(dialog, directory, name);
+            dialog.Close();
+        }
+
+        await Shot(new Syphon.App.Windows.ConfirmDialog("Remove download", "Remove ancient_hymnal.iso?", "It stops downloading and leaves your list.", "Remove", "Also delete the file from disk", true), "dlg-confirm");
+        await Shot(new Syphon.App.Windows.AddDownloadDialog(engine), "dlg-add-empty");
+        await Shot(new Syphon.App.Windows.AddDownloadDialog(engine, "https://example.com/files/design-kit-v4.fig"), "dlg-add-link");
+        await Shot(new Syphon.App.Windows.BrowserConnectionDialog(engine), "dlg-browser");
+        await Shot(new Syphon.App.Windows.DuplicateDownloadDialog(new DuplicateMatch(Path.Combine(root, "design-kit-v4.fig"), new StoredDownload { Url = "https://example.com/a", Destination = Path.Combine(root, "design-kit-v4.fig"), PartPath = "x", Total = 19_070_000, Received = 11_000_000, State = DownloadState.Paused }, false, true), "design-kit-v4 (2).fig"), "dlg-duplicate");
+        await Shot(new Syphon.App.Windows.CompletionDialog(engine, new StoredDownload { Url = "https://example.com/a.iso", Destination = Path.Combine(root, "ancient_hymnal.iso"), PartPath = "x.part", Total = 38_150_000, Received = 38_150_000, State = DownloadState.Completed }), "dlg-complete");
     });
 
     public static int Demo() => RunUi(async () =>

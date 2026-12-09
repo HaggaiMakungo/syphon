@@ -601,62 +601,74 @@
   <Style Selector="win|DialogWindow">
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Classes="arachne-surface" CornerRadius="18">
+        <!-- Crown Dialog: slim bar, woven well body, recessed action dock -->
+        <Border Classes="crown-frame" CornerRadius="20" Padding="8">
           <VisualLayerManager>
-            <Grid>
-              <Border Background="{StaticResource SurfaceGrainBrush}"
-                      IsHitTestVisible="False" />
-              <Grid RowDefinitions="48,*,Auto">
-              <Grid x:Name="PART_Header"
-                    Grid.Row="0"
-                    ColumnDefinitions="*,Auto"
-                    Background="Transparent">
-                <TextBlock Grid.Column="0"
-                           Margin="16,0,8,0"
+            <Grid RowDefinitions="36,*,Auto">
+              <Grid x:Name="PART_Header" Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="Transparent" Margin="6,0,0,0">
+                <Image Grid.Column="0" Source="avares://Syphon/Assets/arachne-mark.png" Width="18" Height="16" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1"
                            VerticalAlignment="Center"
                            Text="{TemplateBinding Title}"
-                           FontWeight="SemiBold"
+                           FontFamily="{StaticResource HeadingFont}"
+                           FontSize="13"
                            Foreground="{StaticResource TextPrimaryBrush}"
                            TextTrimming="CharacterEllipsis" />
                 <Button x:Name="PART_CloseButton"
-                        Grid.Column="1"
-                        Classes="weave weave-icon weave-flush"
-                        Margin="0,0,12,0"
-                        VerticalAlignment="Center"
+                        Grid.Column="2"
+                        Classes="crown-icon close"
                         ToolTip.Tip="Close">
                   <Path Width="10" Height="10"
                         Stretch="Uniform"
-                        Stroke="{StaticResource TextPrimaryBrush}"
+                        Stroke="{StaticResource Muted}"
                         StrokeThickness="1.6"
                         StrokeLineCap="Round"
                         Data="M 1,1 L 9,9 M 9,1 L 1,9" />
                 </Button>
-                <Border Grid.ColumnSpan="2"
-                        VerticalAlignment="Bottom"
-                        Height="1"
-                        Background="{StaticResource HairlineBrush}" />
               </Grid>
 
-              <ScrollViewer Grid.Row="1"
-                            HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Auto">
-                <ContentPresenter Margin="16"
-                                  Content="{TemplateBinding BodyContent}" />
-              </ScrollViewer>
+              <Border Grid.Row="1" Classes="page-well" CornerRadius="14" ClipToBounds="True">
+                <Grid>
+                  <Border Background="{StaticResource Weave}" IsHitTestVisible="False" />
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <ContentPresenter Margin="14" Content="{TemplateBinding BodyContent}" />
+                  </ScrollViewer>
+                </Grid>
+              </Border>
 
-              <StackPanel Grid.Row="2"
-                          IsVisible="{TemplateBinding FooterContent, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <Border Height="1"
-                        Margin="16,0"
-                        Background="{StaticResource HairlineBrush}" />
-                <ContentPresenter Margin="16,12"
-                                  Content="{TemplateBinding FooterContent}" />
-              </StackPanel>
-              </Grid>
+              <Border Grid.Row="2"
+                      Margin="0,8,0,0"
+                      Padding="10,8"
+                      CornerRadius="14"
+                      Background="#0b0b0d"
+                      BoxShadow="inset 0 1 4 0 #ff000000, 0 1 0 0 #0dffffff"
+                      IsVisible="{TemplateBinding FooterContent, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ContentPresenter Content="{TemplateBinding FooterContent}" />
+              </Border>
             </Grid>
           </VisualLayerManager>
         </Border>
       </ControlTemplate>
     </Setter>
+  </Style>
+
+  <!-- Dialog action buttons become pills -->
+  <Style Selector="win|DialogWindow Button.weave">
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="win|DialogWindow Button.weave:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="win|DialogWindow Button.weave-danger /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#d9708b" />
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+  </Style>
+  <Style Selector="win|DialogWindow Button.weave-primary /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
   </Style>
 </Styles>

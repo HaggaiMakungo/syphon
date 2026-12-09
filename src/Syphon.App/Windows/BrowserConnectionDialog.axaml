@@ -27,7 +27,7 @@
       </StackPanel>
 
       <!-- Setup Steps Card -->
-      <Border Classes="weave-well" CornerRadius="12" Padding="12">
+      <Border Classes="solid-card" CornerRadius="12" Padding="12">
         <StackPanel Spacing="6">
           <TextBlock x:Name="StepsTitle"
                      Text="Chrome setup"
@@ -42,7 +42,7 @@
       </Border>
 
       <!-- Browser Extensions Address -->
-      <Border Classes="weave-well" CornerRadius="10" Padding="10">
+      <Border Classes="solid-card" CornerRadius="10" Padding="10">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="2">
             <TextBlock Text="Extensions page" FontSize="11" FontWeight="Bold" Foreground="#ded3e6" />
@@ -58,7 +58,7 @@
       </Border>
 
       <!-- Extension Folder -->
-      <Border Classes="weave-well" CornerRadius="10" Padding="10">
+      <Border Classes="solid-card" CornerRadius="10" Padding="10">
         <StackPanel Spacing="8">
           <StackPanel Spacing="2">
             <TextBlock Text="Extension folder" FontSize="11" FontWeight="Bold" Foreground="#ded3e6" />

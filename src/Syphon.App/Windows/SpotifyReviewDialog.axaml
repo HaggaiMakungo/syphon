@@ -9,7 +9,7 @@
     <Grid ColumnDefinitions="228,*" Height="430">
       <!-- Left Queue: Silk Weave Well with Etched Split-Accent Track Rows -->
       <Border Grid.Column="0"
-              Classes="weave-well"
+              Classes="solid-card"
               CornerRadius="12"
               Padding="10"
               Margin="0,0,14,0">
@@ -49,7 +49,7 @@
                           HorizontalContentAlignment="Stretch"
                           Cursor="Hand"
                           Click="OnQueueTrackClicked">
-                    <Border Classes="etched-row"
+                    <Border Classes="solid-card"
                             CornerRadius="9"
                             Background="{Binding RowBackground}">
                       <Grid>
@@ -117,7 +117,7 @@
 
         <!-- Auto-Populated Candidate List -->
         <Border Grid.Row="2"
-                Classes="weave-well"
+                Classes="solid-card"
                 CornerRadius="12"
                 Padding="8"
                 MinHeight="0"
@@ -137,7 +137,7 @@
               <ItemsControl x:Name="CandidateList">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="win:YoutubeCandidateRow">
-                    <Border Classes="etched-row" CornerRadius="9" Margin="0,0,0,6">
+                    <Border Classes="solid-card" CornerRadius="9" Margin="0,0,0,6">
                       <Grid>
                         <Border Background="{StaticResource ShadedTextureBrush}"
                                 IsHitTestVisible="False" />

@@ -13,19 +13,17 @@
                  Foreground="{StaticResource TextPrimaryBrush}"
                  TextWrapping="Wrap" />
 
-      <Border Classes="weave-well"
-              CornerRadius="12"
-              Padding="12">
+      <Border Classes="solid-card">
         <TextBlock x:Name="MessageText"
                    FontSize="13"
                    Foreground="{StaticResource TextMutedBrush}"
                    TextWrapping="Wrap" />
       </Border>
 
-      <CheckBox x:Name="OptionCheckBox"
-                IsVisible="False"
-                FontSize="13"
-                Foreground="{StaticResource TextPrimaryBrush}" />
+      <Grid x:Name="OptionRow" ColumnDefinitions="*,Auto" IsVisible="False">
+        <TextBlock x:Name="OptionText" FontSize="12.5" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <ToggleSwitch x:Name="OptionCheckBox" Grid.Column="1" Classes="weave" />
+      </Grid>
     </StackPanel>
   </local:DialogWindow.BodyContent>
 
