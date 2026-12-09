@@ -66,8 +66,30 @@ pub fn run() {
         .manage(Sidecar(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![sidecar_send])
         .setup(|app| {
-            let stdin = start_sidecar(app.handle());
-            *app.state::<Sidecar>().0.lock().unwrap() = stdin;
+            // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
+            // config, so the flag can be injected before the page script runs.
+            let demo = std::env::var_os("SYPHON_DEMO").is_some();
+            let config = app.config().app.windows[0].clone();
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            if demo {
+                builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
+            }
+            let window = builder.build()?;
+            if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
+                // Lets a screenshot script crop the window out of a full-screen capture on any OS.
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let text = format!("{{\"x\":{},\"y\":{},\"w\":{},\"h\":{},\"scale\":{}}}", pos.x, pos.y, size.width, size.height, scale);
+                        let _ = std::fs::write(path, text);
+                    }
+                });
+            }
+            if !demo {
+                let stdin = start_sidecar(app.handle());
+                *app.state::<Sidecar>().0.lock().unwrap() = stdin;
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

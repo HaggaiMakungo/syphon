@@ -9,6 +9,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Syphon",
         "width": 800,
         "height": 540,

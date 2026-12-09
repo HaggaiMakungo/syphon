@@ -265,7 +265,8 @@ html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: 
 <body>
 <div id="app"></div>
 <script>
-const REAL = !!window.__TAURI__?.core;
+const DEMO = !!window.__SYPHON_DEMO;
+const REAL = !!window.__TAURI__?.core && !DEMO;
 let send = () => {};
 const ICON = {
   pause: 'M8 5v14M16 5v14', play: 'M7 4.5v15l12-7.5z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
@@ -542,7 +543,7 @@ document.addEventListener('click', e => {
 });
 addEventListener('resize', syncSize);
 syncSize();
-setInterval(() => worlds.forEach(tick => tick()), 700);
+if (!DEMO) setInterval(() => worlds.forEach(tick => tick()), 700); // demo mode stays still for screenshots
 if (REAL) {
   const { invoke } = window.__TAURI__.core;
   send = obj => invoke('sidecar_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
