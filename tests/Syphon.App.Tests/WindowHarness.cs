@@ -467,6 +467,11 @@ internal static class WindowHarness
             review.Close();
             await Task.Delay(800);
             await Save(window, directory, "use-3-downloads");
+            var twist = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().FirstOrDefault(b => b.Classes.Contains("act") && b.IsEffectivelyVisible && b.Width == 20);
+            Check(twist is not null, "collection tile has a twist button");
+            twist!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(600);
+            await Save(window, directory, "use-4-expanded");
             window.Close();
         }
         finally { Syphon.Engine.YoutubeTools.TestRunner = null; }
