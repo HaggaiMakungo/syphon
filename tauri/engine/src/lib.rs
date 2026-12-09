@@ -2,24 +2,24 @@
 //!
 //! Mirrors the C# `HttpDownloadEngine` / `DownloadCoordinator` segment path:
 //! strict range probing, identical segment split, per-segment part files that
-//! double as the resume record, bounded retries, SHA-256 over the assembled
+//! are checked against hashed checkpoints, bounded retries, SHA-256 over the assembled
 //! file, and a no-overwrite publish. Not ported: queue, scheduling, bandwidth
-//! limits, checkpoint block hashes, disk-space guard, Mark-of-the-Web, media.
+//! limits, disk-space guard, Mark-of-the-Web, media.
 
 pub mod testserver;
 mod checkpoint;
+mod transfer;
 pub use checkpoint::{Block, Segment};
+pub use transfer::{transfer, Checkpoint, Sink};
 
-use futures_util::StreamExt;
 use reqwest::{header, Client, Response, StatusCode};
+use transfer::segment_path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,23 +104,6 @@ pub struct Outcome {
     pub resumed_bytes: u64,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
-struct Seg {
-    index: usize,
-    start: u64,
-    len: u64,
-}
-
-/// Written next to the part files; a segment file's length is its committed offset.
-#[derive(Serialize, Deserialize)]
-struct State {
-    url: String,
-    effective_url: String,
-    etag: String,
-    total: u64,
-    segments: Vec<Seg>,
-}
-
 enum Probe {
     Ranged { total: u64, etag: String, effective_url: String },
     Stream(Response),
@@ -175,9 +158,6 @@ impl Paths {
             return Err(DownloadError::new(Failure::InvalidRequest, "Choose a destination filename."));
         };
         Ok(Self { state: dir.join(format!(".{name}.syphon-state")), part: dir.join(format!(".{name}.syphon-part")) })
-    }
-    fn segment(&self, index: usize) -> PathBuf {
-        PathBuf::from(format!("{}.{index}", self.part.display()))
     }
 }
 
@@ -296,225 +276,19 @@ fn backoff(opts: &Options, failures: u32, retry_after: Option<Duration>) -> Dura
     retry_after.unwrap_or_else(|| (opts.retry_base_delay * 2u32.saturating_pow(failures - 1)).min(opts.retry_max_delay))
 }
 
-fn file_len(path: &Path) -> u64 {
-    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
-}
-
-async fn run_segment(
-    client: Client,
-    state: Arc<State>,
-    seg: Seg,
-    path: PathBuf,
-    opts: Options,
-    received: Arc<AtomicU64>,
-    cancel: CancellationToken,
-) -> Result<(), DownloadError> {
-    let mut failures = 0u32;
-    loop {
-        let committed = file_len(&path).min(seg.len);
-        if committed == seg.len {
-            return Ok(());
-        }
-        let attempt = tokio::select! {
-            _ = cancel.cancelled() => return Err(DownloadError::new(Failure::Cancelled, "Cancelled. Unfinished data is retained.")),
-            r = segment_attempt(&client, &state, &seg, &path, committed, &opts, &received) => r,
-        };
-        match attempt {
-            Ok(()) => {}
-            Err(Attempt::Fatal(e)) => return Err(e),
-            Err(Attempt::Transient { message, retry_after }) => {
-                // Bytes committed by a failed attempt count as progress, so a flaky link is not penalised.
-                if file_len(&path) > committed {
-                    failures = 0;
-                }
-                failures += 1;
-                if failures > opts.max_retries {
-                    return Err(DownloadError::new(Failure::Network, format!("The network transfer failed: {message}. Unfinished data has been retained.")));
-                }
-                tokio::select! {
-                    _ = cancel.cancelled() => return Err(DownloadError::new(Failure::Cancelled, "Cancelled. Unfinished data is retained.")),
-                    _ = tokio::time::sleep(backoff(&opts, failures, retry_after)) => {}
-                }
-            }
-        }
-    }
-}
-
-async fn segment_attempt(client: &Client, state: &State, seg: &Seg, path: &Path, committed: u64, opts: &Options, received: &AtomicU64) -> Result<(), Attempt> {
-    let from = seg.start + committed;
-    let to = seg.start + seg.len - 1;
-    let resp = send(client, &state.effective_url, Some((from, to)), Some(&state.etag), opts).await?;
-    check_status(&resp, opts)?;
-    let range = resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(parse_content_range);
-    let changed = resp.status() != StatusCode::PARTIAL_CONTENT
-        || range != Some((from, to, state.total))
-        || resp.content_length() != Some(to - from + 1)
-        || strong_etag(&resp).as_deref() != Some(state.etag.as_str())
-        || resp.url().as_str() != state.effective_url
-        || !encoding_ok(&resp);
-    if changed {
-        return Err(DownloadError::new(Failure::ServerChanged, "The server changed the file or returned incompatible ranges. Restart fresh.").into());
-    }
-
-    let mut file = tokio::fs::OpenOptions::new().create(true).append(true).open(path).await?;
-    let mut stream = resp.bytes_stream();
-    let mut got = 0u64;
-    let expected = to - from + 1;
-    let outcome = loop {
-        match tokio::time::timeout(opts.body_idle_timeout, stream.next()).await {
-            Err(_) => break Err(Attempt::Transient { message: "The server stopped sending data.".into(), retry_after: None }),
-            Ok(None) => break Ok(()),
-            Ok(Some(Err(e))) => break Err(net_error(&e)),
-            Ok(Some(Ok(chunk))) => {
-                if got + chunk.len() as u64 > expected {
-                    break Err(DownloadError::new(Failure::UnexpectedResponse, "The response exceeded its declared size.").into());
-                }
-                file.write_all(&chunk).await?;
-                got += chunk.len() as u64;
-                received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-            }
-        }
-    };
-    file.flush().await?;
-    file.sync_data().await?;
-    outcome?;
-    if got != expected {
-        return Err(Attempt::Transient { message: "The transfer ended before the complete range arrived.".into(), retry_after: None });
-    }
-    Ok(())
-}
-
 pub type ProgressFn = Arc<dyn Fn(Progress) + Send + Sync>;
 
-pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: CancellationToken, progress: ProgressFn) -> Result<Outcome, DownloadError> {
-    validate_url(url)?;
-    let destination = std::path::absolute(destination)?;
-    if destination.exists() {
-        return Err(DownloadError::new(Failure::DestinationExists, "The destination already exists. Choose a different filename."));
-    }
-    let paths = Paths::new(&destination)?;
-    if let Some(dir) = destination.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let client = client(opts)?;
-    let probed = tokio::select! {
-        _ = cancel.cancelled() => return Err(DownloadError::new(Failure::Cancelled, "Cancelled.")),
-        p = probe(&client, url, opts) => p?,
-    };
-    match probed {
-        Probe::Stream(resp) => stream_download(resp, &destination, &paths, opts, cancel, progress).await,
-        Probe::Ranged { total, etag, effective_url } => {
-            segmented_download(&client, url, total, etag, effective_url, &destination, &paths, opts, cancel, progress).await
-        }
-    }
-}
-
-fn clear_segments(paths: &Paths, count_hint: usize) {
-    for i in 0..count_hint.max(64) {
-        let p = paths.segment(i);
-        if p.exists() {
-            let _ = std::fs::remove_file(p);
-        } else if i >= count_hint {
-            break;
-        }
-    }
-    let _ = std::fs::remove_file(&paths.state);
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn segmented_download(
-    client: &Client,
-    url: &str,
-    total: u64,
-    etag: String,
-    effective_url: String,
-    destination: &Path,
-    paths: &Paths,
-    opts: &Options,
-    cancel: CancellationToken,
-    progress: ProgressFn,
-) -> Result<Outcome, DownloadError> {
-    // Reuse earlier segments only when the file is provably the same one.
-    let reused = std::fs::read(&paths.state)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<State>(&b).ok())
-        .filter(|s| s.url == url && s.etag == etag && s.total == total && s.effective_url == effective_url);
-    let state = match reused {
-        Some(s) => s,
-        None => {
-            clear_segments(paths, 64);
-            let count = if total >= opts.segmentation_threshold { opts.connections.max(1) as u64 } else { 1 };
-            let segments = plan_segments(total, count.min(total))
-                .into_iter()
-                .enumerate()
-                .map(|(index, (start, len))| Seg { index, start, len })
-                .collect();
-            let s = State { url: url.into(), effective_url, etag, total, segments };
-            std::fs::write(&paths.state, serde_json::to_vec(&s).map_err(|e| DownloadError::new(Failure::FileSystem, e.to_string()))?)?;
-            s
-        }
-    };
-    let state = Arc::new(state);
-    let resumed: u64 = state.segments.iter().map(|s| file_len(&paths.segment(s.index)).min(s.len)).sum();
-    // A segment file longer than its range cannot be trusted.
-    for s in &state.segments {
-        let p = paths.segment(s.index);
-        if file_len(&p) > s.len {
-            std::fs::OpenOptions::new().write(true).open(&p)?.set_len(s.len)?;
-        }
-    }
-    let received = Arc::new(AtomicU64::new(resumed));
-    let reporter = {
-        let (received, progress) = (received.clone(), progress.clone());
-        tokio::spawn(async move {
-            loop {
-                progress(Progress { received: received.load(Ordering::Relaxed), total: Some(total) });
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        })
-    };
-
-    let mut workers = tokio::task::JoinSet::new();
-    for seg in state.segments.clone() {
-        workers.spawn(run_segment(client.clone(), state.clone(), seg.clone(), paths.segment(seg.index), opts.clone(), received.clone(), cancel.clone()));
-    }
-    let mut first_error: Option<DownloadError> = None;
-    while let Some(joined) = workers.join_next().await {
-        let result = joined.unwrap_or_else(|e| Err(DownloadError::new(Failure::Network, e.to_string())));
-        if let Err(e) = result {
-            // A real failure beats the Cancelled noise it causes in the siblings.
-            if first_error.as_ref().is_none_or(|f| f.failure == Failure::Cancelled && e.failure != Failure::Cancelled) {
-                first_error = Some(e);
-            }
-            cancel.cancel();
-            // ServerChanged invalidates everything on disk.
-        }
-    }
-    reporter.abort();
-    if let Some(e) = first_error {
-        if e.failure == Failure::ServerChanged {
-            clear_segments(paths, state.segments.len());
-        }
-        return Err(e);
-    }
-    progress(Progress { received: total, total: Some(total) });
-
-    let (segments, part, dest) = (state.segments.clone(), paths.part.clone(), destination.to_path_buf());
-    let seg_paths: Vec<PathBuf> = segments.iter().map(|s| paths.segment(s.index)).collect();
-    let digest = tokio::task::spawn_blocking(move || assemble(&segments, &seg_paths, &part, total)).await.map_err(|e| DownloadError::new(Failure::FileSystem, e.to_string()))??;
-    publish(&paths.part, &dest)?;
-    clear_segments(paths, state.segments.len());
-    Ok(Outcome { path: destination.to_path_buf(), bytes: total, sha256: digest, connections: state.segments.len(), resumed_bytes: resumed })
-}
-
-fn assemble(segments: &[Seg], seg_paths: &[PathBuf], part: &Path, total: u64) -> Result<String, DownloadError> {
+/// Joins the segment files into `part` and returns the SHA-256 of the result.
+fn assemble(segments: &[Segment], part: &Path, total: u64) -> Result<String, DownloadError> {
+    let mut ordered = segments.to_vec();
+    ordered.sort_by_key(|s| s.start);
     let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(part)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
     let mut written = 0u64;
-    for (seg, path) in segments.iter().zip(seg_paths) {
-        let mut input = std::fs::File::open(path)?;
-        if input.metadata()?.len() != seg.len {
+    for segment in &ordered {
+        let mut input = std::fs::File::open(segment_path(part, segment.index))?;
+        if input.metadata()?.len() != segment.length {
             return Err(DownloadError::new(Failure::IncompleteResponse, "A downloaded part is the wrong size."));
         }
         loop {
@@ -532,6 +306,19 @@ fn assemble(segments: &[Seg], seg_paths: &[PathBuf], part: &Path, total: u64) ->
     }
     out.sync_all()?;
     Ok(hex::encode(hasher.finalize()))
+}
+
+fn hash_file(path: &Path) -> Result<String, DownloadError> {
+    let mut input = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(hex::encode(hasher.finalize()));
+        }
+        hasher.update(&buffer[..n]);
+    }
 }
 
 /// No-overwrite publish: a hard link fails if the destination appeared meanwhile.
@@ -554,50 +341,100 @@ fn publish(part: &Path, destination: &Path) -> Result<(), DownloadError> {
     }
 }
 
-/// Server without usable ranges: one stream, no resume.
-async fn stream_download(resp: Response, destination: &Path, paths: &Paths, opts: &Options, cancel: CancellationToken, progress: ProgressFn) -> Result<Outcome, DownloadError> {
-    if !encoding_ok(&resp) {
-        return Err(DownloadError::new(Failure::UnexpectedResponse, "The server returned an unsupported content encoding."));
+/// The standalone downloader's resume record, kept next to the destination.
+#[derive(Serialize, Deserialize, Default)]
+struct Saved {
+    url: String,
+    checkpoint: Checkpoint,
+}
+
+struct FileSink {
+    url: String,
+    state: PathBuf,
+    progress: ProgressFn,
+    total: Mutex<Option<u64>>,
+}
+
+impl Sink for FileSink {
+    fn commit(&self, checkpoint: &Checkpoint) -> std::io::Result<()> {
+        *self.total.lock().unwrap_or_else(|e| e.into_inner()) = checkpoint.total;
+        let saved = Saved { url: self.url.clone(), checkpoint: checkpoint.clone() };
+        let temporary = self.state.with_extension("syphon-state-new");
+        std::fs::write(&temporary, serde_json::to_vec(&saved)?)?;
+        std::fs::rename(temporary, &self.state)
     }
-    if resp.status() != StatusCode::OK {
-        return Err(DownloadError::new(Failure::HttpStatus(resp.status().as_u16()), format!("The server returned HTTP {}.", resp.status().as_u16())));
+    fn progress(&self, received: u64, _connections: u32) {
+        (self.progress)(Progress { received, total: *self.total.lock().unwrap_or_else(|e| e.into_inner()) })
     }
-    let total = resp.content_length();
-    let mut file = tokio::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&paths.part).await?;
-    let mut stream = resp.bytes_stream();
-    let mut hasher = Sha256::new();
-    let mut received = 0u64;
-    let mut last = std::time::Instant::now();
-    loop {
-        let next = tokio::select! {
-            _ = cancel.cancelled() => { let _ = std::fs::remove_file(&paths.part); return Err(DownloadError::new(Failure::Cancelled, "Cancelled.")) }
-            n = tokio::time::timeout(opts.body_idle_timeout, stream.next()) => n,
-        };
-        match next {
-            Err(_) => return Err(DownloadError::new(Failure::Timeout, "The server stopped sending data.")),
-            Ok(None) => break,
-            Ok(Some(Err(e))) => return Err(DownloadError::new(if total.is_some() { Failure::IncompleteResponse } else { Failure::Network }, e.to_string())),
-            Ok(Some(Ok(chunk))) => {
-                if total.is_some_and(|t| received + chunk.len() as u64 > t) {
-                    return Err(DownloadError::new(Failure::UnexpectedResponse, "The response exceeded its declared size."));
-                }
-                file.write_all(&chunk).await?;
-                hasher.update(&chunk);
-                received += chunk.len() as u64;
-                if last.elapsed() >= Duration::from_millis(100) {
-                    progress(Progress { received, total });
-                    last = std::time::Instant::now();
-                }
-            }
+}
+
+fn clear(paths: &Paths) {
+    // Segment indexes are small and dense; stop at the first gap past any plan this engine makes.
+    for index in 0..64 {
+        let _ = std::fs::remove_file(segment_path(&paths.part, index));
+    }
+    let _ = std::fs::remove_file(&paths.part);
+    let _ = std::fs::remove_file(&paths.state);
+}
+
+/// Drops bytes written after the last commit. `None` when the files no longer cover the checkpoint.
+fn trimmed(checkpoint: Checkpoint, part: &Path) -> Option<Checkpoint> {
+    let files: Vec<(PathBuf, u64)> = if checkpoint.segments.is_empty() {
+        vec![(part.to_path_buf(), checkpoint.committed)]
+    } else {
+        checkpoint.segments.iter().map(|s| (segment_path(part, s.index), s.committed)).collect()
+    };
+    for (path, committed) in files {
+        let length = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if length < committed {
+            return None;
+        }
+        if length > committed {
+            std::fs::OpenOptions::new().write(true).open(&path).ok()?.set_len(committed).ok()?;
         }
     }
-    if total.is_some_and(|t| t != received) {
-        return Err(DownloadError::new(Failure::IncompleteResponse, "The transfer ended before the complete file arrived."));
+    Some(checkpoint)
+}
+
+fn resumable(checkpoint: &Checkpoint) -> bool {
+    checkpoint.etag.is_some() && checkpoint.total.is_some()
+}
+
+pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: CancellationToken, progress: ProgressFn) -> Result<Outcome, DownloadError> {
+    validate_url(url)?;
+    let destination = std::path::absolute(destination)?;
+    if destination.exists() {
+        return Err(DownloadError::new(Failure::DestinationExists, "The destination already exists. Choose a different filename."));
     }
-    file.flush().await?;
-    file.sync_all().await?;
-    drop(file);
-    publish(&paths.part, destination)?;
-    progress(Progress { received, total });
-    Ok(Outcome { path: destination.to_path_buf(), bytes: received, sha256: hex::encode(hasher.finalize()), connections: 1, resumed_bytes: 0 })
+    let paths = Paths::new(&destination)?;
+    let from = std::fs::read(&paths.state)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
+        .filter(|saved| saved.url == url && resumable(&saved.checkpoint))
+        .and_then(|saved| trimmed(saved.checkpoint, &paths.part));
+    let from = from.unwrap_or_else(|| {
+        clear(&paths);
+        Checkpoint::default()
+    });
+    let resumed = from.committed;
+    let sink = Arc::new(FileSink { url: url.into(), state: paths.state.clone(), progress: progress.clone(), total: Mutex::new(from.total) });
+    let done = match transfer(url, &paths.part, from, opts, sink, cancel).await {
+        Ok(done) => done,
+        Err(error) => {
+            let saved = std::fs::read(&paths.state).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok());
+            if error.failure == Failure::ServerChanged || !saved.is_some_and(|s| resumable(&s.checkpoint)) {
+                clear(&paths);
+            }
+            return Err(error);
+        }
+    };
+    let total = done.total.unwrap_or(done.committed);
+    let (segments, part) = (done.segments.clone(), paths.part.clone());
+    let digest = tokio::task::spawn_blocking(move || if segments.is_empty() { hash_file(&part) } else { assemble(&segments, &part, total) })
+        .await
+        .map_err(|e| DownloadError::new(Failure::FileSystem, e.to_string()))??;
+    publish(&paths.part, &destination)?;
+    clear(&paths);
+    progress(Progress { received: total, total: Some(total) });
+    Ok(Outcome { path: destination, bytes: total, sha256: digest, connections: done.segments.len().max(1), resumed_bytes: resumed })
 }

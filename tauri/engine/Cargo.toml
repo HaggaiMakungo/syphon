@@ -31,3 +31,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Tests hash tens of megabytes; unoptimised SHA-256 takes minutes.
+[profile.dev.package.sha2]
+opt-level = 3
