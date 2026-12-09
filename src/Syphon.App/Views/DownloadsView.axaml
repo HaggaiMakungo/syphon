@@ -151,8 +151,8 @@
       <ScrollViewer IsVisible="{Binding !IsEmpty}"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto"
-                    Padding="0,0,14,0">
-        <StackPanel Spacing="10">
+                    Padding="0">
+        <StackPanel Spacing="10" Margin="0,0,16,0">
           <!-- Spotlight: the running download, big -->
           <Border x:Name="HeroCard"
                   IsVisible="{Binding HasHero}"
