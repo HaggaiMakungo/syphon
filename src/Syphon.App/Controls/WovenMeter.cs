@@ -21,6 +21,9 @@ public sealed class WovenMeter : Control
         ["paused"] = Hatch("#6b6778", "#57536a"),
         ["failed"] = Hatch("#d9708b", "#7a3a4c"),
         ["done"] = Hatch("#6f67c8", "#5a53a8"),
+        ["good"] = new SolidColorBrush(Color.Parse("#8fd9a8")),
+        ["mid"] = new SolidColorBrush(Color.Parse("#f5c469")),
+        ["bad"] = new SolidColorBrush(Color.Parse("#e0708d")),
     };
 
     static WovenMeter() => AffectsRender<WovenMeter>(FractionProperty, ToneProperty, SegmentsProperty, SegmentsDoneProperty);

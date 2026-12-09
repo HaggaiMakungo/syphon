@@ -17,6 +17,8 @@ public sealed record ReviewQueueEntry(
     double AccentOpacity,
     IBrush RowBackground)
 {
+    public IBrush RowBorder { get; } = IsSelected ? SolidColorBrush.Parse("#aa8f85f0") : Brushes.Transparent;
+
     public string Subtitle
     {
         get
@@ -35,14 +37,18 @@ public sealed record YoutubeCandidateRow(
     string ChannelAndDuration,
     string DeltaText,
     IBrush DeltaBrush,
-    bool HasDelta);
+    bool HasDelta,
+    double Closeness,
+    string CloseTone,
+    bool IsBest,
+    string Detail);
 
 public partial class SpotifyReviewDialog : DialogWindow
 {
     private static readonly IBrush LavenderBrush = SolidColorBrush.Parse("#8f85f0");
     private static readonly IBrush MutedAccentBrush = SolidColorBrush.Parse("#6b6778");
-    private static readonly IBrush SelectedBg = SolidColorBrush.Parse("#228f85f0");
-    private static readonly IBrush DefaultRowBg = SolidColorBrush.Parse("#7a100f14");
+    private static readonly IBrush SelectedBg = SolidColorBrush.Parse("#2d2850");
+    private static readonly IBrush DefaultRowBg = SolidColorBrush.Parse("#29292d");
     private static readonly IBrush EmeraldBrush = SolidColorBrush.Parse("#6ee7b7");
     private static readonly IBrush AmberBrush = SolidColorBrush.Parse("#f5c469");
     private static readonly IBrush RoseBrush = SolidColorBrush.Parse("#ffb8c2");
@@ -187,7 +193,7 @@ public partial class SpotifyReviewDialog : DialogWindow
         if (selectedItem is null)
             return;
 
-        TrackTitleText.Text = selectedItem.Title;
+        TrackTitleText.Text = selectedItem.Title.ToUpperInvariant();
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(selectedItem.Artist))
             parts.Add(selectedItem.Artist);
@@ -265,6 +271,13 @@ public partial class SpotifyReviewDialog : DialogWindow
         CandidateStatusText.IsVisible = false;
         var targetSeconds = target.DurationMs is int ms && ms > 0 ? ms / 1000.0 : (double?)null;
 
+        var bestCandidate = targetSeconds is double want
+            ? candidates
+                .Where(x => x.DurationSeconds is double d && Math.Abs(d - want) <= MusicMatching.DurationToleranceSeconds)
+                .OrderBy(x => Math.Abs(x.DurationSeconds!.Value - want))
+                .FirstOrDefault()
+            : null;
+
         CandidateList.ItemsSource = candidates.Select(c =>
         {
             var durText = c.DurationSeconds is double sec
@@ -274,6 +287,9 @@ public partial class SpotifyReviewDialog : DialogWindow
             var deltaText = "";
             var deltaBrush = MutedAccentBrush;
             var hasDelta = false;
+            var closeness = 0.5;
+            var closeTone = "mid";
+            var verdict = "";
             if (targetSeconds is double expected && c.DurationSeconds is double actual)
             {
                 var diff = (int)Math.Round(actual - expected);
@@ -287,6 +303,11 @@ public partial class SpotifyReviewDialog : DialogWindow
                 deltaBrush = abs <= MusicMatching.DurationToleranceSeconds ? EmeraldBrush :
                              abs <= 20 ? AmberBrush : RoseBrush;
                 hasDelta = true;
+                closeness = Math.Clamp(1 - abs / 90.0, 0.06, 1);
+                closeTone = abs <= MusicMatching.DurationToleranceSeconds ? "good" : abs <= 20 ? "mid" : "bad";
+                verdict = diff == 0 || abs <= MusicMatching.DurationToleranceSeconds
+                    ? (abs == 0 ? "same length" : $"{(diff > 0 ? "+" : "-")}{abs}s")
+                    : diff > 0 ? $"+{abs}s longer" : $"{abs}s shorter";
             }
 
             return new YoutubeCandidateRow(
@@ -295,7 +316,11 @@ public partial class SpotifyReviewDialog : DialogWindow
                 $"{c.Channel} · {durText}",
                 deltaText,
                 deltaBrush,
-                hasDelta);
+                hasDelta,
+                closeness,
+                closeTone,
+                bestCandidate is not null && ReferenceEquals(bestCandidate, c),
+                string.IsNullOrEmpty(verdict) ? $"{c.Channel} · {durText}" : $"{c.Channel} · {durText} · {verdict}");
         }).ToArray();
     }
 

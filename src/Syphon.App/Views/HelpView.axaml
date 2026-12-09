@@ -20,22 +20,27 @@
     </Style>
     <Style Selector="Border.chip-info">
       <Setter Property="CornerRadius" Value="99" />
-      <Setter Property="Background" Value="#0effffff" />
-      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Background" Value="#1c8f85f0" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="Height" Value="24" />
     </Style>
     <Style Selector="Border.chip-info TextBlock">
       <Setter Property="FontSize" Value="11" />
-      <Setter Property="Foreground" Value="#d6d0de" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="#cfc8ff" />
     </Style>
     <Style Selector="Border.node">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Margin" Value="7,0,0,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="BoxShadow" Value="0 0 0 5 #1b1b1e" />
       <Setter Property="CornerRadius" Value="99" />
       <Setter Property="Background" Value="{StaticResource Lavender}" />
-      <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
     <Style Selector="Border.node TextBlock">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
@@ -56,39 +61,54 @@
                   Padding="0,0,8,0">
       <StackPanel Spacing="10">
         <TextBlock Classes="section" Text="Quick start" />
-        <Border Classes="solid-card">
-          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
-            <!-- The thread -->
-            <Border Grid.Column="0" Grid.RowSpan="3" Width="0" Margin="10,12,0,12" HorizontalAlignment="Left"
-                    BorderBrush="#30ffffff" BorderThickness="1,0,0,0" />
-            <Border Grid.Column="0" Grid.Row="0" Classes="node"><TextBlock Text="1" /></Border>
-            <Border Grid.Column="0" Grid.Row="1" Classes="node" Margin="0,14,0,0"><TextBlock Text="2" /></Border>
-            <Border Grid.Column="0" Grid.Row="2" Classes="node" Margin="0,14,0,0"><TextBlock Text="3" /></Border>
+        <Grid>
+          <Border Margin="21,22,0,22" Width="2" HorizontalAlignment="Left" Opacity="0.55" IsHitTestVisible="False">
+            <Border.Background>
+              <DrawingBrush TileMode="Tile" SourceRect="0,0,2,10" DestinationRect="0,0,2,10">
+                <DrawingBrush.Drawing>
+                  <GeometryDrawing Brush="#8f85f0"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,2,6" /></GeometryDrawing.Geometry></GeometryDrawing>
+                </DrawingBrush.Drawing>
+              </DrawingBrush>
+            </Border.Background>
+          </Border>
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="44,*">
+              <Border Classes="node" VerticalAlignment="Center"><TextBlock Text="1" /></Border>
+              <Border Grid.Column="1" Classes="solid-card" Padding="14,10">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="Add a download" FontWeight="Bold" FontSize="13" />
+                  <TextBlock Text="Click + Add download or press Ctrl+N to queue a direct file or a supported video page link." FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid ColumnDefinitions="44,*">
+              <Border Classes="node" VerticalAlignment="Center"><TextBlock Text="2" /></Border>
+              <Border Grid.Column="1" Classes="solid-card" Padding="14,10">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="Manage transfers" FontWeight="Bold" FontSize="13" />
+                  <TextBlock Text="Pause, resume, or inspect finished transfers from a row’s action pill or its ⋯ menu." FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid ColumnDefinitions="44,*">
+              <Border Classes="node" VerticalAlignment="Center"><TextBlock Text="3" /></Border>
+              <Border Grid.Column="1" Classes="solid-card" Padding="14,10">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="Drag it out" FontWeight="Bold" FontSize="13" />
+                  <TextBlock Text="Drag the file handle in the Download complete dialog straight into Explorer or another app." FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Grid>
 
-            <StackPanel Grid.Column="1" Grid.Row="0" Margin="12,0,0,0" Spacing="2">
-              <TextBlock Text="Add a link" FontWeight="Bold" FontSize="13" />
-              <TextBlock Text="Paste a direct file or supported video page link into the bar at the bottom, or press Ctrl+N."
-                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Grid.Row="1" Margin="12,14,0,0" Spacing="2">
-              <TextBlock Text="Pause, resume or inspect" FontWeight="Bold" FontSize="13" />
-              <TextBlock Text="Use the action button on a download, or its ⋯ menu, any time, including after it finishes."
-                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Grid.Row="2" Margin="12,14,0,0" Spacing="2">
-              <TextBlock Text="Drag the file out" FontWeight="Bold" FontSize="13" />
-              <TextBlock Text="Drag the ⠿ Drag file handle in the Download complete dialog into Explorer or another app."
-                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
-            </StackPanel>
-          </Grid>
-        </Border>
-
-        <TextBlock Classes="section" Text="Keyboard shortcuts" />
+        <TextBlock Classes="section" Text="Shortcuts" />
         <Border Classes="solid-card">
           <WrapPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,22,6">
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <Border Classes="keycap"><TextBlock Text="Ctrl" /></Border>
+                <TextBlock Text="+" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
                 <Border Classes="keycap"><TextBlock Text="N" /></Border>
               </StackPanel>
               <TextBlock Text="New download" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
@@ -96,13 +116,14 @@
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,22,6">
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <Border Classes="keycap"><TextBlock Text="Ctrl" /></Border>
+                <TextBlock Text="+" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
                 <Border Classes="keycap"><TextBlock Text="F" /></Border>
               </StackPanel>
               <TextBlock Text="Search downloads" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
               <Border Classes="keycap"><TextBlock Text="Esc" /></Border>
-              <TextBlock Text="Close dialog" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+              <TextBlock Text="Close active dialog" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
             </StackPanel>
           </WrapPanel>
         </Border>
@@ -111,8 +132,9 @@
         <Border Classes="solid-card">
           <StackPanel Spacing="10">
             <WrapPanel>
-              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="HTTP/3 &amp; HTTP/2" /></Border>
-              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Work-stealing segments · up to 16 connections" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="HTTP/3 and HTTP/2" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Up to 16 connections" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Work-stealing segments" /></Border>
               <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="SHA-256 verification" /></Border>
               <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Resumable media fragments" /></Border>
             </WrapPanel>

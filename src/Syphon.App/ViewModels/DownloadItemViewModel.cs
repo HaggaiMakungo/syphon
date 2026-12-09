@@ -91,6 +91,37 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
     public bool IsSingle => !IsCollection;
     public bool IsUnfinished => State is not (DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled);
     public bool IsRunning => State is DownloadState.Starting or DownloadState.Downloading;
+    public bool IsDone => State == DownloadState.Completed;
+    public bool IsFailed => State == DownloadState.Failed;
+
+    /// <summary>True while the right-hand label is a live percentage rather than a state word.</summary>
+    public bool IsPercent => State is not (DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled or DownloadState.Queued);
+
+    public string RightLabel => State switch
+    {
+        DownloadState.Completed => "Done",
+        DownloadState.Failed => "Failed",
+        DownloadState.Cancelled => "Cancelled",
+        DownloadState.Queued => "Queued",
+        _ => PercentText
+    };
+
+    private bool isExpanded;
+    private IReadOnlyList<ChildRow> children = [];
+    public bool IsExpanded
+    {
+        get => isExpanded;
+        set { if (SetField(ref isExpanded, value)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowChildren))); }
+    }
+    public IReadOnlyList<ChildRow> Children
+    {
+        get => children;
+        private set { children = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Children))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowChildren))); }
+    }
+    public bool ShowChildren => isExpanded && children.Count > 0;
+
+    public sealed record ChildRow(string Name, string Right, bool IsDone);
+
     public string PercentText => $"{(int)Math.Floor(Fraction * 100)}%";
 
     public string SpeedNumber => SplitSpeed().number;
@@ -105,6 +136,8 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
 
     public void AddSpeedSample()
     {
+        if (history.Count == 0 && !(IsRunning && BytesPerSecond > 0))
+            return;
         history.Add(IsRunning ? BytesPerSecond : 0);
         if (history.Count > 60)
             history.RemoveAt(0);
@@ -112,7 +145,7 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
 
     private void RaiseDerived()
     {
-        foreach (var name in new[] { nameof(IsSegmented), nameof(IsSingle), nameof(IsUnfinished), nameof(IsRunning), nameof(PercentText), nameof(SpeedNumber), nameof(SpeedUnit) })
+        foreach (var name in new[] { nameof(IsDone), nameof(IsFailed), nameof(IsPercent), nameof(RightLabel), nameof(IsSegmented), nameof(IsSingle), nameof(IsUnfinished), nameof(IsRunning), nameof(PercentText), nameof(SpeedNumber), nameof(SpeedUnit) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
     public StoredDownload Task => task;
@@ -251,6 +284,7 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
         NeedsReviewCount = 0;
         CanReviewSpotify = false;
         task = updated;
+        Children = [];
         Apply(updated);
     }
 
@@ -354,6 +388,19 @@ public sealed class DownloadItemViewModel : INotifyPropertyChanged
         SizeLine = Subtitle;
         SegmentsTotal = totalExpected;
         SegmentsDone = completed;
+        Children = members.Select(m =>
+        {
+            var den = m.Total ?? m.EstimatedTotal ?? 0;
+            var right = m.State switch
+            {
+                DownloadState.Completed => "Done",
+                DownloadState.Failed => "Failed",
+                DownloadState.Cancelled => "Cancelled",
+                DownloadState.Queued => "Queued",
+                _ => den > 0 ? $"{(int)Math.Floor(Math.Clamp((double)m.Received / den, 0, 1) * 100)}%" : m.State.ToString()
+            };
+            return new ChildRow(m.Filename, right, m.State == DownloadState.Completed);
+        }).ToArray();
         RaiseDerived();
     }
 

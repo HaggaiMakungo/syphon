@@ -36,7 +36,7 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
     private bool hasAnyTasks;
     private bool isFiltered;
     private string emptyHeadline = "No downloads yet";
-    private string emptyBody = "Paste a link below to start your first download.";
+    private string emptyBody = "Drop in a direct file URL, video page, or Spotify link. Syphon handles segmentation, resume, and verification automatically.";
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<StoredDownload>? DownloadCompleted;
@@ -396,7 +396,7 @@ public sealed class DownloadsViewModel : INotifyPropertyChanged
         if (totalCount == 0)
         {
             EmptyHeadline = "No downloads yet";
-            EmptyBody = "Paste a link below to start your first download.";
+            EmptyBody = "Drop in a direct file URL, video page, or Spotify link. Syphon handles segmentation, resume, and verification automatically.";
         }
         else if (visibleCount == 0)
         {

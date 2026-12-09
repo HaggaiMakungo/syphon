@@ -73,7 +73,7 @@ public partial class SettingsView : UserControl
             var prefs = engine.Preferences;
             SaveFolderText.Text = engine.EffectiveDownloadFolder;
             ToolTip.SetTip(SaveFolderText, engine.EffectiveDownloadFolder);
-            ResetFolderButton.IsEnabled = !string.IsNullOrWhiteSpace(prefs.SaveFolder);
+            ResetFolderButton.IsVisible = !string.IsNullOrWhiteSpace(prefs.SaveFolder);
 
             ShowCompletionToggle.IsChecked = prefs.ShowCompletionDialogs;
             MinimizeToTrayToggle.IsChecked = prefs.MinimizeToTray;

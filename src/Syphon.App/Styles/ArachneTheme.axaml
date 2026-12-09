@@ -322,18 +322,18 @@
 
   <!-- Unified ComboBox (Pressed Slate + Etched Split Accent Popup) -->
   <Style Selector="ComboBox.weave">
-    <Setter Property="MinHeight" Value="34" />
-    <Setter Property="Padding" Value="10,0" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Background" Value="#1b1a20" />
-    <Setter Property="BorderBrush" Value="{StaticResource PressedRimBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="12,0,8,0" />
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="#10ffffff" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="#e8e4ee" />
+    <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="ComboBox.weave:pointerover /template/ Border#Background">
-    <Setter Property="Background" Value="#25232b" />
-    <Setter Property="BorderBrush" Value="#30ffffff" />
+    <Setter Property="Background" Value="#1cffffff" />
+    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="ComboBox.weave:pressed /template/ Border#Background">
     <Setter Property="Background" Value="#141318" />
@@ -417,9 +417,32 @@
     <Setter Property="OnContent" Value="" />
     <Setter Property="OffContent" Value="" />
   </Style>
+  <Style Selector="ToggleSwitch.weave /template/ Border#OuterBorder">
+    <Setter Property="Background" Value="#0b0b0d" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="inset 0 1 4 0 #ff000000, 0 1 0 0 #12ffffff" />
+  </Style>
+  <Style Selector="ToggleSwitch.weave /template/ Ellipse#SwitchKnob">
+    <Setter Property="Fill" Value="#8d8793" />
+  </Style>
+  <Style Selector="ToggleSwitch.weave:checked /template/ Ellipse#SwitchKnob">
+    <Setter Property="Fill" Value="#ffffff" />
+  </Style>
   <Style Selector="ToggleSwitch.weave:checked /template/ Border#SwitchKnobBounds">
-    <Setter Property="Background" Value="{StaticResource AccentLavenderBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background">
+      <DrawingBrush TileMode="Tile" SourceRect="0,0,8.5,8.5" DestinationRect="0,0,8.5,8.5">
+        <DrawingBrush.Transform>
+          <RotateTransform Angle="45" />
+        </DrawingBrush.Transform>
+        <DrawingBrush.Drawing>
+          <DrawingGroup>
+            <GeometryDrawing Brush="#8f85f0"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,8.5,8.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+            <GeometryDrawing Brush="#7a6fe0"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,4.25,8.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+          </DrawingGroup>
+        </DrawingBrush.Drawing>
+      </DrawingBrush>
+    </Setter>
   </Style>
 
 
@@ -556,21 +579,21 @@
     <Setter Property="Height" Value="26" />
     <Setter Property="Padding" Value="11,0" />
     <Setter Property="CornerRadius" Value="99" />
-    <Setter Property="Background" Value="#0cffffff" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Foreground" Value="{StaticResource Muted}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#18ffffff" />
+    <Setter Property="Background" Value="#0dffffff" />
   </Style>
   <Style Selector="Button.chip.selected">
-    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+    <Setter Property="Foreground" Value="#e4defc" />
     <Setter Property="FontWeight" Value="Bold" />
   </Style>
   <Style Selector="Button.chip.selected /template/ ContentPresenter#PART_ContentPresenter, Button.chip.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource Lavender}" />
+    <Setter Property="Background" Value="#338f85f0" />
   </Style>
   <Style Selector="Border.field">
     <Setter Property="CornerRadius" Value="99" />
@@ -601,17 +624,17 @@
   <Style Selector="win|DialogWindow">
     <Setter Property="Template">
       <ControlTemplate>
-        <!-- Crown Dialog: slim bar, woven well body, recessed action dock -->
-        <Border Classes="crown-frame" CornerRadius="20" Padding="8">
+        <!-- Crown Dialog: slim bar, woven well holding the cards and a pill dock -->
+        <Border Classes="crown-frame" CornerRadius="26" Padding="10" TextElement.Foreground="{StaticResource TextPrimaryBrush}">
           <VisualLayerManager>
-            <Grid RowDefinitions="36,*,Auto">
-              <Grid x:Name="PART_Header" Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="Transparent" Margin="6,0,0,0">
-                <Image Grid.Column="0" Source="avares://Syphon/Assets/arachne-mark.png" Width="18" Height="16" Margin="0,0,8,0" />
+            <Grid RowDefinitions="40,*">
+              <Grid x:Name="PART_Header" Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="Transparent" Margin="10,0,4,0">
+                <Image Grid.Column="0" Source="avares://Syphon/Assets/arachne-mark.png" Width="20" Height="18" Margin="0,0,8,0" />
                 <TextBlock Grid.Column="1"
                            VerticalAlignment="Center"
                            Text="{TemplateBinding Title}"
-                           FontFamily="{StaticResource HeadingFont}"
-                           FontSize="13"
+                           FontSize="12.5"
+                           FontWeight="Bold"
                            Foreground="{StaticResource TextPrimaryBrush}"
                            TextTrimming="CharacterEllipsis" />
                 <Button x:Name="PART_CloseButton"
@@ -627,23 +650,22 @@
                 </Button>
               </Grid>
 
-              <Border Grid.Row="1" Classes="page-well" CornerRadius="14" ClipToBounds="True">
-                <Grid>
-                  <Border Background="{StaticResource Weave}" IsHitTestVisible="False" />
-                  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <Border Grid.Row="1" Margin="0,8,0,0" Classes="page-well" CornerRadius="18" ClipToBounds="True">
+                <Grid RowDefinitions="*,Auto">
+                  <Border Grid.RowSpan="2" Background="{StaticResource Weave}" IsHitTestVisible="False" />
+                  <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <ContentPresenter Margin="14" Content="{TemplateBinding BodyContent}" />
                   </ScrollViewer>
+                  <Border Grid.Row="1"
+                          Margin="10,0,10,10"
+                          Padding="7"
+                          CornerRadius="99"
+                          Background="#0b0b0d"
+                          BoxShadow="inset 0 1 4 0 #ff000000, 0 1 0 0 #10ffffff"
+                          IsVisible="{TemplateBinding FooterContent, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <ContentPresenter Content="{TemplateBinding FooterContent}" />
+                  </Border>
                 </Grid>
-              </Border>
-
-              <Border Grid.Row="2"
-                      Margin="0,8,0,0"
-                      Padding="10,8"
-                      CornerRadius="14"
-                      Background="#0b0b0d"
-                      BoxShadow="inset 0 1 4 0 #ff000000, 0 1 0 0 #0dffffff"
-                      IsVisible="{TemplateBinding FooterContent, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <ContentPresenter Content="{TemplateBinding FooterContent}" />
               </Border>
             </Grid>
           </VisualLayerManager>
@@ -652,13 +674,79 @@
     </Setter>
   </Style>
 
+  <Style Selector="Button.segtab">
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.segtab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#12ffffff" />
+  </Style>
+  <Style Selector="Button.segtab.selected">
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Button.segtab.selected /template/ ContentPresenter#PART_ContentPresenter, Button.segtab.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+  </Style>
+  <Style Selector="Button.choice">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="#0fffffff" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="#e8e4ee" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1affffff" />
+  </Style>
+  <Style Selector="Button.choice.primary">
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+  </Style>
+  <Style Selector="Button.choice.primary /template/ ContentPresenter#PART_ContentPresenter, Button.choice.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+  </Style>
+  <Style Selector="Button.choice:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="Expander.advanced /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
+    <Setter Property="Background" Value="{StaticResource SolidCardBrush}" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Expander.advanced /template/ Border#ExpanderContent">
+    <Setter Property="Background" Value="{StaticResource SolidCardBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Expander.advanced">
+    <Setter Property="Background" Value="{StaticResource SolidCardBrush}" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+
   <!-- Dialog action buttons become pills -->
   <Style Selector="win|DialogWindow Button.weave">
     <Setter Property="CornerRadius" Value="99" />
-    <Setter Property="Height" Value="30" />
-    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="Height" Value="29" />
+    <Setter Property="Padding" Value="14,0" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="win|DialogWindow Button.weave[IsCancel=True] /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="win|DialogWindow Button.weave:disabled">
     <Setter Property="Opacity" Value="0.4" />
