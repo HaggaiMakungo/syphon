@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syphon</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+  :root { color-scheme: dark; font: 14px "Chivo", "Segoe UI", sans-serif; color: #f2eff5; background: #121215;
+    --lavender: #8f85f0; --muted: #b4afb9; --well: #171719;
+    --weave: repeating-linear-gradient(135deg, #ffffff09 0 1px, transparent 1px 4px);
+    --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  * { box-sizing: border-box; }
+  
+  header.intro { max-width: 1700px; margin: 0 auto 20px; }
+  h1 { font: 600 22px "Zalando Sans Expanded", "Segoe UI", sans-serif; margin: 0 0 6px; }
+  .intro p { margin: 0; color: var(--muted); line-height: 1.5; max-width: 760px; }
+  .ctl { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .ctl button, .reopen { padding: 7px 14px; border-radius: 99px; border: 1px solid #19191c; color: #dfdbe4; background: linear-gradient(#2d2d30,#212124); font: inherit; cursor: pointer; }
+  .ctl button[aria-pressed=true] { background: var(--lavender); color: #100d23; font-weight: 700; }
+  button:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); gap: 28px; max-width: 1700px; margin: 0 auto; }
+  body.actual main { grid-template-columns: 1fr; max-width: 880px; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  figcaption b { white-space: nowrap; font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  figcaption span { color: var(--muted); font-size: 13px; }
+  .stage { position: relative; overflow: hidden; border-radius: 14px; background: linear-gradient(160deg, #26232f, #17171b 60%); box-shadow: inset 0 0 0 1px #ffffff0d; }
+  /* the stage is laid out at 860 x 600 and scaled to the column */
+  .plane { position: absolute; left: 0; top: 0; width: 860px; height: 600px; display: grid; place-items: center; transform-origin: 0 0; }
+  .reopen { display: none; }
+  .stage.closed .reopen { display: block; }
+  .stage.closed .win { display: none; }
+
+  .win { position: relative; isolation: isolate; width: 800px; height: 540px; border-radius: 26px; padding: 10px;
+         background: linear-gradient(#202022, #29292c); box-shadow: inset 0 1px 1px #ffffff1c, inset 0 -1px 1px #ffffff14, 0 14px 30px #000a; }
+  .win::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; background: var(--noise); opacity: .07; pointer-events: none; }
+  body.min .win { width: 560px; height: 400px; }
+  .win.max { width: 860px !important; height: 600px !important; border-radius: 0; box-shadow: none; }
+
+  .content { position: relative; border-radius: 18px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a, 0 1px 0 #ffffff10; min-width: 0; min-height: 0; display: grid; place-items: center; }
+  .blank { color: #6f6a76; font-size: 12px; letter-spacing: .04em; text-align: center; line-height: 1.7; }
+  .brand { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .logo { width: 20px; height: 18px; object-fit: contain; flex: none; }
+  .dots { display: grid; grid-template-columns: repeat(6, 4px); gap: 4px 5px; padding: 8px 14px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 3px #000a; cursor: grab; }
+  .dots i { width: 4px; height: 4px; border-radius: 50%; background: #ffffff2a; }
+  .tools { display: flex; align-items: center; gap: 3px; }
+  button.ico { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; color: #dfdbe4; background: transparent; cursor: pointer; }
+  button.ico:hover { background: #ffffff12; }
+  button.ico.close { border-radius: 9px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000c, 0 1px 0 #ffffff10; }
+  button.ico.close:hover { color: #fff; background: var(--weave), #2a1f2a; }
+  svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* B · Crown Bar */
+  .b { display: grid; grid-template-rows: auto 1fr; gap: 8px; }
+  .b .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 40px; padding: 0 4px 0 10px; }
+  .b .brand { color: #f2eff5; font: 600 13px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .b .tools { justify-content: flex-end; }
+
+
+  /* page, shared by all four */
+  .page { display: grid; grid-template-rows: auto 1fr; gap: 12px; padding: 16px; min-width: 0; min-height: 0; align-content: stretch; place-items: stretch; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .head h2 { margin: 0; font: 600 17px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .slot { padding: 7px 14px; border: 1px dashed #ffffff2a; border-radius: 99px; color: #6f6a76; font-size: 11px; white-space: nowrap; }
+  .skeleton { display: grid; align-content: start; gap: 8px; overflow: hidden; min-height: 0; }
+  .skeleton i { height: 52px; border-radius: 12px; background: #ffffff06; box-shadow: inset 0 1px 0 #ffffff08; }
+  nav button { display: flex; align-items: center; gap: 9px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  nav button:hover { color: #fff; background: #ffffff0d; }
+  nav button[aria-current=page] { color: #100d23; background: var(--lavender); font-weight: 700; }
+  nav svg { width: 17px; height: 17px; flex: none; }
+  .win.b { grid-template-rows: auto minmax(0,1fr); }
+  .body { display: grid; gap: 8px; min-width: 0; min-height: 0; }
+
+  /* 1 · Crown Tabs */
+  .n1 .bar nav { display: flex; gap: 3px; padding: 4px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 3px #000a; }
+  .n1 .bar nav button { padding: 5px 14px; border-radius: 99px; }
+  .n1 .bar nav svg { width: 14px; height: 14px; }
+
+
+  /* download list, shared */
+  .page { overflow: hidden; }
+  .list { overflow-y: auto; min-height: 0; display: grid; grid-auto-rows: max-content; align-content: start; gap: 6px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
+  .item { position: relative; border-radius: 12px; cursor: pointer; outline: none; min-width: 0; }
+  .item:focus-visible { outline: 2px solid var(--lavender); outline-offset: -2px; }
+  .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; font-size: 13px; }
+  .sub2 { color: var(--muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .meter { height: 5px; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 2px #000c; overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: inherit; background: var(--lavender); }
+  .paused .meter i { background: #6b6390; }
+  .failed .meter i { background: repeating-linear-gradient(135deg, #d9708b 0 3px, #7a3a4c 3px 6px); }
+  .failed .sub2, .failed .st { color: #f2a0b4; }
+  .queued .nm { color: #8d8793; }
+  .tag { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #ffffff0a; color: #bcadff; flex: none; }
+  .failed .tag { color: #f2a0b4; background: #2a1d22; }
+  .acts { display: flex; gap: 1px; justify-content: flex-end; visibility: hidden; }
+  .item:hover .acts, .item:focus-within .acts, .item[aria-selected=true] .acts { visibility: visible; }
+  .act, .twist { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #dfdbe4; cursor: pointer; flex: none; }
+  .act:hover, .twist:hover { background: #ffffff14; }
+  .twist { width: 20px; height: 20px; }
+  .act svg, .tag svg, .twist svg, .big svg { fill: none; }
+
+  /* Woven Rows, shared base for the four refinements */
+  .wr .item { background: #ffffff05; box-shadow: inset 0 1px 0 #ffffff0a; }
+  .wr .item:hover { background: #ffffff0a; }
+  .wr .item[aria-selected=true] { background: linear-gradient(#2d2d31, #242427); box-shadow: inset 0 1px 0 #ffffff14, 0 2px 6px #0008; }
+  .mid { display: grid; gap: 3px; min-width: 0; align-content: center; }
+  .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .pc { font: 600 13px "Zalando Sans Expanded", "Segoe UI", sans-serif; text-align: right; font-variant-numeric: tabular-nums; }
+  .queued .pc, .done .pc { font: 400 11px "Chivo", "Segoe UI", sans-serif; color: #8d8793; }
+  .failed .pc { font: 700 11px "Chivo", "Segoe UI", sans-serif; color: #f2a0b4; }
+  .paused .pc { color: var(--muted); }
+  .done .tag { color: #100d23; background: var(--lavender); }
+  .weft { height: 5px; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 2px #000c; overflow: hidden; }
+  .weft i { display: block; height: 100%; border-radius: inherit; background: repeating-linear-gradient(135deg, #bcadff 0 3px, #7a6fe0 3px 6px); }
+  .paused .weft i { background: repeating-linear-gradient(135deg, #7a7390 0 3px, #565068 3px 6px); }
+  .failed .weft i { background: repeating-linear-gradient(135deg, #d9708b 0 3px, #7a3a4c 3px 6px); }
+
+  /* D · Woven Stack */
+  .e4 .item { display: grid; grid-template-columns: 34px minmax(0,1fr) 82px; column-gap: 12px; align-items: center; padding: 9px 12px; }
+  .e4 .track { display: grid; grid-template-columns: minmax(0,1fr) 52px; gap: 10px; align-items: center; margin-top: 2px; }
+  .e4 .weft { height: 8px; }
+  .e4 .done .track, .e4 .done.item .track { display: none; }
+  .segs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+  .segs .weft i { border-radius: 99px; }
+  .e4 .kids { grid-column: 1 / -1; display: grid; gap: 1px; margin-top: 9px; padding: 4px; border-radius: 10px; background: #0007; box-shadow: inset 0 1px 3px #000a; }
+  .e4 .item .item { grid-template-columns: 20px minmax(0,1fr) 90px 82px; padding: 0 6px; height: 30px; border-radius: 7px; background: transparent; box-shadow: none; }
+  .e4 .item .item:hover { background: #ffffff0a; }
+  .e4 .item .item[aria-selected=true] { background: #8f85f026; }
+  .e4 .item .item svg { color: #8d8793; }
+  .e4 .item .item .pc { font: 400 11px "Chivo", "Segoe UI", sans-serif; color: var(--muted); }
+  .e4 .item .item .acts { visibility: hidden; }
+  .e4 .item .item:hover .acts, .e4 .item .item:focus-within .acts, .e4 .item .item[aria-selected=true] .acts { visibility: visible; }
+
+  /* richer Downloads page: shared */
+  .scroll { overflow-y: auto; min-height: 0; display: grid; grid-auto-rows: max-content; align-content: start; gap: 10px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
+  .scroll .list { overflow: visible; padding: 0; }
+  .sec { margin: 4px 2px -2px; font-size: 11px; font-weight: 700; color: #8d8793; }
+  .big-n { font: 600 30px/1.1 "Zalando Sans Expanded", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .big-n small { font: 400 12px "Chivo", "Segoe UI", sans-serif; color: var(--muted); margin-left: 6px; }
+  .panel { position: relative; overflow: hidden; border-radius: 18px; background: linear-gradient(150deg, #34304a, #232227 62%); box-shadow: inset 0 1px 0 #ffffff1c, 0 6px 16px #0009; }
+  .panel .acts { visibility: visible; }
+  .panel svg.wave { position: absolute; left: 0; bottom: 0; width: 100%; stroke: none; pointer-events: none; }
+
+  /* 1 · Spotlight */
+  .hero { height: 168px; }
+  .hero svg.wave { height: 92px; }
+  .hero .in { position: relative; display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto 1fr auto; height: 100%; padding: 14px 16px 12px; gap: 4px 14px; }
+  .hero h3, .loom h3 { margin: 0; font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .hero .big-n { grid-column: 2; grid-row: 1; text-align: right; }
+  .hero .foot { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; align-items: center; }
+  .hero .foot .weft { height: 10px; background: #000a; }
+  .hero .foot b { font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  body.min .hero { height: 132px; }
+  body.min .hero svg.wave { height: 62px; }
+
+
+  /* controls layer */
+  .wr .page { display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .scroll { flex: 1; }
+  .field { display: flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 0 5px 0 12px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 4px #000, 0 1px 0 #ffffff0d; }
+  .field:focus-within { box-shadow: inset 0 1px 4px #000, 0 0 0 2px var(--lavender); }
+  .field > svg { width: 15px; height: 15px; flex: none; color: var(--muted); fill: none; }
+  .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #f2eff5; font: inherit; font-size: 12px; }
+  .field input::placeholder { color: #7d7785; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 14px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; flex: none; }
+  .btn:hover { background: #ffffff1c; }
+  .btn.pri { background: var(--lavender); color: #100d23; }
+  .btn.pri:hover { background: #a79ef8; }
+  .btn svg { width: 14px; height: 14px; fill: none; }
+  .btn.round { width: 32px; height: 32px; padding: 0; }
+  .btn:focus-visible, .chip:focus-visible, select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .chips { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+  .chip { border: 0; border-radius: 99px; padding: 4px 11px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .chip:hover { background: #ffffff0d; color: #fff; }
+  .chip[aria-pressed=true] { background: #8f85f033; color: #e4defc; font-weight: 700; }
+  .chip b { margin-left: 5px; font-weight: 400; opacity: .6; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .count { font-size: 11px; color: #8d8793; white-space: nowrap; }
+  .page h2 { margin: 0; font: 600 17px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .toast { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; z-index: 4; padding: 6px 13px; border-radius: 99px; background: #37334f; box-shadow: 0 6px 16px #000c; font-size: 11px; white-space: nowrap; pointer-events: none; }
+  .toast:empty { display: none; }
+
+  .blank { display: grid; justify-items: center; align-content: center; gap: 10px; height: 100%; min-height: 220px; padding: 10px; text-align: center; }
+  .scroll:has(> .blank) { grid-auto-rows: 100%; }
+  .blank h3 { margin: 0; color: #f2eff5; font: 600 18px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .blank p { margin: 0; max-width: 360px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .knot { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; background: repeating-linear-gradient(45deg, #bcadff2e 0 3px, transparent 3px 8px), repeating-linear-gradient(-45deg, #8f85f024 0 3px, transparent 3px 8px), #26233a; box-shadow: 0 0 0 7px #8f85f012; }
+  .knot img { width: 36px; }
+  .drop { align-self: stretch; justify-self: stretch; border: 2px dashed #8f85f066; border-radius: 18px; }
+  .blank .field { width: min(440px, 100%); height: 42px; }
+  body.min .knot { width: 48px; height: 48px; }
+  body.min .knot img { width: 24px; }
+  body.min .blank { gap: 7px; min-height: 0; }
+
+  /* 1 · Link Bar */
+  .c1 .linkbar { height: 40px; }
+  .c1 .find { width: 190px; height: 30px; }
+  body.min .c1 .find { width: 130px; }
+
+  /* 2 · Action Dock */
+  .c2 .find { width: 210px; height: 30px; }
+  .c2 select { height: 30px; padding: 0 8px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; }
+  .c2 select option { background: #242427; }
+  .dock { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 99px; background: linear-gradient(#2d2d31, #232326); box-shadow: inset 0 1px 0 #ffffff14, 0 4px 12px #0008; }
+  .dock .count { margin-right: 8px; }
+  body.min .c2 .find { width: 140px; }
+
+  /* 3 · One Bar */
+  .c3 .command { height: 42px; }
+  .c3 .command input { font-size: 13px; }
+
+  /* 4 · Plus Button */
+  .c4 .find { width: 34px; padding: 0 0 0 10px; transition: width .18s; cursor: text; }
+  .c4 .find:focus-within, .c4 .find.filled { width: 180px; }
+  .fab { position: absolute; right: 22px; bottom: 18px; z-index: 3; width: 50px; height: 50px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; background: var(--lavender); color: #100d23; box-shadow: 0 8px 20px #000c, inset 0 1px 0 #ffffff66; }
+  .fab:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  .fab svg { width: 22px; height: 22px; fill: none; stroke-width: 2.4; }
+  .c4 .scroll { padding-bottom: 56px; }
+  .c4 .toast { bottom: 22px; }
+
+  .sheet { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: grid; gap: 9px; padding: 14px; border-radius: 18px; background: linear-gradient(#302d42, #232227); box-shadow: inset 0 1px 0 #ffffff1c, 0 12px 30px #000e; }
+  .sheet[hidden] { display: none; }
+  .sheet h3 { margin: 0; font: 600 14px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  body.min .chip { padding: 4px 6px; font-size: 11px; }
+  body.min .chip b { margin-left: 3px; }
+  body.min .c1 .find { width: 112px; }
+  body.min .c4 .page h2 { display: none; }
+  /* top and bottom mixes */
+  .mixbar { height: 40px; }
+  .dock .chips { flex: 1; }
+  .dock .field.find { height: 30px; }
+  .m1 .find { width: 34px; padding: 0 0 0 10px; transition: width .18s; cursor: text; }
+  .m1 .find:focus-within, .m1 .find.filled { width: 180px; }
+  .m2 .find { width: 190px; height: 30px; }
+  .m2 .dock { padding: 5px; }
+  .m2 .dock .linkbar { flex: 1; height: 32px; }
+  .m2 .dock .linkbar .btn { height: 24px; }
+  .m3 .find { width: 150px; height: 30px; padding-left: 10px; background: #ffffff0d; box-shadow: none; }
+  .m3 .linkbar { height: 44px; padding-right: 7px; }
+  .pill { align-self: center; max-width: 100%; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 3px #000a, 0 1px 0 #ffffff0f; }
+  .pill .chip[aria-pressed=true] { background: var(--lavender); color: #100d23; }
+  .pill .btn.round { width: 26px; height: 26px; }
+  .m4 .dock .find { width: 220px; }
+  .m4 select { height: 30px; padding: 0 8px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; }
+  .m4 select option { background: #242427; }
+  .m4 .top-dock .linkbar { flex: 1; height: 32px; }
+  .m4 .top-dock .linkbar .btn { height: 24px; }
+  .m4 .top-dock { padding: 5px; }
+  .toast { bottom: 58px; }
+  body.min .m1 .dock .count, body.min .m4 .count { display: none; }
+  body.min .m1 .find:focus-within, body.min .m1 .find.filled { width: 120px; }
+  body.min .m2 .page h2 { display: none; }
+  body.min .m2 .find { width: 120px; }
+  body.min .m3 .find { width: 96px; }
+  body.min .m4 .dock .find { width: 160px; }
+
+/* Tauri host overrides */
+html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: transparent; }
+#app { display: block; height: 100vh; }
+.win { width: 100vw !important; height: 100vh !important; }
+.win.max { width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
+.bar { -webkit-user-select: none; user-select: none; }
+</style>
+<body>
+<div id="app"></div>
+<script>
+const ICON = {
+  pause: 'M8 5v14M16 5v14', play: 'M7 4.5v15l12-7.5z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  remove: 'M4 7h16M18 7v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7M9 7V4h6v3', clear: 'M18 6 6 18M6 6l12 12', open: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M10 14 20 4',
+  file: 'M6 3h8l5 5v13H6zM14 3v5h5', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3z', list: 'M4 6h12M4 11h12M4 16h7M16 14v7l5-3.5z',
+  link: 'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M3 3l3 3', chev: 'm9 6 6 6-6 6', check: 'M20 6 9 17l-5-5', down: 'm6 9 6 6 6-6',
+  downloads: 'M12 3v12m0 0 5-5m-5 5-5-5M4 20h16', settings: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4', help: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.5-2.9 4M12 18h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+const win = d => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
+const MAX = 'M3.5 3.5h9v9h-9z', RESTORE = 'M3 5.5h7.5V13H3zM5.5 5.5V3H13v7.5h-2.5';
+const size = mb => mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB';
+
+const data = () => [
+  { id: 'iso', name: 'ancient_hymnal.iso', icon: 'file', mb: 6973, p: 55, speed: 8.1, kind: 'active' },
+  { id: 'pl', name: 'Signals and Systems · lecture series', icon: 'list', mb: 4300, p: 61, speed: 3.2, kind: 'active', open: true, count: [7, 12], kids: [
+    { id: 'k1', name: '07 · Convolution.mp4', icon: 'video', mb: 340, p: 100, kind: 'done' },
+    { id: 'k2', name: '08 · Fourier series.mp4', icon: 'video', mb: 410, p: 34, speed: 3.2, kind: 'active' },
+    { id: 'k3', name: '09 · Sampling.mp4', icon: 'video', mb: 385, p: 0, kind: 'queued' } ] },
+  { id: 'zip', name: 'field-recordings-2026.zip', icon: 'file', mb: 1229, p: 20, kind: 'failed' },
+  { id: 'fig', name: 'design-kit-v4.fig', icon: 'file', mb: 286, p: 62, kind: 'paused' },
+  { id: 'mkv', name: 'season-02-episode-07.mkv', icon: 'video', mb: 2458, p: 0, kind: 'queued' },
+  { id: 'pdf', name: 'lecture-notes.pdf', icon: 'file', mb: 4.2, p: 100, kind: 'done' },
+  { id: 'arch', name: 'archlinux-2026.12.01-x86_64.iso', icon: 'file', mb: 1140, p: 100, kind: 'done' }
+];
+
+const WHY = 'The saved link no longer gives Syphon access to this file. Reopen the download page in your browser and send the same link again. Your downloaded parts are still saved.';
+const sub = f => f.kind === 'failed' ? 'Link expired · send it again from your browser'
+  : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
+  : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.kind === 'queued' ? `${size(f.mb)} · waiting for a free slot`
+  : `${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
+const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? 'Expired' : Math.floor(f.p) + '%';
+const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
+function acts(f) {
+  if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
+  const first = f.kind === 'failed' ? '' : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
+  return first + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
+}
+const twist = f => f.kids ? `<button type="button" class="twist" data-act="expand" data-id="${f.id}" aria-expanded="${!!f.open}" aria-label="${f.open ? 'Hide' : 'Show'} items">${svg(f.open ? 'down' : 'chev')}</button>` : '';
+const meter = f => `<div class="meter"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
+
+const tag = f => `<span class="tag">${svg(f.kind === 'failed' ? 'link' : f.kind === 'done' ? 'check' : f.icon)}</span>`;
+const nameLine = f => `<div class="line">${twist(f)}<span class="nm">${f.name}</span></div>`;
+const detailLine = f => `<span class="sub2" data-sub="${f.id}">${sub(f)}</span>`;
+const pc = f => `<span class="pc" data-state="${f.id}">${state(f)}</span>`;
+const weft = f => `<div class="weft"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
+const C = 2 * Math.PI * 17;
+const ring = f => `<span class="ringbox"><svg class="r" viewBox="0 0 38 38" aria-hidden="true"><circle class="bg" cx="19" cy="19" r="17"/><circle class="fg" cx="19" cy="19" r="17" data-ring="${f.id}" stroke-dasharray="${(C * f.p / 100).toFixed(1)} ${C.toFixed(1)}"/></svg>${svg(f.kind === 'failed' ? 'link' : f.kind === 'done' ? 'check' : f.icon)}</span>`;
+let phase = 0;
+function sparkPath(f) {
+  const seed = f.id.charCodeAt(f.id.length - 1);
+  return Array.from({ length: 30 }, (_, i) => `${i ? 'L' : 'M'}${(i * 150 / 29).toFixed(1)} ${(38 - 22 - 7 * Math.sin((i + phase) * .45 + seed) - 3 * Math.sin((i + phase) * 1.1)).toFixed(1)}`).join('');
+}
+const spark = f => { const d = sparkPath(f); return `<svg class="spark" viewBox="0 0 150 38" aria-hidden="true"><path data-area="${f.id}" d="${d}L150 38L0 38Z" fill="#8f85f038"/><path data-line="${f.id}" d="${d}" fill="none" stroke="#cfc4ff" stroke-width="1.4"/></svg>`; };
+const segs = f => `<div class="segs" role="img" aria-label="${f.count[0]} of ${f.count[1]} saved">${Array.from({ length: f.count[1] }, (_, i) => `<div class="weft"><i style="width:${i < f.count[0] ? 100 : i === f.count[0] ? 40 : 0}%"></i></div>`).join('')}</div>`;
+
+const ROW = {
+  e1: (f, a) => `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="acts">${acts(f)}</span>${pc(f)}${weft(f)}</div>`,
+  e2: (f, a) => `<div ${a}>${ring(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="acts">${acts(f)}</span>${pc(f)}</div>`,
+  e3: (f, a) => {
+    if (f.kind === 'failed') return `<div ${a}>${tag(f)}<div class="mid" style="grid-column: 2 / 4">${nameLine(f)}<span class="sub2">The saved link no longer gives access. Send the same link again from your browser; your downloaded parts are kept.</span></div><span class="acts">${acts(f)}</span><div class="fix"><button type="button" data-act="page" data-id="${f.id}">Open download page</button></div></div>`;
+    if (f.kind === 'done') return `<div ${a}>${tag(f)}<div class="line">${twist(f)}<span class="nm">${f.name}</span></div><span class="sub2">${size(f.mb)}</span><span class="acts">${acts(f)}</span></div>`;
+    return `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><div class="side">${f.kind === 'active' ? spark(f) : f.kind === 'queued' ? '' : weft(f)}${f.kind === 'active' ? weft(f) : ''}</div><span class="acts">${acts(f)}</span></div>`;
+  },
+  e4: (f, a, child) => child
+    ? `<div ${a}>${svg(f.kind === 'done' ? 'check' : f.icon)}<span class="nm">${f.name}</span>${pc(f)}<span class="acts">${acts(f)}</span></div>`
+    : `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}${f.kind === 'done' ? '' : `<div class="track">${f.kids ? segs(f) : weft(f)}${pc(f)}</div>`}</div><span class="acts">${acts(f)}</span>${f.kids && f.open ? `<div class="kids">${f.kids.map(k => KID(k)).join('')}</div>` : ''}</div>`
+};
+let KID;
+
+const LISTS = [{ key: 'm1', name: 'A · Paste Above, Find Below', note: '' }];
+
+const items = ['downloads', 'settings', 'help'].map((k, i) => `<button type="button" data-page="${k}" ${i ? '' : 'aria-current="page"'}>${svg(k)}<span>${k[0].toUpperCase() + k.slice(1)}</span></button>`).join('');
+const shell = s => `<section class="win b n1 wr e4 v1 ${s.key}" aria-label="${s.name}"><div class="bar" data-tauri-drag-region><span class="brand" data-tauri-drag-region><img class="logo" src="brand/lavender-transparent.png" alt="" data-tauri-drag-region>Syphon</span><nav aria-label="Pages">${items}</nav>
+  <span class="tools" role="group" aria-label="Window controls"><button type="button" class="ico" data-do="min" aria-label="Minimise">${win('M3.5 8h9')}</button><button type="button" class="ico" data-do="max" aria-label="Maximise">${win(MAX)}</button><button type="button" class="ico close" data-do="close" aria-label="Close">${win('m4 4 8 8M12 4l-8 8')}</button></span></div>
+  <div class="body"><div class="content page"></div></div></section>`;
+
+const main = document.querySelector('#app');
+main.innerHTML = shell(LISTS[0]);
+
+Object.assign(ICON, { search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', plus: 'M12 5v14M5 12h14', popout: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M12 12l8-8' });
+const FILTERS = ['All downloads', 'Active', 'Paused', 'Completed', 'Failed', 'Cancelled'];
+const KINDS = { Active: ['active', 'queued'], Paused: ['paused'], Completed: ['done'], Failed: ['failed'], Cancelled: [] };
+const isLink = t => /^(https?:\/\/|www\.)\S+$/i.test(t.trim());
+const worlds = LISTS.map(s => {
+  const w = document.querySelector('.win.' + s.key), page = w.querySelector('.page');
+  const full = data(), blank = [], hist = Array.from({ length: 60 }, (_, i) => 62 + 20 * Math.sin(i * .31) + 7 * Math.sin(i * .93));
+  const files = () => document.body.classList.contains('empty') ? blank : full;
+  let selected = 'iso', lead = 'iso', query = '', filter = 'All downloads', timer, added = 0;
+  const all = () => files().flatMap(f => [f, ...(f.kids || [])]);
+  const find = id => all().find(f => f.id === id);
+  const row = (f, child) => ROW.e4(f, `class="item ${f.kind} ${child ? 'child' : 'top'}" role="option" tabindex="0" data-id="${f.id}" aria-selected="${f.id === selected}" title="${f.name}"`, child);
+  const list = set => `<div class="list" role="listbox" aria-label="Downloads">${set.map(f => row(f)).join('')}</div>`;
+  const spot = () => files().find(f => f.id === lead && !['done', 'failed'].includes(f.kind)) || files().find(f => f.kind === 'active' && !f.kids) || files().find(f => !['done', 'failed'].includes(f.kind) && !f.kids);
+  const wave = live => { const d = hist.map((v, i) => `${i ? 'L' : 'M'}${(i * 600 / 59).toFixed(1)} ${(100 - (live ? v : 3)).toFixed(1)}`).join('');
+    return `<path d="${d}L600 100L0 100Z" fill="url(#weave-${s.key})"/><path d="${d}" fill="none" stroke="#cfc4ff" stroke-opacity=".75" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`; };
+  const hero = f => `<div class="panel hero ${f.kind}"><svg class="wave" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="weave-${s.key}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#8f85f0" fill-opacity=".12"/><rect width="2" height="6" fill="#bcadff" fill-opacity=".28"/></pattern></defs><g data-wave>${wave(f.kind === 'active')}</g></svg>
+    <div class="in"><div style="min-width:0"><h3>${f.name}</h3><div class="sub2" data-sub="${f.id}">${sub(f)}</div></div><div class="big-n">${f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>` : state(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
+
+  const field = (cls, icon, label, extra = '') => `<div class="field ${cls}">${svg(icon)}<input type="text" data-in="${cls.split(' ')[0]}" placeholder="${label}" aria-label="${label}" spellcheck="false">${extra}</div>`;
+  const btn = (go, label, cls = '', icon = '') => `<button type="button" class="btn ${cls}" data-go="${go}">${icon ? svg(icon) : ''}${label}</button>`;
+  const float = `<button type="button" class="btn round" data-go="float" aria-label="Floating transfers" title="Floating transfers">${svg('popout')}</button>`;
+  const chips = '<div class="chips" role="group" aria-label="Filter"></div>';
+  const sheet = `<div class="sheet" hidden role="dialog" aria-label="New download"><h3>New download</h3>${field('sheetlink', 'link', 'Download link')}<div class="row"><span class="grow count">Folder and format choices stay in the existing window</span>${btn('cancel', 'Cancel')}${btn('sheet', 'Download now', 'pri')}</div></div>`;
+  ICON.link2 = 'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2';
+
+  const link = field('linkbar mixbar', 'link2', 'Paste a link to download', btn('link', 'Add', 'pri', 'plus'));
+  const findBox = field('find', 'search', 'Search downloads');
+  const count = '<span class="count" data-count></span>';
+  const TOP = {
+    m1: link,
+    m2: `<div class="row"><h2>Downloads</h2><div class="grow">${chips}</div>${findBox}</div>`,
+    m3: field('linkbar mixbar', 'link2', 'Paste a link to download', findBox + btn('link', 'Add', 'pri', 'plus')),
+    m4: `<div class="dock top-dock">${link}${float}</div>`
+  };
+  const BOTTOM = {
+    m1: `<div class="dock">${chips}${count}${findBox}${float}</div>`,
+    m2: `<div class="dock">${link}${float}</div>`,
+    m3: `<div class="pill">${chips}${float}</div>`,
+    m4: `<div class="dock">${findBox}<select data-filter aria-label="Filter">${FILTERS.map(f => `<option>${f}</option>`).join('')}</select><span style="flex:1"></span>${count}</div>`
+  };
+  page.innerHTML = TOP[s.key] + '<div class="scroll"></div>' + BOTTOM[s.key] + '<div class="toast" role="status"></div>';
+  const scroll = page.querySelector('.scroll'), panel = page.querySelector('.sheet');
+
+  function say(text) { const t = page.querySelector('.toast'); t.textContent = text; clearTimeout(timer); timer = setTimeout(() => t.textContent = '', 2600); }
+  const matches = f => (!query || [f, ...(f.kids || [])].some(g => g.name.toLowerCase().includes(query.toLowerCase()))) && (filter === 'All downloads' || KINDS[filter].includes(f.kind));
+  const counts = kind => files().filter(f => !kind || KINDS[kind].includes(f.kind)).length;
+
+  function empty() {
+    const text = 'Drop in a direct file URL, video page, or Spotify link. Syphon handles segmentation, resume, and verification automatically.';
+    const knot = '<span class="knot"><img src="brand/lavender-transparent.png" alt=""></span>';
+    const head = `<h3>No downloads yet</h3><p>${text}</p>`;
+    return `<div class="blank">${knot}${head}<div class="row">${btn('focus', s.key === 'm2' ? 'Paste a link below' : 'Paste a link above', 'pri')}${btn('browser', 'Connect browser')}</div></div>`;
+  }
+  function build() {
+    const y = scroll.scrollTop;
+    KID = k => row(k, true);
+    const filtered = query || filter !== 'All downloads';
+    if (!files().length) scroll.innerHTML = empty();
+    else if (filtered) {
+      const set = files().filter(matches);
+      scroll.innerHTML = set.length ? `<div class="sec">${set.length} of ${files().length}</div>${list(set)}`
+        : `<div class="blank"><h3>No matching downloads</h3><p>Try a different filename or clear your search and status filter.</p>${btn('clear', 'Clear filters', 'pri')}</div>`;
+    } else {
+      const f = spot();
+      scroll.innerHTML = (f ? hero(f) + '<div class="sec">Everything else</div>' : '') + list(files().filter(g => g !== f));
+    }
+    scroll.scrollTop = y;
+    const box = page.querySelector('.chips');
+    if (box) {
+      const at = box.contains(document.activeElement) ? document.activeElement.dataset.chip : null;
+      box.innerHTML = ['All downloads', 'Active', 'Paused', 'Completed', 'Failed'].map(n => `<button type="button" class="chip" data-chip="${n}" aria-pressed="${filter === n}">${n === 'All downloads' ? 'All' : n}<b>${counts(n === 'All downloads' ? null : n)}</b></button>`).join('');
+      if (at) box.querySelector(`[data-chip="${at}"]`).focus();
+    }
+    const total = page.querySelector('[data-count]');
+    if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
+  }
+  function add(url) {
+    const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
+    const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
+    files().unshift(f); lead = selected = f.id; query = ''; filter = 'All downloads';
+    page.querySelectorAll('input').forEach(i => i.value = '');
+    page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled'));
+    scroll.scrollTop = 0; build(); say('Added (simulated)');
+  }
+  function submit(input) {
+    const v = input.value.trim();
+    if (!isLink(v)) return say('Paste a full link, like https://example.com/file.zip');
+    if (panel) panel.hidden = true;
+    command(''); add(v);
+  }
+  function command(v) {
+    const slot = page.querySelector('[data-cmd]');
+    if (slot) slot.innerHTML = isLink(v) ? btn('cmd', 'Download', 'pri', 'plus') : '';
+  }
+  page.addEventListener('input', e => {
+    const kind = e.target.dataset.in;
+    if (kind === 'find') { query = e.target.value; e.target.parentElement.classList.toggle('filled', !!query); build(); }
+    if (kind === 'command') { command(e.target.value); query = isLink(e.target.value) ? '' : e.target.value; build(); }
+  });
+  page.addEventListener('keydown', e => {
+    const kind = e.target.dataset?.in;
+    if (e.key === 'Enter' && (kind === 'linkbar' || kind === 'sheetlink' || (kind === 'command' && isLink(e.target.value)))) { e.preventDefault(); return submit(e.target); }
+    if (e.key === 'Escape' && panel && !panel.hidden) { panel.hidden = true; return page.querySelector('[data-go=open]').focus(); }
+    const r = e.target.closest('.item'); if (!r || e.target !== r) return;
+    const set = [...page.querySelectorAll('.item')], i = set.indexOf(r);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); set[Math.max(0, Math.min(set.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(r.dataset.id); }
+  });
+  page.addEventListener('change', e => { if (e.target.matches('[data-filter]')) { filter = e.target.value; build(); } });
+  function select(id) {
+    selected = id;
+    const f = files().find(g => g.id === id);
+    if (f && !f.kids && ['active', 'paused', 'queued'].includes(f.kind) && !query && filter === 'All downloads') { lead = id; scroll.scrollTop = 0; }
+    build();
+    (page.querySelector(`.item[data-id="${id}"]`) || page.querySelector('.panel .act'))?.focus({ preventScroll: true });
+  }
+  page.addEventListener('click', e => {
+    const box = e.target.closest('.field'); if (box && e.target.tagName !== 'INPUT' && !e.target.closest('button')) return box.querySelector('input').focus();
+    const chip = e.target.closest('[data-chip]'); if (chip) { filter = chip.dataset.chip; return build(); }
+    const go = e.target.closest('[data-go]');
+    if (go) {
+      e.preventDefault();
+      const k = go.dataset.go;
+      if (k === 'link') return submit(page.querySelector('[data-in=linkbar]'));
+      if (k === 'cmd') return submit(page.querySelector('[data-in=command]'));
+      if (k === 'sheet') return submit(page.querySelector('[data-in=sheetlink]'));
+      if (k === 'open') { panel.hidden = false; const i = panel.querySelector('input'); i.value = 'https://example.com/new-album.zip'; return i.select(); }
+      if (k === 'cancel') { panel.hidden = true; return page.querySelector('[data-go=open]')?.focus(); }
+      if (k === 'focus') { const i = page.querySelector('[data-in=linkbar], [data-in=command]'); i.value = 'https://example.com/new-album.zip'; command(i.value); return i.select(); }
+      if (k === 'clear') { query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); const sel = page.querySelector('[data-filter]'); if (sel) sel.value = filter; command(''); return build(); }
+      return say(k === 'float' ? 'Would show the floating window' : 'Would open browser connection');
+    }
+    const b = e.target.closest('[data-act]');
+    if (b) {
+      const f = find(b.dataset.id), k = b.dataset.act, set = files();
+      if (k === 'expand') f.open = !f.open;
+      else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
+      else if (k === 'remove') { const i = set.indexOf(f); if (i >= 0) set.splice(i, 1); else set.forEach(g => g.kids && (g.kids = g.kids.filter(x => x !== f))); }
+      else say(k === 'open' ? `Would open ${f.name}` : 'Would show the folder');
+      return build();
+    }
+    const r = e.target.closest('.item'); if (r) select(r.dataset.id);
+  });
+  build();
+  const tick = () => {
+    const t = Date.now();
+    hist.shift(); hist.push(62 + 20 * Math.sin(t / 2100) + 7 * Math.sin(t / 520));
+    all().filter(f => f.kind === 'active').forEach(f => {
+      f.p = Math.min(99, f.p + .25);
+      page.querySelectorAll(`[data-bar="${f.id}"]`).forEach(n => n.style.width = f.p + '%');
+      page.querySelectorAll(`[data-sub="${f.id}"]`).forEach(n => n.textContent = sub(f));
+      page.querySelectorAll(`[data-state="${f.id}"]`).forEach(n => n.textContent = state(f));
+    });
+    const g = page.querySelector('[data-wave]'); if (g) g.innerHTML = wave(spot()?.kind === 'active');
+  };
+  tick.refresh = build;
+  return tick;
+});
+
+
+const TAURI = window.__TAURI__?.window?.getCurrentWindow?.();
+const winEl = document.querySelector('.win');
+const syncSize = async () => {
+  document.body.classList.toggle('min', innerWidth < 700);
+  if (!TAURI) return;
+  const on = await TAURI.isMaximized();
+  winEl.classList.toggle('max', on);
+  const b = document.querySelector('[data-do=max]');
+  b.innerHTML = win(on ? RESTORE : MAX); b.setAttribute('aria-label', on ? 'Restore' : 'Maximise');
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  if (!TAURI) return;
+  ({ min: () => TAURI.minimize(), max: () => TAURI.toggleMaximize(), close: () => TAURI.close() })[b.dataset.do]();
+});
+addEventListener('resize', syncSize);
+syncSize();
+setInterval(() => worlds.forEach(tick => tick()), 700);
+</script>
+</body>
+</html>
