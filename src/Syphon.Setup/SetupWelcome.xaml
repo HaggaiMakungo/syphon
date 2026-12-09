@@ -1,5 +1,5 @@
 <UserControl x:Class="Syphon.Setup.SetupWelcome" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="13" Foreground="#EEEAF2">
- <weave:SetupSurface Height="440" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
+ <weave:SetupSurface Height="420" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <weave:SetupHeader x:Name="Header"/>
@@ -10,10 +10,9 @@
      <StackPanel>
       <TextBlock Style="{StaticResource CrownHeading}" Text="Welcome to Syphon" FontSize="20"/>
       <TextBlock Style="{StaticResource CrownBody}" Text="Set up your download workspace." Margin="0,8,0,14"/>
-      <Border Style="{x:Null}" CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="Resumable downloads, paused and continued when the source supports it" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
-      <Border CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="Browser integration for Chrome and Edge" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
-      <Border CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,12"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="SHA-256 checksums and optional publisher verification" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
-      <TextBlock Style="{StaticResource CrownBody}" FontSize="10.5" Foreground="#8D8793" Text="Includes FFmpeg, FFprobe, yt-dlp, Node.js and .NET. Internet is needed only if the Microsoft WebView2 runtime is missing."/>
+      <Border Style="{x:Null}" CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="Installs to your user folder, no administrator needed" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
+      <Border CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="Adds the browser connection for Chrome and Edge" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
+      <Border CornerRadius="12" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,0,0,0"><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#8F85F0" Margin="0,0,10,0"/><TextBlock Text="Your downloads stay in your own folders" FontSize="12" TextWrapping="Wrap" MaxWidth="260"/></StackPanel></Border>
      </StackPanel>
     </weave:SetupWovenWell>
    </Grid>

@@ -1,5 +1,5 @@
 <UserControl x:Class="Syphon.Setup.SetupLocation" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:weave="clr-namespace:Syphon.Setup" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="13" Foreground="#EEEAF2">
- <weave:SetupSurface Height="440" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
+ <weave:SetupSurface Height="420" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <weave:SetupHeader x:Name="Header"/>
@@ -16,7 +16,7 @@
         <TextBlock Style="{StaticResource CrownBody}" Text="Syphon installs here. Keep the default or choose another folder." Margin="0,8,0,12"/>
         <Border CornerRadius="18" Background="#0B0B0D" Padding="14,0,5,0" Height="36">
          <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox x:Name="Folder" Background="Transparent" BorderThickness="0" Foreground="#EEEAF2" CaretBrush="#EEEAF2" Padding="0" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Installation folder"/>
+          <TextBox x:Name="Folder" Style="{StaticResource BareTextBox}" Background="Transparent" BorderThickness="0" Foreground="#EEEAF2" CaretBrush="#EEEAF2" Padding="0" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Installation folder"/>
           <Button x:Name="BrowseAction" Grid.Column="1" Style="{StaticResource PillSmall}" Content="Browse…"/>
          </Grid>
         </Border>
@@ -39,32 +39,35 @@
           </Grid>
          </Grid>
         </Border>
+        <StackPanel x:Name="Tasks" Margin="2,0,0,10"/>
         <ProgressBar x:Name="ProgressValue" Height="0" Maximum="100" Visibility="Hidden" Foreground="#8F85F0" Background="Transparent"/>
-        <TextBlock Style="{StaticResource CrownBody}" Text="Files are checked before they replace an existing installation. Setup never closes an active Syphon download for you."/>
        </StackPanel>
        <!-- Browser -->
        <StackPanel x:Name="BrowserBody" Visibility="Collapsed">
         <TextBlock Style="{StaticResource CrownHeading}" Text="Connect your browser"/>
-        <Border CornerRadius="14" Background="{StaticResource CrownCard}" Padding="12,10" Margin="0,10,0,10">
+        <Border Margin="0,8,0,12">
          <TextBlock Style="{StaticResource CrownBody}" Text="Enabling integration registers the Syphon desktop connection for Chrome and Edge. You can install the browser extension separately or skip integration for now."/>
         </Border>
-        <RadioButton x:Name="BrowserReady" GroupName="ArachneBrowser" Style="{StaticResource TileRadio}" Content="Enable desktop integration now" Margin="0,0,0,7"/>
-        <RadioButton x:Name="BrowserSkip" GroupName="ArachneBrowser" Style="{StaticResource TileRadio}" Content="Skip integration for now" Margin="0,0,0,10"/>
-        <Button x:Name="BrowserGuide" Style="{StaticResource Pill}" Content="Connect browser" HorizontalAlignment="Left" Height="30" Padding="16,0"/>
+        <RadioButton x:Name="BrowserReady" GroupName="ArachneBrowser" Style="{StaticResource TileRadio}" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><Border Width="30" Height="30" CornerRadius="9" Background="#14FFFFFF" Margin="0,0,10,0"><Path Data="M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 M1,8 H15 M8,1 C5,4 5,12 8,15 M8,1 C11,4 11,12 8,15" Stroke="#CFC8FF" StrokeThickness="1.6" Stretch="Uniform" Width="15" Height="15" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel VerticalAlignment="Center"><TextBlock Text="Enable desktop integration now" FontWeight="Bold" FontSize="12"/><TextBlock Style="{StaticResource CrownBody}" FontSize="10.5" LineHeight="14" Text="Registers the connection for Chrome and Edge"/></StackPanel></StackPanel></RadioButton>
+        <RadioButton x:Name="BrowserSkip" GroupName="ArachneBrowser" Visibility="Collapsed" Content="Skip integration for now"/>
+        <Button x:Name="BrowserGuide" Style="{StaticResource TileButton}" HorizontalContentAlignment="Left"><StackPanel Orientation="Horizontal"><Border Width="30" Height="30" CornerRadius="9" Background="#14FFFFFF" Margin="0,0,10,0"><Path Data="M2,3 H7 C8,3 8,4 8,4 V14 C8,13 7,13 7,13 H2 Z M14,3 H9 C8,3 8,4 8,4 V14 C8,13 9,13 9,13 H14 Z" Stroke="#CFC8FF" StrokeThickness="1.6" Stretch="Uniform" Width="15" Height="15" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel VerticalAlignment="Center" HorizontalAlignment="Left"><TextBlock Text="Review browser instructions" FontWeight="Bold" FontSize="12"/><TextBlock Style="{StaticResource CrownBody}" FontSize="10.5" LineHeight="14" Text="How to load the extension"/></StackPanel></StackPanel></Button>
        </StackPanel>
        <!-- Finish -->
        <StackPanel x:Name="FinishBody" Visibility="Collapsed">
         <Border CornerRadius="16" Background="{StaticResource CrownHero}" Padding="16" Margin="0,0,0,10">
-         <StackPanel>
+         <StackPanel Orientation="Horizontal">
+          <Grid Margin="0,0,12,0" VerticalAlignment="Center"><Viewbox Width="44" Height="44"><Canvas Width="24" Height="24"><Ellipse Canvas.Left="1.5" Canvas.Top="1.5" Width="21" Height="21" Fill="#8F85F0"/><Path Data="M7,14.5 C10.2,16.7 14.2,14.7 12,11.5 S9.8,8.2 12,7.2 S16,7.2 17,8.5" Stroke="#100D23" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox></Grid>
+          <StackPanel VerticalAlignment="Center">
           <TextBlock x:Name="FinishTitle" Text="Installation complete" FontFamily="/Syphon.Setup;component/Fonts/#Zalando Sans Expanded" FontWeight="SemiBold" FontSize="17"/>
           <TextBlock Text="Syphon is ready." Foreground="#CFC8FF" FontSize="11.5" Margin="0,3,0,0"/>
+          </StackPanel>
          </StackPanel>
         </Border>
         <TextBlock x:Name="FinishDescription" Style="{StaticResource CrownBody}" Text="Your download workspace is ready."/>
         <TextBlock Style="{StaticResource CrownBody}" FontSize="10.5" Foreground="#8D8793" Text="INSTALLED TO" FontWeight="Bold" Margin="2,12,0,5"/>
         <Border CornerRadius="10" Background="#0B0B0D" Padding="10,8"><TextBlock x:Name="InstalledPath" FontFamily="Consolas" FontSize="11" Foreground="#D7D1E6" TextWrapping="Wrap"/></Border>
         <WrapPanel Margin="0,12,0,0">
-         <Button x:Name="ReviewBrowser" Style="{StaticResource Pill}" Content="Review browser instructions" Height="30" Padding="16,0"/>
+         <Button x:Name="ReviewBrowser" Visibility="Collapsed" Style="{StaticResource Pill}" Content="Review browser instructions" Height="30" Padding="16,0"/>
         </WrapPanel>
        </StackPanel>
        <!-- Canceled -->
@@ -91,8 +94,11 @@
    </Grid>
    <Border x:Name="StageActions" Grid.Row="2" Margin="0,6,0,0" Height="48" CornerRadius="24" Background="#0B0B0D" Padding="6">
     <Grid>
-     <Button x:Name="BackAction" Style="{StaticResource PillGhost}" Content="Back" HorizontalAlignment="Left"/>
-     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+     <StackPanel x:Name="LeftActions" Orientation="Horizontal" HorizontalAlignment="Left">
+      <Button x:Name="BackAction" Style="{StaticResource PillGhost}" Content="Back"/>
+      <Button x:Name="SkipAction" Style="{StaticResource PillGhost}" Content="Skip integration for now" Visibility="Collapsed"/>
+     </StackPanel>
+     <StackPanel x:Name="RightActions" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button x:Name="CancelAction" Style="{StaticResource PillGhost}" Content="Cancel" Margin="0,0,6,0"/>
       <Button x:Name="OpenApp" Style="{StaticResource PillPrimary}" Content="Open Syphon" MinWidth="130" Margin="0,0,6,0" Visibility="Collapsed"/>
       <Button x:Name="InstallAction" Style="{StaticResource PillPrimary}" Content="Install" MinWidth="130"/>

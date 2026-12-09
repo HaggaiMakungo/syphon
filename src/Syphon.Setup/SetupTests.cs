@@ -153,8 +153,8 @@ internal static class SetupTests
  internal static void RenderWelcome(string output) {
   var window=WelcomePreview();
   window.Show();window.UpdateLayout();
-  if(Math.Abs(window.ActualWidth-520)>1||Math.Abs(window.ActualHeight-440)>1)throw new Exception($"Welcome geometry differs: {window.ActualWidth} x {window.ActualHeight}, requested {window.Width} x {window.Height}.");
-  var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(520,440,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
+  if(Math.Abs(window.ActualWidth-520)>1||Math.Abs(window.ActualHeight-420)>1)throw new Exception($"Welcome geometry differs: {window.ActualWidth} x {window.ActualHeight}, requested {window.Width} x {window.Height}.");
+  var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(520,420,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);
   using(var file=File.Create(output)){var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));encoder.Save(file);}
   var host=(System.Windows.Controls.Grid)window.Content;
   var welcome=host.Children.OfType<SetupWelcome>().Single();
