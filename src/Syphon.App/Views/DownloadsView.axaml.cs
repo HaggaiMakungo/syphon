@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Syphon.App.Services;
 using Syphon.App.ViewModels;
@@ -79,7 +80,45 @@ public partial class DownloadsView : UserControl
         }
     }
 
-    public void RefreshTasks() => viewModel?.Refresh();
+    public void RefreshTasks()
+    {
+        viewModel?.Refresh();
+        var hero = viewModel?.Hero;
+        HeroGraph.Show(hero?.History ?? [], 0.1, hero is { IsRunning: false });
+    }
+
+    private void OnChipClicked(object? sender, RoutedEventArgs e)
+    {
+        if (viewModel is not null && (sender as Control)?.Tag is string filter)
+            viewModel.SelectedFilter = filter;
+    }
+
+    private void OnTileTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        // Buttons and menus inside a tile handle their own clicks.
+        if (e.Source is Avalonia.Visual source && source.FindAncestorOfType<Button>() is not null)
+            return;
+        if (viewModel is not null && ItemFromSender(sender) is { } item)
+            viewModel.Pin(item);
+    }
+
+    private async void OnLinkKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key == Avalonia.Input.Key.Enter)
+        {
+            e.Handled = true;
+            await OpenAddDownloadAsync();
+        }
+    }
+
+    protected override Avalonia.Size ArrangeOverride(Avalonia.Size finalSize)
+    {
+        // The page title gives way when the window is at its smallest.
+        TitleText.IsVisible = finalSize.Width >= 600;
+        Classes.Set("compact", finalSize.Width < 600);
+        HeroCard.Height = finalSize.Height < 330 ? 112 : 150;
+        return base.ArrangeOverride(finalSize);
+    }
 
     public void FocusSearch()
     {
@@ -92,7 +131,10 @@ public partial class DownloadsView : UserControl
         if (engine is null)
             return;
 
-        var dialog = new AddDownloadDialog(engine);
+        // A link pasted into the bar opens the dialog with it filled in.
+        var pasted = LinkBox.Text?.Trim();
+        LinkBox.Text = "";
+        var dialog = new AddDownloadDialog(engine, string.IsNullOrEmpty(pasted) ? null : pasted);
         if (TopLevel.GetTopLevel(this) is Window owner)
             await dialog.ShowDialog<bool>(owner);
         else
