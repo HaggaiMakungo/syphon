@@ -37,10 +37,17 @@ These are sums of measured parts plus an installer of a few MB; no full Tauri in
 
 ## Startup and memory
 
-| | Tauri app (demo mode) | Current Qt app |
-|---|---|---|
-| Time until a window handle exists, median of 5 | 112 ms (range 94-234) | not measured |
-| Idle private memory, app plus WebView2 processes | about 176 MB across 6 processes | not measured |
-| Idle working set, same processes | about 400 MB (WebView2 shares pages) | 32 MB, but that instance is in the background with no window |
+Both apps, 5 alternating launches each, installed Qt app (0.1.0-beta.28) against the Tauri release build with
+its .NET sidecar running. Each window's own pixels were sampled with `PrintWindow` until the frame was within 2%
+of its final state. Medians; sampling is only accurate to about 0.1 s.
 
-The Qt comparison is missing: the only running instance was the user's own, in the background, so a like-for-like cold start would have needed closing it. The window handle appears before the page has painted, so 112 ms is a lower bound for "usable".
+| | Tauri app | Current Qt app |
+|---|---|---|
+| Window appears | 0.17 s (blank) | 3.2 s |
+| Window painted | 1.7 s (1.5-2.6) | 3.7 s (3.0-3.9) |
+| Idle private memory, whole process tree | 183 MB | 207 MB |
+| Idle working set, whole process tree | 463 MB (WebView2 shares pages) | 341 MB |
+
+Caveats: this is a warm file cache, not a start after reboot. The Qt app was loading 68 real downloads and has every
+screen and feature; the spike loads 1 download and has one screen, so expect the gap to narrow. Working set counts
+shared pages once per process, which inflates the multi-process figure.
