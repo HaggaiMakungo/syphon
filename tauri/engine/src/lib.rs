@@ -7,6 +7,8 @@
 //! limits, checkpoint block hashes, disk-space guard, Mark-of-the-Web, media.
 
 pub mod testserver;
+mod checkpoint;
+pub use checkpoint::{Block, Segment};
 
 use futures_util::StreamExt;
 use reqwest::{header, Client, Response, StatusCode};
