@@ -293,6 +293,7 @@
                     </StackPanel>
                     <Border Grid.Row="1" Grid.ColumnSpan="3" IsVisible="{Binding ShowChildren}" Margin="0,9,0,0" Padding="4" CornerRadius="10"
                             Background="#70000000" BoxShadow="inset 0 1 3 0 #a0000000">
+                      <StackPanel>
                       <ItemsControl ItemsSource="{Binding Children}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:DownloadItemViewModel+ChildRow">
@@ -305,6 +306,15 @@
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
+                      <Button IsVisible="{Binding CanReviewSpotify}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                              Height="34" Margin="2,4,2,0" Padding="6,0" CornerRadius="8" BorderThickness="0" Background="#14d9708b" Click="OnMenuReviewSpotifyClicked">
+                        <Grid ColumnDefinitions="26,*,Auto">
+                          <Ellipse Width="8" Height="8" Fill="#d9708b" HorizontalAlignment="Left" Margin="2,0,0,0" />
+                          <TextBlock Grid.Column="1" Text="{Binding ReviewRowText}" FontWeight="SemiBold" FontSize="12" Foreground="#f2a0b4" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="Review →" FontSize="11" Foreground="#bcadff" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        </Grid>
+                      </Button>
+                      </StackPanel>
                     </Border>
                   </Grid>
                 </Border>
