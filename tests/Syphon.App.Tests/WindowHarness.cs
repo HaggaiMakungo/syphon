@@ -272,6 +272,12 @@ internal static class WindowHarness
         Click(Find<Button>(window, "NavSettings"));
         await Task.Delay(300);
         await Save(window, directory, "main-2-settings");
+        if (window.FindControl<Syphon.App.Views.SettingsView>("SettingsPage")?.FindControl<ComboBox>("DuplicateActionBox") is { } box)
+        {
+            box.IsDropDownOpen = true;
+            await Save(window, directory, "main-2b-dropdown");
+            box.IsDropDownOpen = false;
+        }
         Click(Find<Button>(window, "NavHelp"));
         await Task.Delay(300);
         await Save(window, directory, "main-3-help");

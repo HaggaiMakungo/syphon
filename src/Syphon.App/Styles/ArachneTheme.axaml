@@ -368,10 +368,30 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="BoxShadow" Value="0 8 20 0 #b0000000" />
+    <Setter Property="MinWidth" Value="200" />
     <Setter Property="Padding" Value="4" />
     <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <ContentPresenter x:Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="30,7,12,7"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}"
+                            VerticalContentAlignment="Center" />
+          <Path IsVisible="{TemplateBinding IsSelected}"
+                Width="13" Height="13" Stretch="Uniform"
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                Stroke="#bcadff" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
+                Data="M 2.5,7.5 L 5.5,10.5 L 11.5,3.5" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="10,6" />
     <Setter Property="Margin" Value="0,1" />
@@ -387,6 +407,7 @@
   <Style Selector="ComboBox.weave ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#338f85f0" />
     <Setter Property="Foreground" Value="#e4defc" />
+    <Setter Property="FontWeight" Value="Bold" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#328f85f0" />
