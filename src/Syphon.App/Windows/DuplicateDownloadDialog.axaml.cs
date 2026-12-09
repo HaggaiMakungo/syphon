@@ -34,6 +34,7 @@ public partial class DuplicateDownloadDialog : DialogWindow
             : "This file already exists on disk";
 
         FilenameText.Text = name;
+        NewNameText.Text = name;
         FolderText.Text = folder;
 
         if (existing is not null)
@@ -43,7 +44,13 @@ public partial class DuplicateDownloadDialog : DialogWindow
                 : existing.Received > 0
                     ? $" · {DownloadItemViewModel.FormatBytes(existing.Received)} saved"
                     : "";
-            DetailText.Text = $"Existing entry: {FormatState(existing.State)}{sizePart}";
+            DetailText.Text = $"{FormatState(existing.State)}{sizePart}";
+            var denominator = existing.Total ?? existing.EstimatedTotal ?? 0;
+            if (denominator > 0 && existing.State != DownloadState.Completed)
+            {
+                ExistingMeter.Fraction = Math.Clamp((double)existing.Received / denominator, 0, 1);
+                ExistingMeter.IsVisible = true;
+            }
         }
         else if (match.FileExistsOnDisk)
         {

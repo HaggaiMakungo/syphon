@@ -20,7 +20,7 @@
       <!-- Video / Media Options (shown when URL is a supported video page) -->
       <Border x:Name="MediaOptionsPanel"
               IsVisible="False"
-              Classes="etched-row">
+              Classes="solid-card">
         <Grid>
           <Border Background="{StaticResource ShadedTextureBrush}"
                   IsHitTestVisible="False" />
@@ -77,7 +77,7 @@
       <!-- Collection / Playlist / Spotify Panel -->
       <Border x:Name="CollectionPanel"
               IsVisible="False"
-              Classes="etched-row">
+              Classes="solid-card">
         <Grid>
           <Border Background="{StaticResource ShadedTextureBrush}"
                   IsHitTestVisible="False" />
@@ -157,7 +157,7 @@
         </Grid>
       </Border>
 
-      <StackPanel Spacing="6">
+      <StackPanel x:Name="FolderContainer" Spacing="6" IsVisible="False">
         <TextBlock Text="Save to folder"
                    FontSize="12"
                    FontWeight="SemiBold"

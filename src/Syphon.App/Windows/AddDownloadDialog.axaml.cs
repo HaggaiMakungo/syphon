@@ -124,6 +124,10 @@ public partial class AddDownloadDialog : DialogWindow
         FormatBox.ItemsSource = MediaFormats;
         FormatBox.SelectedIndex = 0;
         ResetQualities();
+        FilenameContainer.IsVisible = false;
+        AdvancedExpander.IsVisible = false;
+        DownloadNowButton.IsEnabled = false;
+        AddPausedButton.IsEnabled = false;
         if (!string.IsNullOrWhiteSpace(initialUrl))
             UrlBox.Text = initialUrl;
 
@@ -208,8 +212,12 @@ public partial class AddDownloadDialog : DialogWindow
 
         CollectionPanel.IsVisible = isCollectionMode;
         MediaOptionsPanel.IsVisible = isVideoPage;
-        AdvancedExpander.IsVisible = !isVideoPage && !isCollectionMode;
-        FilenameContainer.IsVisible = !isCollectionMode;
+        AdvancedExpander.IsVisible = validUri && !isVideoPage && !isCollectionMode;
+        FilenameContainer.IsVisible = validUri && !isCollectionMode;
+        // The rest of the form unfolds once there is a link to work with.
+        FolderContainer.IsVisible = validUri;
+        DownloadNowButton.IsEnabled = validUri;
+        AddPausedButton.IsEnabled = validUri;
 
         if (!string.Equals(loadedCollectionUrl, raw, StringComparison.Ordinal))
         {

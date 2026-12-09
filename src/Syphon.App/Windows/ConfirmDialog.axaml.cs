@@ -4,7 +4,7 @@ namespace Syphon.App.Windows;
 
 public partial class ConfirmDialog : DialogWindow
 {
-    public bool CheckboxChecked => OptionCheckBox.IsVisible && (OptionCheckBox.IsChecked ?? false);
+    public bool CheckboxChecked => OptionRow.IsVisible && (OptionCheckBox.IsChecked ?? false);
 
     // Required for XAML runtime loader (AVLN3001).
     public ConfirmDialog() : this("Confirm", "Are you sure?", "Confirm this action.", "Confirm") { }
@@ -25,8 +25,8 @@ public partial class ConfirmDialog : DialogWindow
 
         if (!string.IsNullOrWhiteSpace(checkboxLabel))
         {
-            OptionCheckBox.Content = checkboxLabel;
-            OptionCheckBox.IsVisible = true;
+            OptionText.Text = checkboxLabel;
+            OptionRow.IsVisible = true;
         }
 
         if (isDestructive)

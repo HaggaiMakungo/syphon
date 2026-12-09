@@ -9,6 +9,7 @@ return args.FirstOrDefault() switch
 {
     "--window" => WindowHarness.Check(args[1]),
     "--live" => WindowHarness.Live(args[1]),
+    "--dialogs" => WindowHarness.DialogShots(args[1]),
     "--main" => WindowHarness.MainWindowShots(args[1]),
     "--demo" => WindowHarness.Demo(),
     _ => FloatingTransferListTests.Run()

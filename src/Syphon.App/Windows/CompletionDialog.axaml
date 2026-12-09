@@ -77,7 +77,7 @@
       </Border>
 
       <!-- Saved File Path Well -->
-      <Border Classes="weave-well"
+      <Border Classes="solid-card"
               CornerRadius="10"
               Padding="10">
         <Grid ColumnDefinitions="*,Auto">
