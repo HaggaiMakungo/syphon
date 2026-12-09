@@ -1,0 +1,175 @@
+//! Minimal HTTP/1.1 test server with deterministic content and injectable faults.
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+#[derive(Clone)]
+pub struct Behavior {
+    pub total: u64,
+    pub ranges: bool,
+    pub etag: Option<String>,
+    /// Append the request number to the ETag so each response disagrees with the last.
+    pub etag_changes: bool,
+    /// Drop the connection after this many body bytes, for the first `cut_times` ranged requests past byte 0.
+    pub cut_after: Option<u64>,
+    pub cut_times: u64,
+    /// Answer the first N ranged requests past byte 0 with 503.
+    pub fail_503: u64,
+    pub retry_after: Option<u64>,
+}
+impl Behavior {
+    pub fn new(total: u64) -> Self {
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None }
+    }
+}
+
+pub struct Server {
+    pub addr: std::net::SocketAddr,
+    /// Body bytes written to clients.
+    pub served: Arc<AtomicU64>,
+    pub requests: Arc<AtomicU64>,
+}
+impl Server {
+    pub fn url(&self) -> String {
+        format!("http://{}/file.bin", self.addr)
+    }
+}
+
+#[inline]
+pub fn byte_at(i: u64) -> u8 {
+    (i.wrapping_mul(31).wrapping_add(7) % 251) as u8
+}
+
+pub fn expected_sha256(total: u64) -> String {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut i = 0;
+    while i < total {
+        let n = (total - i).min(buf.len() as u64) as usize;
+        for (k, b) in buf[..n].iter_mut().enumerate() {
+            *b = byte_at(i + k as u64);
+        }
+        hasher.update(&buf[..n]);
+        i += n as u64;
+    }
+    hex::encode(hasher.finalize())
+}
+
+pub async fn start(behavior: Behavior, port: u16) -> Server {
+    let listener = TcpListener::bind((std::env::var("SYPHON_TEST_BIND").unwrap_or_else(|_| "127.0.0.1".into()).as_str(), port)).await.expect("bind");
+    let addr = listener.local_addr().unwrap();
+    let served = Arc::new(AtomicU64::new(0));
+    let requests = Arc::new(AtomicU64::new(0));
+    let cuts = Arc::new(Mutex::new(0u64));
+    let fails = Arc::new(Mutex::new(0u64));
+    let (s, r) = (served.clone(), requests.clone());
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { return };
+            let (b, s, r, cuts, fails) = (behavior.clone(), s.clone(), r.clone(), cuts.clone(), fails.clone());
+            tokio::spawn(async move {
+                let _ = handle(stream, b, s, r, cuts, fails).await;
+            });
+        }
+    });
+    Server { addr, served, requests }
+}
+
+async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requests: Arc<AtomicU64>, cuts: Arc<Mutex<u64>>, fails: Arc<Mutex<u64>>) -> std::io::Result<()> {
+    stream.set_nodelay(true)?;
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).await? == 0 {
+            return Ok(());
+        }
+        head.push(byte[0]);
+        if head.len() > 16384 {
+            return Ok(());
+        }
+    }
+    let n = requests.fetch_add(1, Ordering::SeqCst) + 1;
+    let text = String::from_utf8_lossy(&head).to_string();
+    let range = text.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case("range").then(|| v.trim().to_string())
+    });
+    let parsed = range.as_deref().and_then(|r| r.strip_prefix("bytes=")).and_then(|r| {
+        let (a, z) = r.split_once('-')?;
+        Some((a.parse::<u64>().ok()?, z.parse::<u64>().ok()?))
+    });
+    let etag = b.etag.as_ref().map(|t| if b.etag_changes { format!("{}", t.replace('"', &format!("\"r{n}-"))) } else { t.clone() });
+    let etag_line = etag.map(|t| format!("ETag: {t}\r\n")).unwrap_or_default();
+
+    let (status, from, to) = match parsed {
+        Some((a, z)) if b.ranges => {
+            if total_invalid(a, z, b.total) {
+                let msg = format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", b.total);
+                stream.write_all(msg.as_bytes()).await?;
+                return Ok(());
+            }
+            let fail = a > 0 && {
+                let mut f = fails.lock().unwrap();
+                if *f < b.fail_503 { *f += 1; true } else { false }
+            };
+            if fail {
+                let ra = b.retry_after.map(|s| format!("Retry-After: {s}\r\n")).unwrap_or_default();
+                let msg = format!("HTTP/1.1 503 Service Unavailable\r\n{ra}Content-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(msg.as_bytes()).await?;
+                return Ok(());
+            }
+            (206, a, z)
+        }
+        _ => (200, 0, b.total.saturating_sub(1)),
+    };
+    let len = if b.total == 0 { 0 } else { to - from + 1 };
+    let mut headers = format!("HTTP/1.1 {} {}\r\n{}Content-Length: {}\r\nConnection: close\r\n", status, if status == 206 { "Partial Content" } else { "OK" }, etag_line, len);
+    if b.ranges {
+        headers.push_str("Accept-Ranges: bytes\r\n");
+    }
+    if status == 206 {
+        headers.push_str(&format!("Content-Range: bytes {from}-{to}/{}\r\n", b.total));
+    }
+    headers.push_str("\r\n");
+    stream.write_all(headers.as_bytes()).await?;
+
+    let cut = match (b.cut_after, parsed) {
+        (Some(limit), Some((a, _))) if a > 0 => {
+            let mut c = cuts.lock().unwrap();
+            if *c < b.cut_times {
+                *c += 1;
+                Some(limit)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let mut sent = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    while sent < len {
+        let chunk = (len - sent).min(buf.len() as u64);
+        let chunk = cut.map_or(chunk, |c| chunk.min(c.saturating_sub(sent)));
+        if chunk == 0 {
+            return Ok(()); // drop the socket mid-body
+        }
+        for (k, v) in buf[..chunk as usize].iter_mut().enumerate() {
+            *v = byte_at(from + sent + k as u64);
+        }
+        stream.write_all(&buf[..chunk as usize]).await?;
+        served.fetch_add(chunk, Ordering::Relaxed);
+        sent += chunk;
+    }
+    stream.flush().await?;
+    stream.shutdown().await?;
+    // Lingering close: wait for the client to finish reading so Windows never resets with unread data in flight.
+    let mut sink = [0u8; 64];
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut sink)).await;
+    Ok(())
+}
+
+fn total_invalid(a: u64, z: u64, total: u64) -> bool {
+    a >= total || z < a || z >= total
+}
