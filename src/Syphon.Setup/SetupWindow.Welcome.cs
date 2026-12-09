@@ -133,6 +133,7 @@ public partial class SetupWindow
             locationShell.BrowserReady.SetBinding(RadioButton.IsCheckedProperty, new Binding("IsChecked") { Source = ReadyBrowser, Mode = BindingMode.TwoWay });
             locationShell.BrowserSkip.SetBinding(RadioButton.IsCheckedProperty, new Binding("IsChecked") { Source = SkipBrowser, Mode = BindingMode.TwoWay });
             locationShell.BrowserGuide.Click += ExtensionClick;
+            locationShell.SkipAction.Click += (_, _) => { SkipBrowser.IsChecked = true; Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); };
             locationShell.ReviewBrowser.Click += ExtensionClick;
             locationShell.OpenApp.Click += OpenSyphonClick;
             locationShell.OpenApp.SetBinding(IsEnabledProperty, new Binding("IsEnabled") { Source = OpenSyphon });
@@ -160,7 +161,7 @@ public partial class SetupWindow
         MinWidth = showWelcome || showMaintenance || showCleanup || showUninstall || showLocation ? 360 : 590;
         Width = System.Math.Min(showWelcome || showMaintenance || showCleanup || showLocation || showUninstall ? 520 : 650, SystemParameters.WorkArea.Width - 32);
         SizeToContent = showWelcome ? SizeToContent.Manual : SizeToContent.Height;
-        if (showWelcome) Height = 440;
+        if (showWelcome) Height = 420;
     }
 
     private void CancelUninstallConfirmation(object sender, RoutedEventArgs e)

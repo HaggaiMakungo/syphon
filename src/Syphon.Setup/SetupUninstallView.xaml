@@ -1,5 +1,5 @@
 <UserControl x:Class="Syphon.Setup.SetupUninstallView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="13" Foreground="#EEEAF2">
- <weave:SetupSurface Height="440" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
+ <weave:SetupSurface Height="420" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <weave:SetupHeader x:Name="Header"/>
