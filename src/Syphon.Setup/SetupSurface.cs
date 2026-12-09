@@ -5,6 +5,12 @@ using System.Windows.Media.Imaging;
 
 namespace Syphon.Setup;
 
+public sealed class SetupHalfRadius : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => new CornerRadius(value is double height ? height / 2 : 0);
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+}
+
 public sealed class SetupSurface : Border
 {
     private static readonly ImageBrush Grain = CreateGrain();

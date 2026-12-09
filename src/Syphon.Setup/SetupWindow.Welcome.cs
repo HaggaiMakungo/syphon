@@ -62,11 +62,13 @@ public partial class SetupWindow
             cleanupShell.CleanupButton.Click += CleanupClick;
             cleanupShell.CloseAction.Click += CancelClick;
             cleanupShell.CancelAction.Click += CancelClick;
-            cleanupShell.ContinueAction.Click += (_, _) => {
+            void ContinueSetup(object? _, RoutedEventArgs __) {
                 cleanupReceipt = false;
                 CleanupButton.Tag = 0;
                 ShowStep(0);
-            };
+            }
+            cleanupShell.ContinueAction.Click += ContinueSetup;
+            cleanupShell.SkipButton.Click += ContinueSetup;
             ((Grid)Content).Children.Add(cleanupShell);
         }
         if (uninstallShell is null && showUninstall)
@@ -125,6 +127,8 @@ public partial class SetupWindow
             locationShell.CloseAction.Click += CancelClick;
             locationShell.CloseResult.Click += CancelClick;
             locationShell.InstallAction.Click += (_, _) => Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            locationShell.ConnectAction.Click += (_, _) => { if (SkipBrowser.IsChecked != true) ReadyBrowser.IsChecked = true; Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); };
+            locationShell.FinishClose.Click += (_, _) => Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             locationShell.ProgressValue.SetBinding(ProgressBar.ValueProperty, new Binding("Value") { Source = Progress });
             locationShell.ProgressStatus.SetBinding(TextBlock.TextProperty, new Binding("Text") { Source = Status });
             locationShell.ProgressPercent.SetBinding(TextBlock.TextProperty, new Binding("Text") { Source = Percent });
@@ -161,7 +165,7 @@ public partial class SetupWindow
         MinWidth = showWelcome || showMaintenance || showCleanup || showUninstall || showLocation ? 360 : 590;
         Width = System.Math.Min(showWelcome || showMaintenance || showCleanup || showLocation || showUninstall ? 520 : 650, SystemParameters.WorkArea.Width - 32);
         SizeToContent = showWelcome ? SizeToContent.Manual : SizeToContent.Height;
-        if (showWelcome) Height = 420;
+        if (showWelcome) Height = 440;
     }
 
     private void CancelUninstallConfirmation(object sender, RoutedEventArgs e)

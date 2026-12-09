@@ -17,6 +17,11 @@ public partial class SetupMaintenanceView : UserControl
     {
         InitializeComponent();
         Rail.Set(["Manage", "Review", "Update", "Browser", "Finish"], 0);
+        Copies.SelectionChanged += (_, _) =>
+        {
+            var installed = Copies.SelectedItem?.GetType().GetProperty("Version")?.GetValue(Copies.SelectedItem) as string;
+            InstalledNote.Text = string.IsNullOrWhiteSpace(installed) ? "" : $"Installed: {installed} · Package: {SetupHeader.PackageVersion}";
+        };
     }
     internal ListBox InstalledCopies => Copies;
     internal Button RepairButton => RepairAction;

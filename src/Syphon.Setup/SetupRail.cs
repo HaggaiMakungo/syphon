@@ -45,17 +45,21 @@ public sealed class SetupRail : Border
                     Text = (index + 1).ToString(), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Foreground = on ? new SolidColorBrush(Color.FromRgb(16, 13, 35)) : new SolidColorBrush(Color.FromRgb(180, 175, 185))
                 });
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.Children.Add(badge);
-            row.Children.Add(new TextBlock
+            var label = new TextBlock
             {
                 Text = labels[index], FontSize = 11.5, FontWeight = FontWeights.Bold, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(on ? Color.FromRgb(228, 222, 252) : Color.FromRgb(180, 175, 185))
-            });
+            };
+            Grid.SetColumn(label, 1);
+            row.Children.Add(label);
             items.Children.Add(new Border
             {
-                Height = 32, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 0, 6, 0), Margin = new Thickness(0, 0, 0, 4),
+                MinHeight = 32, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 3, 6, 3), Margin = new Thickness(0, 0, 0, 4),
                 Background = on ? new SolidColorBrush(Color.FromArgb(0x26, 143, 133, 240)) : Brushes.Transparent,
                 Child = row
             });
