@@ -26,7 +26,7 @@ internal sealed class BrowserSetupWindow : Window
   var grain = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Syphon.Setup;component/Brand/browser-setup-grain.png"));
   surface.Children.Add(new Border
   {
-   CornerRadius = new CornerRadius(23), IsHitTestVisible = false,
+   CornerRadius = new CornerRadius(25), IsHitTestVisible = false,
    Background = new ImageBrush(grain)
    {
     Opacity = 0.07, TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute,
@@ -36,8 +36,8 @@ internal sealed class BrowserSetupWindow : Window
   surface.Children.Add(layout);
   Content = new Border
   {
-   CornerRadius = new CornerRadius(24), BorderThickness = new Thickness(1),
-   BorderBrush = Brush("#505057"), Background = Gradient("#29292C", "#202022"), Child = surface
+   CornerRadius = new CornerRadius(26), BorderThickness = new Thickness(1),
+   BorderBrush = Brush("#14FFFFFF"), Background = Gradient("#2C2C30", "#222225"), Child = surface
   };
   var chrome = new DockPanel { Height = 56, Margin = new Thickness(16, 0, 16, 0) };
   var close = Action("Close", 34, 32, 8, woven: true);
@@ -81,7 +81,7 @@ internal sealed class BrowserSetupWindow : Window
   var browsers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
   panel.Children.Add(new SetupWovenWell
   {
-   CornerRadius = new CornerRadius(12), Padding = new Thickness(5),
+   CornerRadius = new CornerRadius(18), Padding = new Thickness(5),
    Margin = new Thickness(0, 8, 0, 12), Child = browsers
   });
   var chromeButton = Action("Chrome", double.NaN, 39, 8);
@@ -100,11 +100,8 @@ internal sealed class BrowserSetupWindow : Window
   {
    selectedEdge = edge;
    address.Text = edge ? "edge://extensions" : "chrome://extensions";
-   var selected = Gradient("#353539", "#252529");
-   chromeButton.Background = edge ? Brushes.Transparent : selected;
-   edgeButton.Background = edge ? selected : Brushes.Transparent;
-   chromeButton.BorderThickness = new Thickness(0, edge ? 0 : 1, 0, 0);
-   edgeButton.BorderThickness = new Thickness(0, edge ? 1 : 0, 0, 0);
+   chromeButton.Style = (Style)Application.Current.FindResource(edge ? "PillGhost" : "PillPrimary");
+   edgeButton.Style = (Style)Application.Current.FindResource(edge ? "PillPrimary" : "PillGhost");
   }
   SelectBrowser(false);
   chromeButton.Click += (_, _) => SelectBrowser(false);
@@ -188,14 +185,15 @@ internal sealed class BrowserSetupWindow : Window
    panel.Children.Add(store);
   }
   panel.Children.Add(status);
-  var back = Action("Back to Setup", double.NaN, 37, 8);
+  var back = Action("Back to Setup", double.NaN, 34, 8);
+  back.Style = (Style)Application.Current.FindResource("PillPrimary");
   back.IsCancel = true;
   back.HorizontalAlignment = HorizontalAlignment.Right;
   back.Click += (_, _) => Close();
   panel.Children.Add(new Border
   {
    Child = back, Margin = new Thickness(0, 19, 0, 0), Padding = new Thickness(0, 10, 0, 12),
-   BorderBrush = Brush("#24FFFFFF"), BorderThickness = new Thickness(0, 1, 0, 0)
+   BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(0)
   });
  }
 
@@ -205,8 +203,8 @@ internal sealed class BrowserSetupWindow : Window
   {
    return new Button
    {
-    Style = (Style)Application.Current.FindResource("LavenderOutline"),
-    Content = label, Width = width, Height = height, Padding = new Thickness(10, 0, 10, 0)
+    Style = (Style)Application.Current.FindResource("Pill"),
+    Content = label, Width = width, Height = height, Padding = new Thickness(14, 0, 14, 0)
    };
   }
   var face = new FrameworkElementFactory(typeof(SetupWovenWell), "Face");
