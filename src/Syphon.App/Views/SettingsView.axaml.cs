@@ -34,6 +34,11 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && IsVisible)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => PageScroll.Offset = default, Avalonia.Threading.DispatcherPriority.Background);
+        };
         ConnectionsPerFileBox.ItemsSource = ConnectionChoices;
         ConcurrentDownloadsBox.ItemsSource = ConcurrentChoices;
         DuplicateActionBox.ItemsSource = DuplicateChoices;
