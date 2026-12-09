@@ -49,7 +49,10 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "brand/icon-64.png"
+        "brand/icon-64.png",
+        "fonts/chivo.ttf",
+        "fonts/zalandosansexpanded.ttf",
+        "art/arachne-grain.png"
       ],
       "matches": [
         "http://*/*",

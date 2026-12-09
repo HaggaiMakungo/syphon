@@ -100,7 +100,8 @@ try
     });
     await Run("Binary protocol handles fragmented Unicode JSON", async () =>
     {
-        using var stream = new MemoryStream(); var request = Request("file?name=é&size=1234");
+        using var stream = new MemoryStream(); var request = Request("file?name=é&size=1234") with { SourcePage = "https://example.test/original?episode=7" };
+        BrowserProtocol.Validate(request);
         await BrowserProtocol.WriteAsync(stream, request); stream.Position = 0;
         Check(await BrowserProtocol.ReadAsync<BrowserRequest>(stream) == request, "Frame roundtrip differs.");
         var media = request with { Format = "mp4", VideoStream = 2, AudioStream = 3, YoutubeFormat = "248-sr", Title = "Vidéo: title?", ShowOptions = true, Quality = "1080p", EstimatedBytes = 125000000 };
@@ -111,7 +112,7 @@ try
         BrowserProtocol.Validate(advertised); stream.SetLength(0); stream.Position = 0;
         await BrowserProtocol.WriteAsync(stream, advertised); stream.Position = 0;
         Check(await BrowserProtocol.ReadAsync<BrowserRequest>(stream) == advertised,"Advertised quality height was lost in the native frame.");
-        foreach (var invalid in new[] { media with { Format = "exe" }, media with { QualityHeight = 1920 }, media with { QualityHeight = 720 }, media with { VideoStream = -1 }, media with { AudioStream = 256 }, media with { Action = "status" }, media with { YoutubeFormat = "137+--exec" }, media with { Title = new string('a', 513) }, media with { EstimatedBytes = -1 }, media with { Quality = new string('a', 121) } })
+        foreach (var invalid in new[] { media with { SourcePage = "file:///C:/Windows" }, media with { SourcePage = "https://user:password@example.test/" }, media with { SourcePage = new string('a', 8193) }, media with { Format = "exe" }, media with { QualityHeight = 1920 }, media with { QualityHeight = 720 }, media with { VideoStream = -1 }, media with { AudioStream = 256 }, media with { Action = "status" }, media with { YoutubeFormat = "137+--exec" }, media with { Title = new string('a', 513) }, media with { EstimatedBytes = -1 }, media with { Quality = new string('a', 121) } })
         {
             try { BrowserProtocol.Validate(invalid); throw new Exception("Invalid media options accepted."); }
             catch (InvalidDataException) { }

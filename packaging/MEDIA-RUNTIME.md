@@ -1,5 +1,17 @@
 # Supported private yt-dlp runtime
 
+## Pre-RC cookie isolation patch
+
+The current build additionally sets `YoutubeDLCookieJar`'s policy to `DomainStrictNonDomain` so host-only cookies cannot be sent to subdomains, and preserves that policy when the requests transport prepares its merged cookie jar. The reproducible patches are in `build_ytdlp.py`; `scripts/check-cookie-policy.py` tests the actual jar against host, unrelated-domain, path, and HTTPS boundaries, requests preparation and redirect copying, and curl's subdomain flag before freezing the executable. The previous build failed the host-only check; a jar-only fix also failed the requests transport check. The input archive and wheels are unchanged. The updated binary and native-input build record are pinned in the dependency lock and retained build record.
+
+Authenticated media uses a user-restricted temporary Netscape cookie jar, preserving domain, path, secure and expiry fields. Cookie values are excluded from process arguments and task history. Normal completion, failure and cancellation remove the jar; an abrupt system crash can leave a restricted temporary file. Referrer headers sent through the extractor use only the origin to avoid leaking page query tokens to media CDNs.
+
+## Beta 23 runtime refresh
+
+Beta 23 builds yt-dlp 2026.11.23 from tag commit 6f73a8d1664a58cdef8c25f01ffb5ab9cf730408. It uses the same upstream-pinned EJS 0.8.0 wheel and retains the reviewed Python 3.13.16, OpenSSL 3.5.9, and urllib3 2.8.0 inputs. The current build lock and record identify the exact binary and source archive. Node.js is updated to 24.22.3 with its published checksum and Windows signature verified.
+
+The sections below preserve the history of earlier releases.
+
 Beta 10 replaces the upstream Windows x64 executable with a clearly identified **Syphon-local build of stable yt-dlp 2026.08.19**, using Python **3.13.16** and OpenSSL **3.5.9**. End users still install no Python dependency. FFmpeg, FFprobe and Node inputs are unchanged. The upstream stable and current nightly Windows x64 recipes still select Python 3.10; changing release channels would not resolve the runtime support issue.
 
 ## Reviewed inputs and identity

@@ -1,0 +1,58 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    xmlns:ctrl="using:Syphon.App.Controls"
+                    x:Class="Syphon.App.Windows.DuplicateDownloadDialog"
+                    Title="Duplicate download"
+                    Width="460">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="10">
+      <Border Classes="solid-card" Padding="14,12">
+        <StackPanel Spacing="10">
+          <TextBlock x:Name="HeadlineText" FontFamily="{StaticResource HeadingFont}" FontSize="16" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,Auto,*">
+            <Border Grid.Column="0" Background="#1c1c1f" CornerRadius="12" Padding="12,10" BoxShadow="inset 0 1 3 0 #80000000">
+              <StackPanel Spacing="3">
+                <TextBlock Text="IN YOUR LIST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Muted}" />
+                <TextBlock x:Name="FilenameText" FontSize="13" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="FolderText" FontSize="10.5" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" IsVisible="False" />
+                <TextBlock x:Name="DetailText" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                <ctrl:WovenMeter x:Name="ExistingMeter" Height="7" Margin="0,5,0,0" IsVisible="False" Tone="active" />
+              </StackPanel>
+            </Border>
+            <TextBlock Grid.Column="1" Text="=" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0" />
+            <Border Grid.Column="2" Background="#1c1c1f" CornerRadius="12" Padding="12,10" VerticalAlignment="Top" BoxShadow="inset 0 1 3 0 #80000000">
+              <StackPanel Spacing="3">
+                <TextBlock Text="NEW LINK" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Muted}" />
+                <TextBlock x:Name="NewNameText" FontSize="13" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="Same file name and destination" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="solid-card" Padding="12,12">
+        <StackPanel Spacing="6">
+          <Button x:Name="UseExistingButton" Classes="choice primary" HorizontalAlignment="Stretch" Content="Use existing download" Click="OnUseExistingClicked" />
+          <Button x:Name="SaveNumberedButton" Classes="choice" HorizontalAlignment="Stretch" Content="Save a numbered copy" Click="OnSaveNumberedClicked" />
+          <Button x:Name="ReplaceButton" Classes="choice" HorizontalAlignment="Stretch" Content="Replace existing file after download verifies" Click="OnReplaceClicked" />
+          <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+            <TextBlock Text="Remember this choice for future duplicates" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" />
+            <ToggleSwitch x:Name="RememberCheckBox" Grid.Column="1" Classes="weave" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto">
+      <Button Grid.Column="1"
+              Classes="weave"
+              Content="Cancel"
+              IsCancel="True"
+              Click="OnCancelClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

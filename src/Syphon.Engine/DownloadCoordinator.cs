@@ -34,6 +34,8 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
         public CancellationTokenSource Cancellation { get; } = new();
         public Task Completion { get; set; } = Task.CompletedTask;
         public bool Cancelled { get; set; }
+        public int RangeConnectionLimit { get; set; } = int.MaxValue;
+        public HashSet<int> RetriedRanges { get; } = [];
         public TaskCompletionSource Permit { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -76,8 +78,6 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
                 position = Math.Max(position, task.QueueOrder);
                 if (task.State is DownloadState.Queued or DownloadState.RetryWaiting)
                     task = task with { State = DownloadState.Paused, RetryAt = null, Message = "Paused after reopening. Resume when ready." };
-                if (task.RequiresBrowserContext && task.State != DownloadState.Completed && !task.RestartRequired)
-                    task = task with { Message = "Browser sign-in is needed again. Send the same link from your browser to refresh it, or update the download link." };
                 coordinator.store.Save(task);
                 coordinator.tasks.Add(task.Id, task);
                 coordinator.bandwidth.SetTask(task.Id, task.SpeedLimitBytesPerSecond);
@@ -92,7 +92,16 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
     public StoredDownload[] GetTasks() { lock (gate) return tasks.Values.OrderByDescending(t => t.Priority).ThenBy(t => t.QueueOrder).ToArray(); }
     public StoredDownload Get(Guid id) { lock (gate) return tasks[id]; }
 
-    public StoredDownload Add(Uri url, string destination, bool singleConnection = false)
+    public void SetSourcePage(Guid id, string? page)
+    {
+        if (page is null) return;
+        if (page.Length > 8192 || !Uri.TryCreate(page, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0)
+            throw new ArgumentException("Invalid original download page.", nameof(page));
+        lock (gate) Set(tasks[id] with { SourcePage = uri.AbsoluteUri });
+    }
+
+    public StoredDownload Add(Uri url, string destination, bool singleConnection = false, bool resolveFilenameFromResponse = false, bool addPaused = false)
     {
         HttpDownloadEngine.ValidateUrl(url);
         if (PageVideoTools.IsKnownVideoPage(url)) { url = PageVideoTools.CanonicalUrl(url); destination = Path.ChangeExtension(destination, ".mp4"); }
@@ -110,6 +119,9 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             var task = new StoredDownload
             {
                 Id = id, Url = url.AbsoluteUri, Destination = destination, SingleConnection = singleConnection,
+                State = addPaused ? DownloadState.Paused : DownloadState.Queued,
+                Message = addPaused ? "Added to queue. Select Resume to start." : "Ready to download.",
+                ResolveFilenameFromResponse = resolveFilenameFromResponse && !PageVideoTools.IsKnownVideoPage(url),
                 MediaFormat = PageVideoTools.IsKnownVideoPage(url) ? "mp4" : null,
                 PartPath = Path.Combine(folder, $".{Path.GetFileName(destination)}.{id:N}.syphon-part")
             };
@@ -126,15 +138,36 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             var task = tasks[id];
             if (workers.ContainsKey(id) || removing.Contains(id) || task.State == DownloadState.Completed) return;
             if (task.RestartRequired) throw new InvalidOperationException(task.Message);
+            if (task.RequiresBrowserContext && !browserContexts.ContainsKey(id))
+                throw new InvalidOperationException("Open the original page and use Syphon This to refresh browser sign-in before resuming.");
             if (updatingLinks.Contains(id)) throw new InvalidOperationException("This download's new link is being checked.");
-            if (task.RequiresBrowserContext && !browserContexts.ContainsKey(id)) throw new InvalidOperationException("Send this link from your browser again to refresh sign-in, or use Update download link.");
             var worker = new Worker();
             Set(task with { State = DownloadState.Queued, Message = ScheduleAllowsAdmission() ? "Waiting for a download slot…" : "Waiting for the scheduled start. Keep Syphon open.", BytesPerSecond = 0,
-                RetryAt = null, RetryCount = 0, Diagnostic = null, FinishedAt = null });
+                RetryAt = null, RetryCount = 0, Diagnostic = null, FailureCode = null, FinishedAt = null });
             workers.Add(id, worker);
             worker.Completion = Task.Run(() => RunAsync(id, worker));
             pending.Add((id, worker));
             PumpQueue();
+        }
+    }
+
+    /// <summary>Retry a failed item only; never alter a completed, paused or cancelled neighbour.</summary>
+    public bool RetryFailed(Guid id)
+    {
+        lock (gate)
+        {
+            var task = tasks[id];
+            if (task.State != DownloadState.Failed) return false;
+            var recovery = DownloadRecovery.Describe(task)!;
+            if (recovery.Action is "source" or "none")
+                throw new InvalidOperationException(recovery.Summary + " " + recovery.NextStep);
+            if (task.RequiresBrowserContext && !browserContexts.ContainsKey(id))
+                throw new InvalidOperationException("Open the original page and send it again with browser sign-in enabled in Syphon This.");
+            if (workers.ContainsKey(id) || removing.Contains(id) || updatingLinks.Contains(id))
+                throw new InvalidOperationException("This item is still finishing an operation. Try again shortly.");
+            if (task.RestartRequired) Restart(id);
+            else Resume(id);
+            return true;
         }
     }
 
@@ -163,7 +196,62 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
     { lock (gate) return workers.TryGetValue(id, out var worker) ? worker.Completion : Task.CompletedTask; }
 
     /// <summary>Explicit user action that discards only this task's unfinished data.</summary>
-    public void Restart(Guid id, bool? singleConnection = null)
+    public void Restart(Guid id, bool? singleConnection = null) => RestartCore(id, singleConnection, null);
+
+    public void ReplaceFailedSpotifySource(Guid id, Uri video) => RestartCore(id, null, YoutubeTools.CanonicalUrl(video));
+
+    public void ResolveSpotifyCollectionUnmatched(Guid collectionId, string title, bool skipped)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(closing, this);
+            var members = tasks.Values.Where(t => t.SpotifyCollection?.Id == collectionId).ToArray();
+            if (members.Length == 0)
+                return;
+
+            foreach (var task in members)
+            {
+                var group = task.SpotifyCollection!;
+                var unmatched = group.Unmatched.ToList();
+                var idx = unmatched.FindIndex(x => string.Equals(x, title, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0)
+                    unmatched.RemoveAt(idx);
+
+                var nextCount = skipped
+                    ? Math.Max(members.Length, group.TrackCount - 1)
+                    : Math.Max(members.Length, group.TrackCount);
+
+                Set(task with
+                {
+                    SpotifyCollection = group with
+                    {
+                        Unmatched = unmatched.ToArray(),
+                        TrackCount = nextCount
+                    }
+                });
+            }
+        }
+    }
+
+    public void DecrementSpotifyCollectionTrackCount(Guid collectionId)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(closing, this);
+            var members = tasks.Values.Where(t => t.SpotifyCollection?.Id == collectionId).ToArray();
+            if (members.Length == 0)
+                return;
+
+            foreach (var task in members)
+            {
+                var group = task.SpotifyCollection!;
+                var nextCount = Math.Max(members.Length, group.TrackCount - 1);
+                Set(task with { SpotifyCollection = group with { TrackCount = nextCount } });
+            }
+        }
+    }
+
+    private void RestartCore(Guid id, bool? singleConnection, Uri? spotifySource)
     {
         lock (gate)
         {
@@ -173,10 +261,16 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             if (workers.ContainsKey(id)) throw new InvalidOperationException("Pause the download before restarting it.");
             var task = tasks[id];
             if (task.State == DownloadState.Completed) throw new InvalidOperationException("This download is already complete.");
+            if (spotifySource is not null && (task.SpotifyCollection is null || task.SpotifyTrack is null ||
+                task.State is not (DownloadState.Failed or DownloadState.Cancelled)))
+                throw new InvalidOperationException("Only a failed Spotify collection track can use a replacement link.");
             File.Delete(task.PartPath);
+            YoutubeTools.Cleanup(task);
             DeleteSegmentFiles(task);
-            Set(task with { Committed = 0, Received = 0, Total = null, EstimatedTotal = null, SizeEstimateSource = null, MediaDurationSeconds = null, Blocks = [], ETag = null,
-                EffectiveUrl = null, Sha256 = null, Segments = [], Connections = 0, SingleConnection = singleConnection ?? task.SingleConnection,
+            Set(task with { Url = spotifySource?.AbsoluteUri ?? task.Url,
+                ApprovedSpotifyVersion = spotifySource is not null || task.ApprovedSpotifyVersion,
+                Committed = 0, Received = 0, Total = null, EstimatedTotal = null, SizeEstimateSource = null, MediaDurationSeconds = null, Blocks = [], ETag = null, RangeRequestsRejected = false,
+                EffectiveUrl = null, Sha256 = null, ServerSha256 = null, Segments = [], Connections = 0, SingleConnection = singleConnection ?? task.SingleConnection,
                 PublicationPending = false, RestartRequired = false, ActiveSeconds = 0, StartedAt = null, FinishedAt = null, HasTiming = true,
                 State = DownloadState.Queued, Message = "Ready to restart." });
         }
@@ -261,6 +355,11 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
         }
     }
 
+    public static bool CanRetainProgressOnPause(StoredDownload task) =>
+        task.MediaFormat is not null
+            ? PageVideoTools.RequiresExtractor(task) && YoutubeTools.RetainPartial(task)
+            : task.Sha256 is not null || (task.Total is not null && task.ETag is not null && !task.RangeRequestsRejected);
+
     private async Task RunAsync(Guid id, Worker worker)
     {
         var token = worker.Cancellation.Token;
@@ -269,15 +368,15 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             while (true)
             {
                 await worker.Permit.Task.WaitAsync(token).ConfigureAwait(false);
-                try { await AttemptAsync(id, token).ConfigureAwait(false); break; }
+                try { await AttemptAsync(id, worker, token).ConfigureAwait(false); break; }
                 catch (Exception ex) when (IsTransient(ex) && !token.IsCancellationRequested)
                 {
                     var snapshot = Get(id);
                     if (snapshot.Committed > 0 && snapshot.Sha256 is null && (snapshot.ETag is null || snapshot.Total is null))
                         throw new RestartException("The connection was interrupted and this server cannot safely resume. Restart required.");
-                    if (snapshot.RetryCount >= options.MaximumRetries) throw;
+                    if (snapshot.RetryCount + worker.RetriedRanges.Count >= options.MaximumRetries) throw;
                     var attempt = snapshot.RetryCount + 1;
-                    var delay = RetryDelay(attempt, ex is TransientException transient ? transient.RetryAfter : null);
+                    var delay = RetryDelay(attempt + worker.RetriedRanges.Count, ex is TransientException transient ? transient.RetryAfter : null);
                     Update(id, t => t with { State = DownloadState.RetryWaiting, RetryCount = attempt,
                         RetryAt = DateTimeOffset.UtcNow + delay, BytesPerSecond = 0, Received = t.Committed,
                         Message = $"Connection interrupted or server busy. Retry {attempt} of {options.MaximumRetries} scheduled.",
@@ -301,7 +400,8 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             {
                 Update(id, t => t with { State = worker.Cancelled ? DownloadState.Cancelled : DownloadState.Paused,
                     Received = t.Committed, BytesPerSecond = 0, RetryAt = null, Connections = 0,
-                    Message = t.MediaFormat is not null ? (worker.Cancelled ? "Media job cancelled." : "Media job paused. Resume starts processing from the beginning.") :
+                    RestartRequired = t.RestartRequired || (t.MediaFormat is null && t.Committed > 0 && !CanRetainProgressOnPause(t)),
+                    Message = !worker.Cancelled && t.Received > 0 && !CanRetainProgressOnPause(t) ? "Paused. Restart to download from the beginning." :
                         worker.Cancelled ? "Cancelled. Partial data retained." : "Paused. Progress saved." });
             }
             catch (Exception ex) { RecordFailure(id, ex); }
@@ -326,25 +426,34 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             var prior = tasks[id];
             var failed = prior with { State = DownloadState.Failed, Received = prior.Committed, RetryAt = null, Connections = 0,
                 BytesPerSecond = 0, RestartRequired = prior.RestartRequired || ex is RestartException,
-                Diagnostic = ErrorDetail(ex), Message = FriendlyError(ex) };
+                Diagnostic = ErrorDetail(ex), Message = FriendlyError(ex), FailureCode = ex switch {
+                    StatusException status => "http-" + status.StatusCode,
+                    TransientException transient when transient.Message == "HTTP 429" => "http-429",
+                    TransientException transient when transient.Message.StartsWith("HTTP 5", StringComparison.Ordinal) => "server",
+                    TransientException => "network",
+                    BrowserPageException => "account-required",
+                    RestartException when ex.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase) => "integrity",
+                    _ => DownloadRecovery.Category(ex)
+                } };
             try { Set(failed); }
             catch (Exception saveError)
             {
                 // Keep the last persisted checkpoint authoritative when storage itself is failing.
-                tasks[id] = failed with { Message = "Progress could not be saved. Check free space and folder access before resuming.", Diagnostic = saveError.Message };
+                tasks[id] = failed with { Message = "Progress could not be saved. Check free space and folder access before resuming.", Diagnostic = saveError.Message,
+                    FailureCode = DownloadRecovery.Category(saveError) };
                 timing.Remove(id);
             }
         }
     }
 
-    private async Task AttemptAsync(Guid id, CancellationToken token)
+    private async Task AttemptAsync(Guid id, Worker worker, CancellationToken token)
     {
             var task = await RecoverAsync(Get(id)).ConfigureAwait(false);
             if (task.State == DownloadState.Completed) { Update(id, _ => task); return; }
             Update(id, _ => task with { State = DownloadState.Starting, Message = "Connecting…" });
             token.ThrowIfCancellationRequested();
             if (task.RestartRequired) throw new RestartException(task.Message);
-            if (File.Exists(task.Destination) || Directory.Exists(task.Destination))
+            if (!task.ResolveFilenameFromResponse && (File.Exists(task.Destination) || Directory.Exists(task.Destination)))
                 throw new IOException("The destination already exists. Choose a different filename.");
             Directory.CreateDirectory(Path.GetDirectoryName(task.PartPath)!);
             if (options.DiskSpaceProtectionEnabled && task.Sha256 is null && task.Total is long known) DownloadSafety.EnsureSpace(task.PartPath, DownloadSafety.RequiredSpace(known, task.Committed, task.Segments.Length > 0));
@@ -353,7 +462,7 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
                 if (task.MediaFormat is not null) await TransferMediaAsync(id, token).ConfigureAwait(false);
                 else if (task.Segments.Length > 0)
                 {
-                    await TransferSegmentsAsync(id, token).ConfigureAwait(false);
+                    await TransferSegmentsAsync(id, worker, token).ConfigureAwait(false);
                     await AssembleSegmentsAsync(id, token).ConfigureAwait(false);
                 }
                 else if (task.Committed > 0 && task.Committed == task.Total)
@@ -362,7 +471,7 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
                     var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(complete, token).ConfigureAwait(false));
                     Update(id, t => t with { Sha256 = hash });
                 }
-                else await TransferAsync(id, token).ConfigureAwait(false);
+                else await TransferAsync(id, worker, token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
             await PublishAsync(id).ConfigureAwait(false);
@@ -379,6 +488,7 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
     }
 
     private static bool IsTransient(Exception ex) => ex is TransientException ||
+        ex is MediaToolException { IsTransient: true } ||
         ex is DownloadException { Failure: DownloadFailure.Timeout } ||
         ex is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.ResponseEnded };
 
@@ -386,6 +496,7 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
     {
         MediaToolException media => media.Diagnostic,
         HttpRequestException request => $"Network: {request.HttpRequestError}",
+        BrowserPageException => "Browser returned a page instead of a file",
         StatusException status => $"HTTP {status.StatusCode}",
         TransientException transient => transient.Message,
         _ => ex.Message
@@ -403,17 +514,14 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
         _ => ex.Message
     };
 
-    private async Task TransferAsync(Guid id, CancellationToken token, bool allowSegmentation = true)
+    private async Task TransferAsync(Guid id, Worker worker, CancellationToken token, bool allowSegmentation = true)
     {
         var task = Get(id);
         var offset = task.Committed;
         if (offset > 0 && (task.Total is null || task.ETag is null))
             throw new RestartException("This server did not provide a strong file identity and size. Restart required.");
         using var response = await transport.GetResponseAsync(new(task.Url), token, offset, task.ETag, context: RequestContext(id)).ConfigureAwait(false);
-        if (task.RequiresBrowserContext && response.Content.Headers.ContentType?.MediaType is "text/html" or "application/xhtml+xml" &&
-            !string.Equals(response.Content.Headers.ContentDisposition?.DispositionType, "attachment", StringComparison.OrdinalIgnoreCase) &&
-            Path.GetExtension(task.Destination).ToLowerInvariant() is not (".html" or ".htm" or ".xhtml"))
-            throw new IOException("The site returned a web page instead of the file. Open the site in your browser, then send a fresh direct download link.");
+        CheckBrowserFileResponse(response, task);
         var code = (int)response.StatusCode;
         if (code is 408 or 429 or 500 or 502 or 503 or 504)
         {
@@ -448,18 +556,21 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new IOException($"The server returned HTTP {(int)response.StatusCode}.");
             total = response.Content.Headers.ContentLength;
+            ResolveResponseDestination(id, response);
             if (options.DiskSpaceProtectionEnabled && total is long knownSize) DownloadSafety.EnsureSpace(task.PartPath, DownloadSafety.RequiredSpace(knownSize, offset, allowSegmentation && !task.SingleConnection && options.MaximumConnectionsPerFile > 1 && knownSize >= options.SegmentationThreshold && etag is not null && response.Headers.AcceptRanges.Contains("bytes")));
-            Update(id, t => t with { Total = total, EstimatedTotal = null, SizeEstimateSource = null, ETag = etag, EffectiveUrl = effective });
+            var headerDigest = TryParseSha256DigestHeader(response);
+            Update(id, t => t with { Total = total, EstimatedTotal = null, SizeEstimateSource = null, ETag = etag, RangeRequestsRejected = response.Headers.AcceptRanges.Contains("none"), EffectiveUrl = effective,
+                ServerSha256 = headerDigest });
             if (allowSegmentation && !task.SingleConnection && options.MaximumConnectionsPerFile > 1 && total >= options.SegmentationThreshold &&
                 etag is not null && response.Headers.AcceptRanges.Contains("bytes"))
             {
                 response.Dispose();
                 if (await PrepareSegmentsAsync(id, token).ConfigureAwait(false))
                 {
-                    await TransferSegmentsAsync(id, token).ConfigureAwait(false);
+                    await TransferSegmentsAsync(id, worker, token).ConfigureAwait(false);
                     await AssembleSegmentsAsync(id, token).ConfigureAwait(false);
                 }
-                else await TransferAsync(id, token, allowSegmentation: false).ConfigureAwait(false);
+                else await TransferAsync(id, worker, token, allowSegmentation: false).ConfigureAwait(false);
                 return;
             }
         }
@@ -549,11 +660,58 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
         Update(id, t => t with { Sha256 = digest, Total = received, EstimatedTotal = null, SizeEstimateSource = null });
     }
 
+    public void SetExpectedSha256(Guid id, string? sha256)
+    {
+        string? normalized = null;
+        if (!string.IsNullOrWhiteSpace(sha256))
+        {
+            var trimmed = sha256.Trim();
+            if (trimmed.Length != 64 || !trimmed.All(Uri.IsHexDigit))
+                throw new ArgumentException("Enter a 64-character SHA-256 hex checksum.", nameof(sha256));
+            normalized = trimmed.ToLowerInvariant();
+        }
+        lock (gate)
+        {
+            if (tasks.TryGetValue(id, out var task))
+                Set(task with { ExpectedSha256 = normalized });
+        }
+    }
+
+    internal static string? TryParseSha256DigestHeader(HttpResponseMessage response)
+    {
+        foreach (var headerName in new[] { "Repr-Digest", "Digest" })
+        {
+            if (!response.Headers.TryGetValues(headerName, out var values)) continue;
+            foreach (var raw in values)
+            {
+                foreach (var entry in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var eq = entry.IndexOf('=');
+                    if (eq <= 0) continue;
+                    var alg = entry[..eq].Trim();
+                    if (!alg.Equals("sha-256", StringComparison.OrdinalIgnoreCase)) continue;
+                    var val = entry[(eq + 1)..].Trim();
+                    if (val.Length >= 2 && val[0] == ':' && val[^1] == ':')
+                        val = val[1..^1];
+                    try
+                    {
+                        var bytes = Convert.FromBase64String(val);
+                        if (bytes.Length == 32) return Convert.ToHexStringLower(bytes);
+                    }
+                    catch (FormatException) { }
+                }
+            }
+        }
+        return null;
+    }
+
     private async Task PublishAsync(Guid id)
     {
         var task = Get(id);
         if (!await MatchesAsync(task.PartPath, task.Committed, task.Sha256!).ConfigureAwait(false))
             throw new RestartException("The completed partial file changed. Restart required.");
+        if ((task.ExpectedSha256 ?? task.ServerSha256) is string expected && !string.Equals(task.Sha256, expected, StringComparison.OrdinalIgnoreCase))
+            throw new RestartException("The downloaded file failed SHA-256 checksum verification.");
         // Journal survives a crash between rename and the Completed commit.
         Update(id, t => t with { State = DownloadState.Publishing, PublicationPending = true, Message = "Saving your completed file…" });
         Boundary?.Invoke("BeforeRename", Get(id));
@@ -590,7 +748,7 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
                 return task with { State = DownloadState.Completed, PublicationPending = false, Connections = 0, Received = task.Committed, Message = "Download complete." };
             }
             if (task.Segments.Length > 0) return await RecoverSegmentsAsync(task).ConfigureAwait(false);
-            if (PageVideoTools.RequiresExtractor(task)) YoutubeTools.Cleanup(task);
+            if (PageVideoTools.RequiresExtractor(task) && !YoutubeTools.RetainPartial(task)) YoutubeTools.Cleanup(task);
             if (!File.Exists(task.PartPath))
             {
                 if (task.Committed > 0 || task.Sha256 is not null) throw new InvalidDataException("The partial file is missing. Restart required.");
@@ -655,6 +813,22 @@ public sealed partial class DownloadCoordinator : IAsyncDisposable
     private sealed class RestartException(string message) : IOException(message);
     private sealed class TransientException(string message, TimeSpan? retryAfter = null) : IOException(message)
     { public TimeSpan? RetryAfter { get; } = retryAfter; }
+    public static bool NeedsFreshBrowserLink(StoredDownload task) =>
+        task.State == DownloadState.Failed && !task.RestartRequired &&
+        (task.RequiresBrowserContext || task.BrowserRequestId is not null) &&
+        task.Diagnostic is "HTTP 401" or "HTTP 403" or "HTTP 404" or "HTTP 410" or "Browser returned a page instead of a file";
+
+    private static void CheckBrowserFileResponse(HttpResponseMessage response, StoredDownload task)
+    {
+        if (task.RequiresBrowserContext && response.Content.Headers.ContentType?.MediaType is "text/html" or "application/xhtml+xml" &&
+            !string.Equals(response.Content.Headers.ContentDisposition?.DispositionType, "attachment", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetExtension(task.Destination).ToLowerInvariant() is not (".html" or ".htm" or ".xhtml"))
+            throw new BrowserPageException();
+    }
+
+    private sealed class BrowserPageException() : IOException(
+        "The site returned a web page instead of the file. Send a fresh direct link from your browser.");
+
     private sealed class StatusException(int code) : IOException($"HTTP {code}")
     { public int StatusCode { get; } = code; }
 }

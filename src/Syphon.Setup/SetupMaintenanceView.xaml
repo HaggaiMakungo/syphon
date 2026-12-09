@@ -1,0 +1,49 @@
+<UserControl x:Class="Syphon.Setup.SetupMaintenanceView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="13" Foreground="#EEEAF2">
+ <weave:SetupSurface Height="440" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <weave:SetupHeader x:Name="Header" Title="Manage Syphon"/>
+   <Grid Grid.Row="1">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition Width="6"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <weave:SetupRail x:Name="Rail"/>
+    <weave:SetupWovenWell Grid.Column="2" CornerRadius="18" Padding="18">
+     <StackPanel>
+      <TextBlock Style="{StaticResource CrownHeading}" Text="Manage Syphon"/>
+      <TextBlock Style="{StaticResource CrownBody}" Text="Syphon is installed on this computer. Choose a copy to repair, upgrade or remove." Margin="0,8,0,12"/>
+      <TextBlock Text="CHOOSE AN INSTALLED COPY" FontSize="10.5" FontWeight="Bold" Foreground="#8D8793" Margin="2,0,0,6"/>
+      <ListBox x:Name="Copies" BorderThickness="0" Background="Transparent" Padding="0" MaxHeight="200" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Installed Syphon copies">
+       <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,7"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+         <Border x:Name="Row" CornerRadius="14" Background="{StaticResource CrownCard}" BorderBrush="Transparent" BorderThickness="1" Padding="11,9"><ContentPresenter/></Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource CrownCardOn}"/><Setter TargetName="Row" Property="BorderBrush" Value="#888F85F0"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Opacity" Value=".93"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="White"/></Trigger>
+         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+       </Style></ListBox.ItemContainerStyle>
+       <ListBox.ItemTemplate><DataTemplate>
+        <StackPanel Orientation="Horizontal">
+         <Grid Width="15" Height="15" VerticalAlignment="Center"><Ellipse StrokeThickness="1.5"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Stroke" Value="#8A8590"/><Style.Triggers><DataTrigger Binding="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Stroke" Value="#8F85F0"/></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse><Ellipse Margin="3.5" Fill="#8F85F0" Visibility="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem},Converter={x:Static weave:SetupBoolToVisibility.Instance}}"/></Grid>
+         <StackPanel Margin="10,0,0,0"><TextBlock FontWeight="Bold" FontSize="12" Text="{Binding Version,StringFormat=Syphon {0}}"/><TextBlock Text="{Binding Root}" Foreground="#B4AFB9" FontSize="10.5" Margin="0,1,0,0" TextWrapping="Wrap"/></StackPanel>
+        </StackPanel>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="InstalledNote" FontSize="10.5" Foreground="#B4AFB9" Margin="2,2,0,0"/>
+      <TextBlock x:Name="Failure" Visibility="Collapsed" Foreground="#F2A0B4" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+     </StackPanel>
+    </weave:SetupWovenWell>
+   </Grid>
+   <Border Grid.Row="2" Margin="0,6,0,0" Height="48" CornerRadius="24" Background="#0B0B0D" Padding="6">
+    <Grid>
+     <Button x:Name="CancelButton" Style="{StaticResource PillGhost}" Content="Cancel" HorizontalAlignment="Left"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="UninstallAction" Style="{StaticResource PillDangerSoft}" Content="Uninstall Syphon" Margin="0,0,6,0"/>
+      <Button x:Name="RepairAction" Style="{StaticResource Pill}" Content="Repair installation" Margin="0,0,6,0"/>
+      <Button x:Name="ContinueButton" Style="{StaticResource PillPrimary}" Content="Update / reinstall"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+  </Grid>
+ </weave:SetupSurface>
+</UserControl>

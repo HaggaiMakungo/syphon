@@ -1,0 +1,36 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.ConfirmDialog"
+                    Title="Confirm"
+                    Width="430">
+  <local:DialogWindow.BodyContent>
+    <Border Classes="solid-card" Padding="16,14">
+      <StackPanel Spacing="10">
+        <TextBlock x:Name="HeadlineText" FontFamily="{StaticResource HeadingFont}" FontSize="16" TextWrapping="Wrap" />
+        <TextBlock x:Name="MessageText" FontSize="13" LineHeight="19" Foreground="#d6d0de" TextWrapping="Wrap" />
+        <Grid x:Name="OptionRow" ColumnDefinitions="*,Auto" IsVisible="False" Margin="0,2,0,0">
+          <TextBlock x:Name="OptionText" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <ToggleSwitch x:Name="OptionCheckBox" Grid.Column="1" Classes="weave" />
+        </Grid>
+      </StackPanel>
+    </Border>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto,Auto">
+      <Button Grid.Column="1"
+              Margin="0,0,8,0"
+              Classes="weave"
+              Content="Cancel"
+              IsCancel="True"
+              Click="OnCancelClicked" />
+      <Button x:Name="ConfirmButton"
+              Grid.Column="2"
+              Classes="weave weave-primary"
+              Content="Confirm"
+              IsDefault="True"
+              Click="OnConfirmClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

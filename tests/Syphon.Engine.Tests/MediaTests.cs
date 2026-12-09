@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -45,6 +46,34 @@ internal static class MediaTests
         }
         var builder = WebApplication.CreateSlimBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
         await using var app = builder.Build();
+        var resumeOffsets = new System.Collections.Concurrent.ConcurrentBag<long>();
+        app.MapGet("/resume-page", async context => {
+            context.Response.ContentType = "text/html";
+            await context.Response.WriteAsync("<html><title>Resume fixture</title><video src='/resume-media.mp4'></video></html>");
+        });
+        app.MapGet("/resume-media.mp4", async context => {
+            var path = Path.Combine(assets, "high.mp4");
+            var size = new FileInfo(path).Length;
+            var range = context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault();
+            var offset = range?.From ?? 0;
+            resumeOffsets.Add(offset);
+            context.Response.ContentType = "video/mp4";
+            context.Response.Headers.AcceptRanges = "bytes";
+            context.Response.ContentLength = size - offset;
+            if (range is not null) { context.Response.StatusCode = 206; context.Response.Headers.ContentRange = $"bytes {offset}-{size - 1}/{size}"; }
+            await using var input = File.OpenRead(path); input.Position = offset;
+            var buffer = new byte[4096]; int count;
+            while ((count = await input.ReadAsync(buffer, context.RequestAborted)) > 0) {
+                await context.Response.Body.WriteAsync(buffer.AsMemory(0, count), context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+                await Task.Delay(35, context.RequestAborted);
+            }
+        });
+        app.MapGet("/protected-page", async context => {
+            if (context.Request.Cookies["session"] != "fixture-secret" || context.Request.Headers.UserAgent != "FixtureBrowser/1.0") { context.Response.StatusCode = 401; return; }
+            context.Response.ContentType = "text/html";
+            await context.Response.WriteAsync("<html><title>Protected fixture</title><video src='/high.mp4'></video></html>");
+        });
         app.MapGet("/video-page",async context=>{context.Response.ContentType="text/html";await context.Response.WriteAsync("<html><head><title>Generic fixture video</title></head><body><video controls src='"+context.Request.Scheme+"://"+context.Request.Host+"/high.mp4'></video></body></html>");});
         app.MapGet("/{**file}", async context =>
         {
@@ -76,13 +105,48 @@ internal static class MediaTests
                 await Tool("ffmpeg", "-nostdin", "-v", "error", "-i", Path.Combine(assets, name + ".mp4"), "-c", "copy", "-hls_time", "1", "-hls_list_size", "0", "-hls_segment_filename", Path.Combine(assets, name + "_%d.ts"), "-f", "hls", Path.Combine(assets, name + ".m3u8"));
             }
             await File.WriteAllTextAsync(Path.Combine(assets, "master.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=640x360\nhigh.m3u8\n");
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            Uri Url(string name) => new(address + "/" + name);
+            await Run("Real extractor resumes retained media bytes after pause and store reopening", async () => {
+                var store = Path.Combine(folder, "real-resume-store");
+                var target = Path.Combine(folder, "real-resume-download");
+                Guid id;
+                await using (var owner = await DownloadCoordinator.OpenAsync(store)) {
+                    id = owner.AcceptBrowserDownload(Guid.NewGuid(), Url("resume-page"), target, "mp4").TaskId;
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+                    while (!Directory.Exists(target) || !Directory.EnumerateFiles(target, "*.part").Any(p => new FileInfo(p).Length >= 16384))
+                        await Task.Delay(15, deadline.Token);
+                    await owner.PauseAsync(id);
+                    Check(owner.Get(id).State == DownloadState.Paused, "Real extractor did not pause.");
+                    Check(Directory.EnumerateFiles(target, "*.part").Any(p => new FileInfo(p).Length > 0), "Real partial was discarded.");
+                }
+                await using var reopened = await DownloadCoordinator.OpenAsync(store);
+                reopened.Resume(id); await reopened.WaitForIdleAsync(id).WaitAsync(TimeSpan.FromSeconds(50));
+                var task = reopened.Get(id);
+                Check(task.State == DownloadState.Completed, task.Message);
+                Check(resumeOffsets.Any(offset => offset >= 16384), "Resumed extractor did not request retained-byte offset.");
+                Check(task.Sha256 == Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(assets, "high.mp4")))) , "Resumed output differs from source bytes.");
+                Check(!Directory.EnumerateFiles(target).Any(p => p.Contains(".yt.")), "Resumed completion left media scratch files.");
+            });
+            await Run("Real extractor authenticates a protected page using scoped cookies without command-line secrets", async () => {
+                var url = Url("protected-page");
+                var context = new DownloadRequestContext(url.AbsoluteUri, UserAgent: "FixtureBrowser/1.0",
+                    Cookies: [new DownloadCookie("session", "fixture-secret", url.Host, "/protected-page", Secure: false, HostOnly: true)]);
+                var info = await YoutubeTools.InspectWithContextAsync(url, context, CancellationToken.None);
+                Check(info.Qualities.Length > 0, "Authenticated page exposed no media.");
+                await using var owner = await DownloadCoordinator.OpenAsync(Path.Combine(folder, "auth-store"));
+                var accepted = owner.AcceptBrowserDownload(Guid.NewGuid(), url, Path.Combine(folder, "auth-download"), "mp4", context: context);
+                await owner.WaitForIdleAsync(accepted.TaskId).WaitAsync(TimeSpan.FromSeconds(50));
+                var task = owner.Get(accepted.TaskId);
+                Check(task.State == DownloadState.Completed, task.Message);
+                using var probe = await Probe(task.Destination);
+                Check(probe.RootElement.GetProperty("streams").EnumerateArray().Any(s => s.GetProperty("codec_type").GetString() == "video"), "Authenticated output is not a video.");
+            });
             await Tool("ffmpeg", "-nostdin", "-v", "error", "-i", Path.Combine(assets, "low.mp4"), "-i", Path.Combine(assets, "high.mp4"), "-map", "0:v", "-map", "1:v", "-map", "1:a", "-c", "copy", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a", "-f", "dash", Path.Combine(assets, "stream.mpd"));
             await File.WriteAllTextAsync(Path.Combine(assets, "protected.mpd"), "<MPD xmlns='urn:mpeg:dash:schema:mpd:2011'><Period><AdaptationSet><ContentProtection schemeIdUri='urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed'/></AdaptationSet></Period></MPD>");
             await File.WriteAllTextAsync(Path.Combine(assets, "encrypted.m3u8"), "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:1,\nlow_0.ts\n#EXT-X-ENDLIST\n");
             await File.WriteAllTextAsync(Path.Combine(assets, "live.m3u8"), "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nlow_0.ts\n");
-            await app.StartAsync();
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-            Uri Url(string name) => new(address + "/" + name);
             string Store() => Path.Combine(folder, Guid.NewGuid().ToString("N"));
             var downloads = Path.Combine(folder, "downloads");
             await Run("Generic HTML video pages resolve and publish through the page extractor",async()=>{

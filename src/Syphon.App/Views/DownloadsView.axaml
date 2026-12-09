@@ -1,0 +1,400 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Syphon.App.ViewModels"
+             xmlns:ctrl="using:Syphon.App.Controls"
+             xmlns:f="using:Syphon.App.Floating"
+             x:Class="Syphon.App.Views.DownloadsView"
+             x:DataType="vm:DownloadsViewModel">
+  <UserControl.Styles>
+    <Style Selector=":is(UserControl).compact Button.chip">
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector=":is(UserControl).compact Button.chip TextBlock.count">
+      <Setter Property="Margin" Value="3,0,0,0" />
+    </Style>
+    <Style Selector=":is(UserControl).compact Border#SearchField">
+      <Setter Property="Width" Value="130" />
+    </Style>
+    <Style Selector="Border.tile">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Offset="0" Color="#29292d" />
+          <GradientStop Offset="1" Color="#252528" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BoxShadow" Value="inset 0 1 0 0 #12ffffff, 0 3 9 0 #70000000" />
+    </Style>
+    <Style Selector="Border.tile:pointerover">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Offset="0" Color="#2e2e32" />
+          <GradientStop Offset="1" Color="#29292c" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+    <Style Selector="Border.tile StackPanel.acts">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border.tile:pointerover StackPanel.acts, Border.tile:focus-within StackPanel.acts">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.act">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="#dfdbe4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.act:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#14ffffff" />
+    </Style>
+    <Style Selector="Border.tag">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="#0affffff" />
+    </Style>
+    <Style Selector="Border.tag.done">
+      <Setter Property="Background" Value="{StaticResource Lavender}" />
+    </Style>
+    <Style Selector="Border.tag.failed">
+      <Setter Property="Background" Value="#2a1d22" />
+    </Style>
+    <Style Selector="Border.tag > Path">
+      <Setter Property="Stroke" Value="#bcadff" />
+    </Style>
+    <Style Selector="Border.tag.done > Path">
+      <Setter Property="Stroke" Value="{StaticResource OnAccent}" />
+    </Style>
+    <Style Selector="Border.tag.failed > Path">
+      <Setter Property="Stroke" Value="#f2a0b4" />
+    </Style>
+    <Style Selector="TextBlock.right">
+      <Setter Property="FontFamily" Value="{StaticResource HeadingFont}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.right.word">
+      <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="#8d8793" />
+    </Style>
+    <Style Selector="TextBlock.right.word.failed">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#f2a0b4" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*,Auto,Auto">
+    <!-- Top row: title, filter chips with counts, search -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12">
+      <TextBlock x:Name="TitleText"
+                 Grid.Column="0"
+                 Text="Downloads"
+                 VerticalAlignment="Center"
+                 Margin="2,0,16,0"
+                 FontFamily="{StaticResource HeadingFont}"
+                 FontSize="17" />
+
+      <ItemsControl Grid.Column="1" ItemsSource="{Binding FilterChips}" VerticalAlignment="Center">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="4" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DownloadsViewModel+FilterChip">
+            <Button Classes="chip"
+                    Classes.selected="{Binding IsSelected}"
+                    Tag="{Binding Filter}"
+                    Click="OnChipClicked">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding Label}" />
+                <TextBlock Classes="count" Text="{Binding Count}" Opacity="0.6" FontSize="11" FontWeight="Normal" Margin="5,0,0,0" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border x:Name="SearchField" Grid.Column="2" Classes="field" Width="190" Height="30" Padding="10,0,4,0">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Grid.Column="0" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0"
+                Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeLineCap="Round"
+                Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.5,15.5 L 20,20" />
+          <TextBox x:Name="SearchBox"
+                   Grid.Column="1"
+                   Watermark="Search downloads"
+                   Text="{Binding SearchQuery, Mode=TwoWay}" />
+          <Button Grid.Column="2"
+                  Classes="crown-icon"
+                  Width="22" Height="22"
+                  IsVisible="{Binding HasSearchQuery}"
+                  ToolTip.Tip="Clear search"
+                  Click="OnClearSearchClicked">
+            <Path Width="8" Height="8" Stretch="Uniform"
+                  Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeLineCap="Round"
+                  Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+          </Button>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Spotlight and the stack -->
+    <Grid Grid.Row="1" MinHeight="0">
+      <ScrollViewer IsVisible="{Binding !IsEmpty}"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    Padding="0">
+        <StackPanel Spacing="10" Margin="0,0,16,0">
+          <!-- Spotlight: the running download, big -->
+          <Border x:Name="HeroCard"
+                  IsVisible="{Binding HasHero}"
+                  CornerRadius="18"
+                  Height="168"
+                  ClipToBounds="True"
+                  BoxShadow="inset 0 1 0 0 #1cffffff, 0 6 16 0 #90000000">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="25%,0%" EndPoint="75%,100%">
+                <GradientStop Offset="0" Color="#34304a" />
+                <GradientStop Offset="0.62" Color="#232227" />
+              </LinearGradientBrush>
+            </Border.Background>
+            <Grid DataContext="{Binding Hero}" x:DataType="vm:DownloadItemViewModel">
+              <ctrl:WaveGraph x:Name="HeroGraph" VerticalAlignment="Bottom" Height="92" IsHitTestVisible="False" />
+              <Grid Margin="16,14,16,12" RowDefinitions="Auto,*,Auto">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Top" Margin="0,0,14,0">
+                    <TextBlock Text="{Binding Filename}"
+                               FontFamily="{StaticResource HeadingFont}"
+                               FontSize="15"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Destination}" />
+                    <TextBlock Text="{Binding SizeLine}"
+                               FontSize="11"
+                               Foreground="{StaticResource Muted}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                    <TextBlock Text="{Binding SpeedNumber}"
+                               FontFamily="{StaticResource HeadingFont}"
+                               FontSize="30"
+                               VerticalAlignment="Bottom" />
+                    <TextBlock Text="{Binding SpeedUnit}"
+                               FontSize="12"
+                               Foreground="{StaticResource Muted}"
+                               VerticalAlignment="Bottom"
+                               Margin="6,0,0,3" />
+                  </StackPanel>
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Bottom">
+                  <Border Grid.Column="0" Height="10" CornerRadius="5" Background="#a0000000" VerticalAlignment="Center" ClipToBounds="True">
+                    <ctrl:WovenMeter Height="10" Fraction="{Binding Fraction}" Tone="{Binding Tone}" />
+                  </Border>
+                  <TextBlock Grid.Column="1" Text="{Binding PercentText}" FontFamily="{StaticResource HeadingFont}" FontSize="15" Margin="12,0,12,0" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
+                    <Button Classes="act" ToolTip.Tip="{Binding PrimaryActionText}" Click="OnRowPrimaryActionClicked">
+                      <Panel>
+                        <Path IsVisible="{Binding CanPause}" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" Data="M 10,5 V 19 M 14,5 V 19" />
+                        <Path IsVisible="{Binding !CanPause}" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 7,5 L 19,12 L 7,19 Z" />
+                      </Panel>
+                    </Button>
+                    <Button Classes="act" ToolTip.Tip="Show in folder" Click="OnMenuOpenFolderClicked">
+                      <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                            Data="M 3,7 A 2,2 0 0 1 5,5 H 9 L 11,7 H 19 A 2,2 0 0 1 21,9 V 17 A 2,2 0 0 1 19,19 H 5 A 2,2 0 0 1 3,17 Z" />
+                    </Button>
+                    <Button Classes="act" ToolTip.Tip="Remove from list" Click="OnMenuRemoveClicked">
+                      <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                            Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,20 H 17 L 18,7" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+            </Grid>
+          </Border>
+
+          <Grid IsVisible="{Binding HasHero}" ColumnDefinitions="*,Auto" Margin="2,4,2,0">
+            <TextBlock Text="{Binding TilesLabel}" FontSize="11" FontWeight="Bold" Foreground="#8d8793" />
+            <TextBlock Grid.Column="1" Text="{Binding MatchCountText}" FontSize="11" Foreground="{StaticResource Muted}" />
+          </Grid>
+          <Grid IsVisible="{Binding !HasHero}" Margin="2,0,2,0">
+            <TextBlock Text="{Binding MatchCountText}" HorizontalAlignment="Right" FontSize="11" Foreground="{StaticResource Muted}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding Tiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DownloadItemViewModel">
+                <Border Classes="tile" Tapped="OnTileTapped" Cursor="Hand">
+                  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                    <Border Classes="tag" Classes.done="{Binding IsDone}" Classes.failed="{Binding IsFailed}" VerticalAlignment="Center" Margin="0,0,12,0">
+                      <Path Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                            Data="M 7,3 H 14 L 19,8 V 21 H 7 Z M 14,3 V 8 H 19" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <Button Classes="act" Width="20" Height="20" Margin="0,0,4,0" IsVisible="{Binding IsSegmented}" Click="OnTwistClicked">
+                          <Path Width="10" Height="10" Stretch="Uniform" Classes.open="{Binding IsExpanded}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 2,4 L 6,8 L 10,4" RenderTransformOrigin="50%,50%">
+                            <Path.Styles>
+                              <Style Selector="Path.open"><Setter Property="RenderTransform" Value="rotate(180deg)" /></Style>
+                            </Path.Styles>
+                          </Path>
+                        </Button>
+                        <TextBlock Grid.Column="1" Text="{Binding Filename}" FontWeight="SemiBold" FontSize="13"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Destination}" VerticalAlignment="Center" />
+                      </Grid>
+                      <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{Binding SubtitleBrush}" TextTrimming="CharacterEllipsis" />
+                      <Border Height="8" CornerRadius="4" Margin="0,2,0,0" ClipToBounds="True" IsVisible="{Binding !IsDone}">
+                        <ctrl:WovenMeter Height="8"
+                                         Fraction="{Binding Fraction}"
+                                         Tone="{Binding Tone}"
+                                         Segments="{Binding SegmentsTotal}"
+                                         SegmentsDone="{Binding SegmentsDone}" />
+                      </Border>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
+                      <StackPanel Classes="acts" Orientation="Horizontal" Spacing="1">
+                        <Button Classes="act" ToolTip.Tip="{Binding PrimaryActionText}" Click="OnRowPrimaryActionClicked">
+                          <Panel>
+                            <Path IsVisible="{Binding CanPause}" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" Data="M 10,5 V 19 M 14,5 V 19" />
+                            <Path IsVisible="{Binding !CanPause}" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 7,5 L 19,12 L 7,19 Z" />
+                          </Panel>
+                        </Button>
+                        <Button Classes="act" ToolTip.Tip="More actions">
+                          <TextBlock Text="⋯" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                              <MenuItem Header="Details" IsVisible="{Binding CanShowDetails}" Click="OnMenuDetailsClicked" />
+                              <MenuItem Header="Review tracks…" IsVisible="{Binding CanReviewSpotify}" Click="OnMenuReviewSpotifyClicked" />
+                              <MenuItem Header="Open" IsVisible="{Binding CanOpen}" Click="OnMenuOpenClicked" />
+                              <MenuItem Header="Open folder" IsVisible="{Binding CanOpenFolder}" Click="OnMenuOpenFolderClicked" />
+                              <MenuItem Header="Pause" IsVisible="{Binding CanPause}" Click="OnMenuPauseClicked" />
+                              <MenuItem Header="Resume" IsVisible="{Binding CanResume}" Click="OnMenuResumeClicked" />
+                              <MenuItem Header="Restart" IsVisible="{Binding CanRestart}" Click="OnMenuRestartClicked" />
+                              <Separator />
+                              <MenuItem Header="Remove from list" Click="OnMenuRemoveClicked" />
+                            </MenuFlyout>
+                          </Button.Flyout>
+                        </Button>
+                      </StackPanel>
+                      <TextBlock Classes="right" Classes.word="{Binding !IsPercent}" Classes.failed="{Binding IsFailed}"
+                                 Text="{Binding RightLabel}" Width="62" TextAlignment="Right" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Border Grid.Row="1" Grid.ColumnSpan="3" IsVisible="{Binding ShowChildren}" Margin="0,9,0,0" Padding="4" CornerRadius="10"
+                            Background="#70000000" BoxShadow="inset 0 1 3 0 #a0000000">
+                      <StackPanel>
+                      <ItemsControl ItemsSource="{Binding Children}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DownloadItemViewModel+ChildRow">
+                            <Grid ColumnDefinitions="26,*,Auto" Height="30" Margin="6,0">
+                              <Path Width="13" Height="13" Stretch="Uniform" HorizontalAlignment="Left" Stroke="#8d8793" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Data="M 4,1.5 H 9.5 L 13,5 V 14.5 H 4 Z M 9.5,1.5 V 5 H 13" />
+                              <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="2" Text="{Binding Right}" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Button IsVisible="{Binding CanReviewSpotify}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                              Height="34" Margin="2,4,2,0" Padding="6,0" CornerRadius="8" BorderThickness="0" Background="#14d9708b" Click="OnMenuReviewSpotifyClicked">
+                        <Grid ColumnDefinitions="26,*,Auto">
+                          <Ellipse Width="8" Height="8" Fill="#d9708b" HorizontalAlignment="Left" Margin="2,0,0,0" />
+                          <TextBlock Grid.Column="1" Text="{Binding ReviewRowText}" FontWeight="SemiBold" FontSize="12" Foreground="#f2a0b4" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="Review →" FontSize="11" Foreground="#bcadff" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        </Grid>
+                      </Button>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Empty states -->
+      <StackPanel IsVisible="{Binding IsEmpty}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  MaxWidth="360"
+                  Spacing="10">
+        <Border x:Name="Knot" IsVisible="{Binding !IsFiltered}" Width="70" Height="70" CornerRadius="35" HorizontalAlignment="Center"
+                BoxShadow="0 0 0 7 #128f85f0" ClipToBounds="True">
+          <Border.Background>
+            <DrawingBrush TileMode="Tile" SourceRect="0,0,8,8" DestinationRect="0,0,8,8">
+              <DrawingBrush.Drawing>
+                <DrawingGroup>
+                  <GeometryDrawing Brush="#26233a"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,8,8" /></GeometryDrawing.Geometry></GeometryDrawing>
+                  <GeometryDrawing><GeometryDrawing.Pen><Pen Brush="#2ebcadff" Thickness="3" /></GeometryDrawing.Pen><GeometryDrawing.Geometry><LineGeometry StartPoint="0,8" EndPoint="8,0" /></GeometryDrawing.Geometry></GeometryDrawing>
+                  <GeometryDrawing><GeometryDrawing.Pen><Pen Brush="#248f85f0" Thickness="3" /></GeometryDrawing.Pen><GeometryDrawing.Geometry><LineGeometry StartPoint="0,0" EndPoint="8,8" /></GeometryDrawing.Geometry></GeometryDrawing>
+                </DrawingGroup>
+              </DrawingBrush.Drawing>
+            </DrawingBrush>
+          </Border.Background>
+          <Image Source="avares://Syphon/Assets/arachne-mark.png" Width="36" />
+        </Border>
+        <TextBlock Text="{Binding EmptyHeadline}"
+                   HorizontalAlignment="Center"
+                   FontFamily="{StaticResource HeadingFont}"
+                   FontSize="18" />
+        <TextBlock Text="{Binding EmptyBody}"
+                   HorizontalAlignment="Center"
+                   TextAlignment="Center"
+                   FontSize="12"
+                   LineHeight="18"
+                   Foreground="{StaticResource Muted}"
+                   TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Margin="0,2,0,0">
+          <Button Classes="pill primary" Content="Clear filters" IsVisible="{Binding IsFiltered}" Click="OnClearFiltersClicked" />
+          <Button Classes="pill primary" Content="Paste a link below" IsVisible="{Binding !IsFiltered}" Click="OnPasteHintClicked" />
+          <Button Classes="pill" Content="Connect browser" IsVisible="{Binding !IsFiltered}" Click="OnConnectBrowserClicked" />
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+
+    <!-- Inline error -->
+    <TextBlock Grid.Row="2"
+               IsVisible="{Binding HasError}"
+               Text="{Binding ErrorMessage}"
+               Margin="0,8,0,0"
+               FontSize="12"
+               Foreground="{StaticResource Warn}"
+               TextWrapping="Wrap" />
+
+    <!-- Paste below: link bar, Add, floating window -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+      <Border Classes="field" Height="40" Padding="12,0,5,0">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Grid.Column="0" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0"
+                Stroke="{StaticResource Muted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                Data="M 9,15 L 15,9 M 10,6 L 12,4 A 4,4 0 0 1 18,10 L 16,12 M 14,18 L 12,20 A 4,4 0 0 1 6,14 L 8,12" />
+          <TextBox x:Name="LinkBox"
+                   Grid.Column="1"
+                   Watermark="Paste a link to download"
+                   KeyDown="OnLinkKeyDown" />
+          <Button Grid.Column="2" Classes="pill primary" Content="+  Add" Height="28" Click="OnAddDownloadClicked" />
+        </Grid>
+      </Border>
+      <Button Grid.Column="1" Classes="pill round" Width="32" Height="32" Margin="8,0,0,0"
+              ToolTip.Tip="Toggle floating transfers"
+              Click="OnFloatingTransfersClicked">
+        <Path Width="15" Height="15" Stretch="Uniform"
+              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+              Data="M 14,9 V 14 H 2 V 2 H 7 M 10,2 H 14 V 6 M 8,8 L 14,2" />
+      </Button>
+    </Grid>
+  </Grid>
+</UserControl>

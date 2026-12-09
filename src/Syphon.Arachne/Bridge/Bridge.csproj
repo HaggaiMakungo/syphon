@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><Version>0.1.0-beta.20</Version></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Syphon.BrowserBridge/Syphon.BrowserBridge.csproj" />
+    <ProjectReference Include="../../Syphon.Engine/Syphon.Engine.csproj" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../Syphon.Desktop/ReleaseUpdates.cs" Link="ReleaseUpdates.cs" />
+    <Compile Include="../../Syphon.Desktop/BackgroundUpdater.cs" Link="BackgroundUpdater.cs" />
+    <Compile Include="../../Syphon.Desktop/DownloadLocation.cs" Link="DownloadLocation.cs" />
+    <Compile Include="../../Syphon.Desktop/InstallerSignature.cs" Link="InstallerSignature.cs" />
+  </ItemGroup>
+</Project>

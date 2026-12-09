@@ -18,18 +18,18 @@
       "buildRecord": "ffmpeg-build-record.win-x64.json"
     },
     "yt-dlp.exe": {
-      "sha256": "d7a74ab51f7d599c7de22678cb7cb327e21b00e7d9a5453e15828269fde7059b",
-      "bytes": 20944536,
-      "version": "2026.08.19",
+      "sha256": "eef19d3bbfaa32a32238a7f53bf88de02ed5023dccbce0f2c0ec799f48379b2a",
+      "bytes": 20948975,
+      "version": "2026.11.23",
       "source": "https://github.com/HaggaiMakungo/syphon/blob/main/packaging/MEDIA-RUNTIME.md",
       "buildVariant": "syphon_win_x64_py313",
       "python": "3.13.16"
     },
     "node.exe": {
-      "sha256": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32",
-      "bytes": 93580104,
-      "version": "v24.21.0",
-      "source": "https://nodejs.org/dist/v24.21.0/win-x64/node.exe"
+      "sha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
+      "bytes": 93944648,
+      "version": "v24.22.3",
+      "source": "https://nodejs.org/dist/v24.22.3/win-x64/node.exe"
     },
     "FFmpeg-GPLv3.txt": {
       "bytes": 35147,

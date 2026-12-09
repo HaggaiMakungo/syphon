@@ -34,6 +34,35 @@ async function popup(initial = {}, nativeReply, options = {}) {
 }
 const saved = (status = "accepted", message = "Added to Syphon.") => ({ request: { version: 1, action: "status", requestId: "saved-id" }, response: { status, message } });
 
+test("Find media lists embedded players and routes player actions through the active tab", async () => {
+  const p = await popup({detectVideos: true});
+  const tab = {id: 4, url: "https://fixture.test/watch"};
+  const source = "https://player.test/episode.mp4";
+  const requests = [];
+  p.window.chrome.tabs = {query: async () => [tab]};
+  p.window.chrome.runtime.sendMessage = async request => {
+    requests.push(request);
+    if (request.type === "syphon-page-media-sources")
+      return {players: [{id: "embedded", title: "Embedded episode", sourceUrls: [source]}], sources: [{url: source}]};
+    return {message: "Options opened"};
+  };
+  try {
+    p.$("find-media").click();
+    await tick();
+    const rows = p.$("page-media-results");
+    assert.match(rows.textContent, /Embedded episode/);
+    assert.equal(rows.children.length, 1);
+    const [show, review] = rows.querySelectorAll("button");
+    show.click();
+    review.click();
+    await tick();
+    assert.deepEqual(requests.slice(-2).map(request => [request.type, request.tabId, request.expectedPageUrl, request.playerId, request.url]), [
+      ["syphon-page-player-focus", tab.id, tab.url, "embedded", undefined],
+      ["syphon-page-media-download", tab.id, tab.url, "embedded", source]
+    ]);
+  } finally { p.window.close(); }
+});
+
 test('protected download status uses the requested browser message without labelling network errors encrypted',async()=>{
  for(const message of ['Encrypted or protected HLS is not supported.','HTTP 403: access refused.']){
   const p=await popup({lastHandoff:saved('rejected',message)});

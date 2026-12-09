@@ -230,9 +230,10 @@ internal static class QueueTests
                 await using var owner = await DownloadCoordinator.OpenAsync(folder, Fast with { RetryBaseDelay = TimeSpan.FromMilliseconds(100), RetryMaximumDelay = TimeSpan.FromMilliseconds(100) });
                 var task = owner.Add(Url(RetryRoute(key, "429", 1, value)), Path.Combine(folder, "a.bin"));
                 var next = owner.Add(Url("file?size=1234"), Path.Combine(folder, "b.bin"));
+                var submittedAt = DateTimeOffset.UtcNow;
                 owner.Resume(task.Id); owner.Resume(next.Id);
                 await Until(() => owner.Get(task.Id).State == DownloadState.RetryWaiting);
-                if (value == "1") Check(owner.Get(task.Id).RetryAt > DateTimeOffset.UtcNow.AddMilliseconds(750), "Retry-After was shortened.");
+                if (value == "1") Check(owner.Get(task.Id).RetryAt >= submittedAt.AddSeconds(1), "Retry-After was shortened.");
                 await owner.WaitForIdleAsync(next.Id);
                 await Verify(owner.Get(next.Id), 1234);
                 await owner.WaitForIdleAsync(task.Id);

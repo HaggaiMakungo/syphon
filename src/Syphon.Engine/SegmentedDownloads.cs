@@ -28,6 +28,7 @@ public sealed partial class DownloadCoordinator
 
     private static void ValidateSegmentResponse(HttpResponseMessage response, StoredDownload task, long start, long end)
     {
+        CheckBrowserFileResponse(response, task);
         var range = response.Content.Headers.ContentRange;
         if (response.StatusCode != HttpStatusCode.PartialContent || range is null || range.Unit != "bytes" ||
             range.From != start || range.To != end || range.Length != task.Total ||
@@ -43,6 +44,7 @@ public sealed partial class DownloadCoordinator
         var task = Get(id);
         using var probe = await transport.GetResponseAsync(new(task.EffectiveUrl!), token, 0, task.ETag, 0, RequestContext(id)).ConfigureAwait(false);
         CheckSegmentStatus(probe);
+        CheckBrowserFileResponse(probe, task);
         if (probe.StatusCode == HttpStatusCode.OK) return false;
         ValidateSegmentResponse(probe, task, 0, 0);
         await using var input = await probe.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -72,7 +74,7 @@ public sealed partial class DownloadCoordinator
         return true;
     }
 
-    private async Task TransferSegmentsAsync(Guid id, CancellationToken token)
+    private async Task TransferSegmentsAsync(Guid id, Worker worker, CancellationToken token)
     {
         var task = Get(id);
         using var siblings = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -82,34 +84,193 @@ public sealed partial class DownloadCoordinator
         var errors = new object();
         Exception? failure = null;
         int connections = 0;
-        var maximum = Math.Max(1, options.MaximumConnectionsPerFile >> Math.Min(task.RetryCount, 3));
-        var allocation = new AdaptiveConnections(maximum);
-        using var perFile = new SemaphoreSlim(options.AdaptiveConnectionsEnabled ? 1 : maximum, options.MaximumConnectionsPerFile);
-        async Task GrowConnections()
+        var maximum = Math.Min(worker.RangeConnectionLimit, Math.Max(1, options.MaximumConnectionsPerFile >> Math.Min(task.RetryCount, 3)));
+        var adaptive = options.AdaptiveConnectionsEnabled;
+        var permitted = adaptive ? Math.Min(2, maximum) : maximum;
+        using var perFile = new SemaphoreSlim(permitted, maximum);
+        var admission = new object();
+        var productive = new ConcurrentDictionary<int, bool>();
+        var firstProgress = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deferUntil = TimeSpan.Zero;
+        Task? capacityRecheck = null;
+        var recheckedCapacity = false;
+
+        var segmentLimits = new ConcurrentDictionary<int, long>(task.Segments.Select(s => new KeyValuePair<int, long>(s.Index, s.Length)));
+        var stealGate = new object();
+        var nextSegmentIndex = task.Segments.Max(s => s.Index) + 1;
+        const long MinimumStealRemaining = 4L * 1024 * 1024;
+        const int MaxTotalSegments = 64;
+
+        void GrowAfterProgress(int index)
         {
-            if (!options.AdaptiveConnectionsEnabled) return;
-            long previousBytes = live.Values.Sum(); int permitted = 1;
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-            try { while (await timer.WaitForNextTickAsync(siblings.Token).ConfigureAwait(false)) {
-                var bytes = live.Values.Sum(); var desired = allocation.Sample((bytes - previousBytes) / 2d); previousBytes = bytes;
-                if (desired > permitted) { perFile.Release(desired - permitted); permitted = desired; }
-            } } catch (OperationCanceledException) when (siblings.IsCancellationRequested) { }
+            productive[index] = true;
+            lock (admission)
+            {
+                if (worker.RangeConnectionLimit != int.MaxValue || permitted >= maximum ||
+                    productive.Values.Count(hasSample => hasSample) < permitted)
+                    return;
+                permitted++;
+                perFile.Release();
+            }
         }
-        var growth = GrowConnections();
+
+        async Task WaitForServerAsync()
+        {
+            while (true)
+            {
+                TimeSpan remaining;
+                lock (admission) remaining = deferUntil - clock.Elapsed;
+                if (remaining <= TimeSpan.Zero) return;
+                await Task.Delay(remaining, siblings.Token).ConfigureAwait(false);
+            }
+        }
+
+        async Task RecheckCapacityAsync()
+        {
+            try
+            {
+                await WaitForServerAsync().ConfigureAwait(false);
+                lock (admission)
+                {
+                    if (siblings.IsCancellationRequested || productive.IsEmpty) return;
+                    // Try one spare slot while an existing range is still making progress.
+                    recheckedCapacity = true;
+                    worker.RangeConnectionLimit = ++permitted;
+                    perFile.Release();
+                }
+            }
+            catch (OperationCanceledException) when (siblings.IsCancellationRequested) { }
+        }
+
+        async Task<bool> TryDeferRefusedRangeAsync(TransientException refusal)
+        {
+            // A refusal can arrive before the first accepted body. Give that body a bounded chance
+            // to establish progress. A server-wide failure still follows the normal retry path.
+            if (!firstProgress.Task.IsCompleted)
+            {
+                try { await firstProgress.Task.WaitAsync(TimeSpan.FromMilliseconds(250), siblings.Token).ConfigureAwait(false); }
+                catch (TimeoutException) { return false; }
+            }
+            lock (admission)
+            {
+                if (permitted <= 1 || (productive.IsEmpty && !recheckedCapacity)) return false;
+                // The initial full response can briefly occupy a server slot. Recheck only
+                // the first refusal with two permits, and keep the lower limit if refused again.
+                var shouldRecheck = permitted == 2 && worker.RangeConnectionLimit == int.MaxValue;
+                worker.RangeConnectionLimit = --permitted;
+                var due = clock.Elapsed + RetryDelay(1, refusal.RetryAfter);
+                if (due > deferUntil) deferUntil = due;
+                if (shouldRecheck) capacityRecheck = RecheckCapacityAsync();
+                return true;
+            }
+        }
+
         Update(id, t => t with { State = DownloadState.Downloading, Message = $"Downloading with up to {task.Segments.Length} connections…", Connections = 0 });
 
         async Task DownloadPart(DownloadSegment segment)
         {
-            if (segment.Committed == segment.Length) return;
+            while (true)
+            {
+                long targetLength;
+                lock (stealGate) targetLength = segmentLimits[segment.Index];
+                if (segment.Committed >= targetLength) return;
+                var (complete, retryNumber) = await DownloadPartOnce(segment).ConfigureAwait(false);
+                if (complete) return;
+                siblings.Token.ThrowIfCancellationRequested();
+                if (retryNumber == 0) continue;
+                var checkpoint = Get(id);
+                segment = checkpoint.Segments.First(s => s.Index == segment.Index);
+                Boundary?.Invoke("RangeRetryWaiting", checkpoint);
+                await Task.Delay(RetryDelay(retryNumber, null), siblings.Token).ConfigureAwait(false);
+            }
+        }
+
+        DownloadSegment? TryStealSegment()
+        {
+            lock (stealGate)
+            {
+                if (siblings.IsCancellationRequested || nextSegmentIndex >= MaxTotalSegments) return null;
+                int bestIndex = -1;
+                long bestRemaining = 0;
+                foreach (var kv in segmentLimits)
+                {
+                    var currentCommitted = live.GetValueOrDefault(kv.Key, 0);
+                    var remaining = kv.Value - currentCommitted;
+                    if (remaining > bestRemaining)
+                    {
+                        bestRemaining = remaining;
+                        bestIndex = kv.Key;
+                    }
+                }
+                if (bestIndex < 0 || bestRemaining < MinimumStealRemaining) return null;
+                var currentLimit = segmentLimits[bestIndex];
+                var currentPos = live.GetValueOrDefault(bestIndex, 0);
+                // Align split to 64 KiB boundary so disk writes remain block-aligned.
+                var splitOffset = (currentPos + bestRemaining / 2 + 65535L) & ~65535L;
+                if (splitOffset <= currentPos || splitOffset >= currentLimit) return null;
+
+                var newIndex = nextSegmentIndex++;
+                segmentLimits[bestIndex] = splitOffset;
+                var stolenLength = currentLimit - splitOffset;
+                segmentLimits[newIndex] = stolenLength;
+                live[newIndex] = 0;
+
+                DownloadSegment? created = null;
+                Update(id, t =>
+                {
+                    var victim = t.Segments.First(s => s.Index == bestIndex);
+                    created = new DownloadSegment(newIndex, victim.Start + splitOffset, victim.Length - splitOffset, 0, []);
+                    var updated = t.Segments.Select(s => s.Index == bestIndex ? s with { Length = splitOffset } : s)
+                        .Append(created).ToArray();
+                    return t with { Segments = updated };
+                });
+                return created;
+            }
+        }
+
+        async Task RunWorkerWithStealing(DownloadSegment initial)
+        {
+            var current = initial;
+            while (current is not null)
+            {
+                await DownloadPart(current).ConfigureAwait(false);
+                current = TryStealSegment();
+            }
+        }
+
+        int ReserveRangeRetry(int index)
+        {
+            if (siblings.IsCancellationRequested || !productive.Keys.Any(other => other != index)) return 0;
+            lock (admission)
+            {
+                var used = task.RetryCount + worker.RetriedRanges.Count;
+                return used < options.MaximumRetries && worker.RetriedRanges.Add(index) ? used + 1 : 0;
+            }
+        }
+
+        async Task<(bool Complete, int RetryNumber)> DownloadPartOnce(DownloadSegment segment)
+        {
+            var retryNumber = 0;
             var admitted = false;
             try
             {
                 await perFile.WaitAsync(siblings.Token).ConfigureAwait(false);
                 admitted = true;
+                if (adaptive) await WaitForServerAsync().ConfigureAwait(false);
+                long targetLength;
+                lock (stealGate) targetLength = segmentLimits[segment.Index];
+                if (segment.Committed >= targetLength) return (true, 0);
                 var start = segment.Start + segment.Committed;
-                var end = segment.Start + segment.Length - 1;
+                var end = segment.Start + targetLength - 1;
                 using var response = await transport.GetResponseAsync(new(task.EffectiveUrl!), siblings.Token, start, task.ETag, end, RequestContext(id)).ConfigureAwait(false);
-                CheckSegmentStatus(response);
+                try { CheckSegmentStatus(response); }
+                catch (TransientException ex) when (adaptive && response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                {
+                    if (!await TryDeferRefusedRangeAsync(ex).ConfigureAwait(false)) throw;
+                    // The rejected permit is retired. The range can retry using a healthy slot.
+                    admitted = false;
+                    return (false, 0);
+                }
                 ValidateSegmentResponse(response, task, start, end);
                 Interlocked.Increment(ref connections);
                 Update(id, t => t with { Connections = Volatile.Read(ref connections) }, false);
@@ -137,9 +298,12 @@ public sealed partial class DownloadCoordinator
                             blocks.Add(new(blockStart, blockLength, Convert.ToHexStringLower(blockHash.GetHashAndReset())));
                             blockStart = received; blockLength = 0;
                         }
-                        var committed = segment with { Committed = received, Blocks = blocks.ToArray() };
                         Update(id, t =>
                         {
+                            // Read length under the same coordinator gate as the write. A stealing
+                            // worker may have shortened this range since the last checkpoint.
+                            var current = t.Segments.First(s => s.Index == segment.Index);
+                            var committed = segment with { Length = current.Length, Committed = received, Blocks = blocks.ToArray() };
                             var updated = t.Segments.Select(s => s.Index == segment.Index ? committed : s).ToArray();
                             return t with { Segments = updated, Committed = updated.Sum(s => s.Committed) };
                         });
@@ -161,10 +325,33 @@ public sealed partial class DownloadCoordinator
                             catch (IOException) { throw new TransientException("A download connection ended unexpectedly."); }
                             finally { idle.CancelAfter(Timeout.InfiniteTimeSpan); }
                             if (count == 0) break;
-                            if (count > segment.Length - received) throw new RestartException("A range exceeded its reserved space. Restart required.");
-                            await file.WriteAsync(buffer.AsMemory(0, count), CancellationToken.None).ConfigureAwait(false);
-                            blockHash.AppendData(buffer, 0, count);
-                            received += count; blockLength += count; live[segment.Index] = received;
+                            bool stoppedAtStolenLimit = false;
+                            int allowed;
+                            lock (stealGate)
+                            {
+                                var currentLimit = segmentLimits[segment.Index];
+                                if (received + count > currentLimit)
+                                {
+                                    allowed = (int)Math.Max(0, currentLimit - received);
+                                    stoppedAtStolenLimit = true;
+                                }
+                                else allowed = count;
+                                if (allowed > 0) live[segment.Index] = received + allowed;
+                            }
+                            if (allowed > 0)
+                            {
+                                await file.WriteAsync(buffer.AsMemory(0, allowed), CancellationToken.None).ConfigureAwait(false);
+                                blockHash.AppendData(buffer, 0, allowed);
+                            }
+                            var previous = received - segment.Committed;
+                            received += allowed; blockLength += allowed;
+                            if (previous == 0 && allowed > 0)
+                            {
+                                productive[segment.Index] = false;
+                                if (adaptive) firstProgress.TrySetResult();
+                            }
+                            if (adaptive && previous < 256 * 1024 && received - segment.Committed >= 256 * 1024)
+                                GrowAfterProgress(segment.Index);
                             if (blockLength >= 1048576 || clock.Elapsed - lastCheckpoint >= TimeSpan.FromSeconds(2)) Checkpoint();
                             if (clock.Elapsed - lastProgress >= TimeSpan.FromMilliseconds(100))
                             {
@@ -173,13 +360,26 @@ public sealed partial class DownloadCoordinator
                                     BytesPerSecond = (bytes - startedAt) / Math.Max(.001, clock.Elapsed.TotalSeconds) }, false);
                                 lastProgress = clock.Elapsed;
                             }
+                            if (stoppedAtStolenLimit) break;
                             siblings.Token.ThrowIfCancellationRequested();
                         }
-                        if (received != segment.Length) throw new TransientException("A range ended before all its bytes arrived.");
+                        long finalLimit;
+                        lock (stealGate) finalLimit = segmentLimits[segment.Index];
+                        if (received != finalLimit) throw new TransientException("A range ended before all its bytes arrived.");
+                    }
+                    catch (TransientException)
+                    {
+                        retryNumber = ReserveRangeRetry(segment.Index);
+                        if (retryNumber == 0) throw;
                     }
                     finally { Checkpoint(); }
                 }
-                finally { Interlocked.Decrement(ref connections); }
+                finally
+                {
+                    productive.TryRemove(segment.Index, out _);
+                    Interlocked.Decrement(ref connections);
+                }
+                return (retryNumber == 0, retryNumber);
             }
             catch (Exception ex)
             {
@@ -191,13 +391,26 @@ public sealed partial class DownloadCoordinator
             finally { if (admitted) perFile.Release(); }
         }
 
-        try { await Task.WhenAll(task.Segments.Select(DownloadPart)).ConfigureAwait(false); }
+        try { await Task.WhenAll(task.Segments.Select(RunWorkerWithStealing)).ConfigureAwait(false); }
         catch
         {
-            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+            if (failure is not null)
+            {
+                var remaining = deferUntil - clock.Elapsed;
+                if (IsTransient(failure) && remaining > ((failure as TransientException)?.RetryAfter ?? TimeSpan.Zero))
+                    throw new TransientException(failure.Message, remaining);
+                ExceptionDispatchInfo.Capture(failure).Throw();
+            }
             throw;
         }
-        finally { siblings.Cancel(); await growth.ConfigureAwait(false); }
+        finally
+        {
+            if (capacityRecheck is not null)
+            {
+                siblings.Cancel();
+                await capacityRecheck.ConfigureAwait(false);
+            }
+        }
         token.ThrowIfCancellationRequested();
         Update(id, t => t with { Received = t.Committed, Connections = 0 });
     }
@@ -208,20 +421,23 @@ public sealed partial class DownloadCoordinator
         ValidateCoverage(task);
         if (options.DiskSpaceProtectionEnabled) DownloadSafety.EnsureSpace(task.PartPath, task.Total!.Value);
         if (task.Segments.Any(s => s.Committed != s.Length)) throw new RestartException("Download coverage is incomplete. Restart required.");
-        // Reverify every committed digest before assembling; length alone is insufficient.
-        var checkedTask = await RecoverSegmentsAsync(task).ConfigureAwait(false);
-        if (checkedTask.RestartRequired) throw new RestartException(checkedTask.Message);
         Update(id, t => t with { State = DownloadState.Assembling, Connections = 0, Message = "Verifying and joining download parts…" });
         Boundary?.Invoke("BeforeAssembly", Get(id));
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using (var output = new FileStream(task.PartPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
         {
             var buffer = new byte[65536];
-            foreach (var segment in task.Segments)
+            foreach (var segment in task.Segments.OrderBy(s => s.Start))
             {
-                await using var input = File.OpenRead(SegmentPath(task, segment.Index));
+                var path = SegmentPath(task, segment.Index);
+                if (!File.Exists(path)) throw new RestartException("A committed download part is missing. Restart required.");
+                await using var input = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 65536, true);
+                if (input.Length < segment.Committed) throw new RestartException("A download part is shorter than its checkpoint. Restart required.");
+                long position = 0;
                 foreach (var block in segment.Blocks)
                 {
+                    if (!IsValidCheckpointBlock(block, position, segment.Committed))
+                        throw new RestartException("A part checkpoint is invalid. Restart required.");
                     using var blockHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     var remaining = block.Length;
                     while (remaining > 0)
@@ -234,9 +450,11 @@ public sealed partial class DownloadCoordinator
                     }
                     if (Convert.ToHexStringLower(blockHash.GetHashAndReset()) != block.Sha256)
                         throw new RestartException("A part changed during assembly. Restart required.");
+                    position += block.Length;
                 }
-                if (await input.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0)
-                    throw new RestartException("A part exceeded its reserved size. Restart required.");
+                if (position != segment.Committed)
+                    throw new RestartException("A part checkpoint has missing coverage. Restart required.");
+                if (input.Length > position) { input.SetLength(position); input.Flush(true); }
             }
             await output.FlushAsync(token).ConfigureAwait(false); output.Flush(true);
         }
@@ -247,13 +465,13 @@ public sealed partial class DownloadCoordinator
 
     private static void ValidateCoverage(StoredDownload task)
     {
-        if (task.Total is null || task.ETag is null || task.EffectiveUrl is null || task.Segments.Length is < 2 or > 4)
+        if (task.Total is null || task.ETag is null || task.EffectiveUrl is null || task.Segments.Length is < 2 or > 64)
             throw new InvalidDataException("The download range manifest is invalid. Restart required.");
         long end = 0;
-        for (var i = 0; i < task.Segments.Length; i++)
+        var seenIndices = new HashSet<int>();
+        foreach (var part in task.Segments.OrderBy(s => s.Start))
         {
-            var part = task.Segments[i];
-            if (part.Index != i || part.Start != end || part.Length <= 0 || part.Length > task.Total - end ||
+            if (part.Index < 0 || !seenIndices.Add(part.Index) || part.Start != end || part.Length <= 0 || part.Length > task.Total - end ||
                 part.Committed < 0 || part.Committed > part.Length)
                 throw new InvalidDataException("Download ranges overlap or have gaps. Restart required.");
             end += part.Length;
@@ -262,12 +480,15 @@ public sealed partial class DownloadCoordinator
             throw new InvalidDataException("Download coverage is inconsistent. Restart required.");
     }
 
+    private static bool IsValidCheckpointBlock(CheckpointBlock block, long position, long committed) =>
+        block.Offset == position && block.Length is > 0 and <= 2097152 && block.Length <= committed - position;
+
     private static async Task<StoredDownload> RecoverSegmentsAsync(StoredDownload task)
     {
         try
         {
             ValidateCoverage(task);
-            foreach (var segment in task.Segments)
+            foreach (var segment in task.Segments.OrderBy(s => s.Start))
             {
                 var path = SegmentPath(task, segment.Index);
                 if (!File.Exists(path))
@@ -281,7 +502,7 @@ public sealed partial class DownloadCoordinator
                 var buffer = new byte[65536];
                 foreach (var block in segment.Blocks)
                 {
-                    if (block.Offset != position || block.Length <= 0 || block.Length > 2097152 || block.Length > segment.Committed - position)
+                    if (!IsValidCheckpointBlock(block, position, segment.Committed))
                         throw new InvalidDataException("A part checkpoint is invalid. Restart required.");
                     using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     var remaining = block.Length;

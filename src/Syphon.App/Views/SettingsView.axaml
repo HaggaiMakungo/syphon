@@ -1,0 +1,242 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Syphon.App.Controls"
+             x:Class="Syphon.App.Views.SettingsView">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.section">
+      <Setter Property="Margin" Value="2,6,0,-4" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#8d8793" />
+    </Style>
+    <Style Selector="ListBox.seg">
+      <Setter Property="Background" Value="#0b0b0d" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="2" />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem">
+      <Setter Property="MinWidth" Value="28" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#12ffffff" />
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem:selected">
+      <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.seg ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource Lavender}" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <TextBlock Grid.Row="0"
+               Text="Settings"
+               Margin="2,0,0,12"
+               FontFamily="{StaticResource HeadingFont}"
+               FontSize="17" />
+
+    <ScrollViewer x:Name="PageScroll" Grid.Row="1"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="0,0,14,0">
+      <StackPanel Spacing="10">
+        <!-- Downloads & Behavior Card -->
+        <TextBlock Classes="section" Text="Downloads &amp; behavior" />
+        <Border Classes="solid-card" Padding="14,2">
+          <StackPanel Spacing="0">
+
+            <Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Default save folder" FontSize="13" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock x:Name="SaveFolderText" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="ResetFolderButton" Classes="pill" Content="Use default" Click="OnResetFolderClicked" />
+                <Button Classes="pill" Content="Choose folder…" Click="OnChooseFolderClicked" />
+              </StackPanel>
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Show completion dialog"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Pop up details and quick drag-out when a download finishes"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="ShowCompletionToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Minimize to the system tray"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Keep downloads running in the background when minimizing Syphon"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="MinimizeToTrayToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Use a single connection by default"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Avoid multi-part splitting for servers with strict connection limits"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch x:Name="SingleConnectionToggle"
+                            Grid.Column="1"
+                            Classes="weave"
+                            VerticalAlignment="Center"
+                            IsCheckedChanged="OnToggleChanged" />
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Duplicate downloads"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="What happens when a link or filename already exists"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="DuplicateActionBox"
+                        Grid.Column="1"
+                        Classes="weave"
+                        Width="171"
+                        VerticalAlignment="Center"
+                        SelectionChanged="OnDuplicateActionChanged" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Transfer Performance Card -->
+        <TextBlock Classes="section" Text="Transfer performance" />
+        <Border Classes="solid-card" Padding="14,2">
+          <StackPanel Spacing="0">
+
+            <Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Connections per file"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Splits large files across parallel streams"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ListBox x:Name="ConnectionsPerFileBox"
+                       Grid.Column="1"
+                       Classes="seg"
+                       VerticalAlignment="Center"
+                       SelectionChanged="OnPerformanceSelectionChanged" />
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Concurrent downloads"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Most transfers running at the same time"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <ListBox x:Name="ConcurrentDownloadsBox"
+                       Grid.Column="1"
+                       Classes="seg"
+                       VerticalAlignment="Center"
+                       SelectionChanged="OnPerformanceSelectionChanged" />
+            </Grid>
+
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Global speed limit (KB/s)"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Set 0 for unlimited bandwidth"
+                           FontSize="11"
+                           Foreground="{StaticResource Muted}" />
+              </StackPanel>
+              <Border Grid.Column="1" Classes="field" Width="110" Height="28" Padding="12,0" Margin="0,0,8,0" VerticalAlignment="Center">
+                <TextBox x:Name="SpeedLimitBox" />
+              </Border>
+              <Button Grid.Column="2"
+                      Classes="pill primary"
+                      Content="Apply"
+                      Click="OnApplySpeedClicked" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Browser Integration Card -->
+        <TextBlock Classes="section" Text="Browser integration" />
+        <Border Classes="solid-card">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+              <TextBlock Text="Browser integration"
+                         FontSize="13"
+                         FontWeight="Bold" />
+              <TextBlock Text="The Syphon extension for Chrome or Edge captures downloads and video links."
+                         FontSize="12"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+              <TextBlock x:Name="BrowserBridgeStatusText"
+                         Text="Browser pipe: starting…"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextMutedBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="pill primary"
+                    VerticalAlignment="Center"
+                    Content="Connect your browser"
+                    Click="OnConnectBrowserClicked" />
+          </Grid>
+        </Border>
+
+        <TextBlock x:Name="StatusText"
+                   IsVisible="False"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

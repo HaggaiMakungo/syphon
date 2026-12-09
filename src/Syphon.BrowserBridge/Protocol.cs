@@ -9,7 +9,7 @@ namespace Syphon.BrowserBridge;
 
 public sealed record BrowserRequest(int Version, string Action, Guid RequestId, string? Url = null,
     string? Format = null, int? VideoStream = null, int? AudioStream = null, string? YoutubeFormat = null, string? Title = null,
-    bool ShowOptions = false, string? Quality = null, long? EstimatedBytes = null, DownloadRequestContext? Context = null, int? QualityHeight = null);
+    bool ShowOptions = false, string? Quality = null, long? EstimatedBytes = null, DownloadRequestContext? Context = null, int? QualityHeight = null, Guid? InspectionId = null, string? SuggestedFilename = null, string? SourcePage = null);
 public sealed record BrowserReply(int Version, Guid RequestId, string Status, Guid? TaskId, string Message, string? TaskState = null, string? ErrorCode = null, object? Media = null);
 
 public static class BrowserProtocol
@@ -17,18 +17,27 @@ public static class BrowserProtocol
     public const string HostName = "com.syphon.downloads";
     public const int MaximumFrameBytes = 16384;
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web);
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static string PipeName => "Syphon.Browser." + Convert.ToHexStringLower(SHA256.HashData(
         Encoding.UTF8.GetBytes(WindowsIdentity.GetCurrent().User!.Value)))[..24];
 
     public static void Validate(BrowserRequest request)
     {
+        if (request.SourcePage is string page && (request.Action is not ("download" or "media-inspect") || page.Length > 8192 ||
+            !Uri.TryCreate(page, UriKind.Absolute, out var pageUrl) || pageUrl.Scheme is not ("http" or "https") || pageUrl.UserInfo.Length > 0))
+            throw new InvalidDataException("Invalid original download page.");
+        if (request.InspectionId is Guid inspection && (inspection == Guid.Empty || request.Action != "download" || request.Format is null))
+            throw new InvalidDataException("Invalid video inspection reference.");
         if (request.Context is not null) {
-            if (request.Action != "download" || request.Format is not null) throw new InvalidDataException("Browser sign-in is supported for direct file downloads.");
+            if (request.Action is not ("download" or "media-inspect")) throw new InvalidDataException("Browser sign-in is supported for downloads and media inspection.");
             try { request.Context.Validate(request.Url ?? ""); } catch (ArgumentException) { throw new InvalidDataException("Invalid browser download context."); }
         }
         if ((request.ShowOptions || request.Quality is not null || request.EstimatedBytes is not null) && request.Action != "download" ||
             request.Quality?.Length > 120 || request.EstimatedBytes is < 1)
             throw new InvalidDataException("Invalid download options.");
+        if (request.SuggestedFilename is { } filename && (request.Action != "download" || request.Format is not null ||
+            filename.Length is < 1 or > 512 || filename.Contains('/') || filename.Contains('\\') || filename.Any(char.IsControl)))
+            throw new InvalidDataException("Invalid browser filename.");
         if (request.Title is not null && (request.Action != "download" || request.Title.Length > 512))
             throw new InvalidDataException("Invalid video title.");
         if (request.Version != 1 || request.RequestId == Guid.Empty || request.Action is not ("download" or "status" or "ping" or "media-inspect" or "activate"))
@@ -37,7 +46,7 @@ public static class BrowserProtocol
             throw new InvalidDataException("Activation cannot contain a download URL.");
         if (request.QualityHeight is not null && (request.Action != "download" || request.Format != "mp4" || request.VideoStream is not null || request.YoutubeFormat is not null || request.QualityHeight is not (144 or 240 or 360 or 480 or 720 or 1080 or 1440 or 2160 or 4320)))
             throw new InvalidDataException("Invalid advertised video quality.");
-        if (request.Format is not (null or "mp3" or "mp4") || request.VideoStream is < 0 or > 255 || request.AudioStream is < 0 or > 255 ||
+        if (request.Format is not (null or "mp3" or "wav" or "flac" or "m4a" or "opus" or "mp4" or "srt" or "vtt" or "ass") || request.VideoStream is < 0 or > 255 || request.AudioStream is < 0 or > 255 ||
             (request.VideoStream is not null || request.AudioStream is not null) && request.Format is null ||
             request.Action != "download" && (request.Format is not null || request.VideoStream is not null || request.AudioStream is not null))
             throw new InvalidDataException("Unsupported media output or stream selection.");

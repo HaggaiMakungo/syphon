@@ -14,9 +14,44 @@ const card = document.getElementById("handoff-card");
 const connection = document.getElementById("connection");
 const connectionLabel = document.getElementById("connection-label");
 const connectionDescription = document.getElementById("connection-description");
+const connectionMeter = document.getElementById("connection-meter");
+const connectionResult = document.getElementById("connection-result");
 document.getElementById("extension-id").textContent = `Extension ID: ${chrome.runtime.id}`;
 const probeButton = document.getElementById('check-connection');
-let last, busy = false;
+const tabButtons = [...document.querySelectorAll('.tabs [role=tab]')];
+function selectTab(tab) {
+  for (const t of tabButtons) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  }
+}
+for (const t of tabButtons) {
+  t.addEventListener('click', () => selectTab(t));
+  t.addEventListener('keydown', e => {
+    const i = tabButtons.indexOf(t), next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
+    if (next < 0) return;
+    const target = tabButtons[(next + tabButtons.length) % tabButtons.length];
+    selectTab(target); target.focus(); e.preventDefault();
+  });
+}
+let last, busy = false, checkingConnection = false;
+
+function showConnection(state, label, description) {
+  if (checkingConnection && state !== "checking") return;
+  connection.dataset.state = connectionMeter.dataset.state = state;
+  connectionLabel.textContent = connectionResult.textContent = label;
+  connectionDescription.textContent = description;
+}
+
+async function showCurrentSite() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || tab.incognito || !supportedLink(tab.url)) return;
+    document.getElementById("current-site").textContent = new URL(tab.url).host;
+  } catch { /* The active tab can be unavailable on browser-owned pages. */ }
+}
+void showCurrentSite();
 
 function renderHandoffIcon(attention,received){
  const name=attention?'alert-triangle':received?'circle-check':'download',svg=card.querySelector('.handoff-icon svg');
@@ -45,15 +80,19 @@ async function refresh() {
   renderHandoffIcon(attention,!!last);
   // A saved acknowledgment proves a past reply, not that the app is still running.
   const replied = ["accepted", "ready", "removed", "not_found", "rejected", "cancelled"].includes(outcome);
-  connection.dataset.state = replied ? "replied" : outcome === "unavailable" ? "unavailable" : "unknown";
-  connectionLabel.textContent = replied ? "App replied" : outcome === "unavailable" ? "Check setup" : "Not checked";
-  connectionDescription.textContent = replied ? "Syphon replied to the last request. Refresh status to contact the app again." : outcome === "unavailable" ? "The last handoff could not be confirmed. Open Syphon or check the setup instructions below." : "Send a link to check the desktop connection. Setup instructions are below.";
   const { desktopConnection: probe } = await chrome.storage.local.get('desktopConnection');
   if (['ready', 'unavailable'].includes(probe?.status) && Number.isFinite(probe.checkedAt) && probe.checkedAt <= Date.now() + 1000 && probe.checkedAt >= (last?.time || 0)) {
-    connection.dataset.state = probe.status === 'ready' ? 'replied' : 'unavailable';
-    connectionLabel.textContent = probe.status === 'ready' ? 'App replied' : 'Check setup';
     const when = new Date(probe.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    connectionDescription.textContent = probe.status === 'ready' ? `Syphon answered the connection check at ${when}. Check again to contact the app now.` : `Connection check at ${when} did not reach Syphon. Run Setup with Browser integration enabled, then try again.`;
+    if (probe.status === 'ready')
+      showConnection("replied", "App replied", `Syphon answered the connection check at ${when}. Check again to contact the app now.`);
+    else
+      showConnection("unavailable", "Check setup", `Connection check at ${when} did not reach Syphon. Run Setup with Browser integration enabled, then try again.`);
+  } else if (replied) {
+    showConnection("replied", "App replied", "Syphon replied to the last request. Refresh status to contact the app again.");
+  } else if (outcome === "unavailable") {
+    showConnection("unavailable", "Check setup", "The last handoff could not be confirmed. Open Syphon or check the setup instructions below.");
+  } else {
+    showConnection("unknown", "Not checked", "Check the connection to contact Syphon.");
   }
   retry.hidden = last?.request?.action !== "download";
   check.hidden = !last?.request?.requestId;
@@ -74,9 +113,17 @@ async function runAction(action) {
   }
 }
 probeButton.addEventListener('click', () => runAction(async () => {
-  connectionLabel.textContent = 'Checking…';
-  connectionDescription.textContent = 'Contacting the desktop app. Syphon may open to complete this check.';
-  await probeDesktop(chrome);
+  checkingConnection = true;
+  showConnection("checking", "Checking…", "Contacting the desktop app. Syphon may open to complete this check.");
+  try {
+    await probeDesktop(chrome);
+  } catch {
+    checkingConnection = false;
+    showConnection("unavailable", "Check setup", "Could not complete the connection check. Reopen this menu and try again.");
+    throw new Error("Connection check failed");
+  } finally {
+    checkingConnection = false;
+  }
 }));
 retry.addEventListener("click", () => {
   if (last?.request?.action === "download") runAction(() => handoff(chrome, last.request));
@@ -145,10 +192,27 @@ const findMedia = document.getElementById('find-media');
 const mediaStatus = document.getElementById('page-media-status');
 const mediaResults = document.getElementById('page-media-results');
 let findingMedia = false;
+const mediaTabs = document.getElementById('page-media-tabs');
+function showResults(playerRows, sourceRows) {
+  const groups = [['Players', playerRows], ['Sources', sourceRows]];
+  let current = playerRows.length || !sourceRows.length ? 0 : 1;
+  const draw = () => {
+    mediaTabs.replaceChildren(...groups.map(([name, rows], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(i === current));
+      b.textContent = `${name} · ${rows.length}`;
+      b.addEventListener('click', () => { current = i; draw(); });
+      return b;
+    }));
+    mediaResults.replaceChildren(...groups[current][1]);
+  };
+  mediaTabs.hidden = playerRows.length + sourceRows.length === 0;
+  draw();
+}
 findMedia.addEventListener('click', async () => {
   if (findingMedia) return;
   findingMedia = true; findMedia.disabled = true;
-  mediaResults.replaceChildren();
+  mediaResults.replaceChildren(); mediaTabs.hidden = true;
   mediaStatus.textContent = 'Looking for observed media sources…';
   try {
     const { detectVideos } = await chrome.storage.local.get('detectVideos');
@@ -161,16 +225,55 @@ findMedia.addEventListener('click', async () => {
     const currentSettings = await chrome.storage.local.get('detectVideos');
     if (currentTab?.id !== tab.id || currentTab.url !== expectedPageUrl || currentTab.incognito || !currentSettings.detectVideos || !await chrome.permissions.contains(VIDEO_PERMISSION)) throw new Error('The page or permissions changed. Find media again.');
     if (!Array.isArray(reply?.sources)) throw new Error(reply?.message || 'Could not find media on this page.');
-    const seen = new Set();
+    const players = Array.isArray(reply.players) ? reply.players : [];
+    const seen = new Set(players.flatMap(player => player.sourceUrls || []));
     const sources = reply.sources.filter(source => supportedLink(source?.url) && !seen.has(source.url) && seen.add(source.url));
-    mediaStatus.textContent = sources.length ? 'Observed sources; these may not be the complete video. Choose one to review desktop options.' : 'No observed media sources. Play media on this page, then try again.';
-    for (const source of sources) {
-      const row = document.createElement('div'); row.className = 'feature';
-      const label = document.createElement('p'); label.className = 'note';
+    mediaStatus.textContent = players.length ? 'Choose a detected player or source.' : sources.length ? 'Observed sources may include previews or duplicate qualities.' : 'No media found. Play a video, then try again.';
+    const playerRows = players.map(player => {
+      const row = document.createElement('div');
+      row.className = 'rescard';
+      const title = document.createElement('div');
+      title.className = 'rtitle';
+      title.textContent = player.title || 'Video';
+      const actions = document.createElement('div');
+      actions.className = 'btns';
+      const show = document.createElement('button');
+      show.type = 'button'; show.className = 'pill';
+      show.textContent = 'Show video';
+      show.onclick = async () => {
+        try {
+          const result = await chrome.runtime.sendMessage({type: 'syphon-page-player-focus', tabId: tab.id, expectedPageUrl, playerId: player.id});
+          if (result?.ok) window.close();
+          else mediaStatus.textContent = result?.message || 'This player changed. Find media again.';
+        } catch { mediaStatus.textContent = 'Could not show this player. Find media again.'; }
+      };
+      actions.append(show);
+      const url = player.sourceUrls?.find(supportedLink);
+      if (url) {
+        const review = document.createElement('button');
+        review.type = 'button'; review.className = 'pill pri';
+        review.textContent = 'Review download';
+        review.onclick = async () => {
+          review.disabled = true;
+          try {
+            const result = await chrome.runtime.sendMessage({type: 'syphon-page-media-download', tabId: tab.id, expectedPageUrl, playerId: player.id, url});
+            mediaStatus.textContent = result?.message || 'Could not open download options.';
+          } catch { mediaStatus.textContent = 'Could not open download options.'; }
+          finally { review.disabled = false; }
+        };
+        actions.append(review);
+      }
+      row.append(title, actions);
+      return row;
+    });
+    const sourceRows = sources.map(source => {
+      const row = document.createElement('div'); row.className = 'rescard';
+      const label = document.createElement('div'); label.className = 'rtitle';
       const duration = Number.isFinite(source.duration) && source.duration > 0 ? ` · ${Math.floor(source.duration / 60)}:${String(Math.floor(source.duration % 60)).padStart(2, '0')}` : '';
       label.textContent = `${typeof source.title === 'string' && source.title.trim() ? source.title : 'Unnamed media'} · ${new URL(source.url).hostname}${duration}`;
-      const address = document.createElement('p'); address.className = 'handoff-context'; address.textContent = source.url;
-      const choose = document.createElement('button'); choose.type = 'button'; choose.textContent = 'Choose source in Syphon';
+      const address = document.createElement('div'); address.className = 'rmeta'; address.textContent = source.url;
+      const actions = document.createElement('div'); actions.className = 'btns';
+      const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'pill pri'; choose.textContent = 'Choose source in Syphon';
       choose.addEventListener('click', async () => {
         if (choose.disabled) return;
         choose.disabled = true;
@@ -181,8 +284,10 @@ findMedia.addEventListener('click', async () => {
         } catch { mediaStatus.textContent = 'Could not open source options in Syphon. Try again.'; }
         finally { choose.disabled = false; }
       });
-      row.append(label, address, choose); mediaResults.append(row);
-    }
+      actions.append(choose); row.append(label, address, actions);
+      return row;
+    });
+    showResults(playerRows, sourceRows);
   } catch (error) { mediaStatus.textContent = error.message || 'Could not find media on this page.'; }
   finally { findingMedia = false; findMedia.disabled = false; }
 });

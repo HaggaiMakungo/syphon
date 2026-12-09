@@ -10,18 +10,24 @@ public sealed record ReleaseNotice(string Tag, string Url, string Notes, UpdateP
 
 public static class ReleaseUpdates
 {
-    public static string CurrentVersion => typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] is { } value && value != "1.0.0" ? value : "0.1.0-beta.17";
+    public static string CurrentVersion => typeof(ReleaseUpdates).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] is { } value && value != "1.0.0" ? value : "0.1.0-beta.17";
     private static readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 1024 * 1024 };
-    public static async Task<ReleaseNotice?> CheckAsync(string? skipped, CancellationToken token = default)
+    public static Task<ReleaseNotice?> CheckAsync(string? skipped, CancellationToken token = default) =>
+        CheckAsync(CurrentVersion, skipped, token);
+
+    public static async Task<ReleaseNotice?> CheckAsync(string currentVersion, string? skipped, CancellationToken token, bool qt = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/HaggaiMakungo/syphon/releases?per_page=20");
-        request.Headers.UserAgent.ParseAdd("Syphon/" + CurrentVersion);
+        request.Headers.UserAgent.ParseAdd("Syphon/" + currentVersion);
         using var response = await client.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
-        return SelectRelease(await response.Content.ReadAsStringAsync(token), CurrentVersion, skipped);
+        return SelectEditionRelease(await response.Content.ReadAsStringAsync(token), currentVersion, skipped, qt);
     }
 
-    public static ReleaseNotice? SelectRelease(string json, string current, string? skipped)
+    public static ReleaseNotice? SelectRelease(string json, string current, string? skipped) =>
+        SelectEditionRelease(json, current, skipped, qt: false);
+
+    public static ReleaseNotice? SelectEditionRelease(string json, string current, string? skipped, bool qt)
     {
         if (!TryVersion(current, out var installed)) return null;
         using var document = JsonDocument.Parse(json);
@@ -37,7 +43,7 @@ public static class ReleaseUpdates
                 !string.IsNullOrEmpty(url.UserInfo) || url.Port != 443 || !url.AbsolutePath.StartsWith("/HaggaiMakungo/syphon/releases/", StringComparison.OrdinalIgnoreCase)) continue;
             var notes = release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() ?? "" : "";
             UpdatePackage? installer = null;
-            var expectedName = $"Syphon-Setup-{tag!.TrimStart('v')}-win-x64.exe";
+            var expectedName = $"{InstallerPrefix(qt)}{tag!.TrimStart('v')}-win-x64.exe";
             var expectedUrl = $"https://github.com/HaggaiMakungo/syphon/releases/download/{tag}/{expectedName}";
             if (release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array) {
                 foreach (var asset in assets.EnumerateArray()) {
@@ -51,10 +57,12 @@ public static class ReleaseUpdates
                     installer = new(expectedName, expectedUrl, bytes, hash[7..].ToLowerInvariant());
                 }
             }
-            eligible.Add((new(tag!, url.AbsoluteUri, notes[..Math.Min(notes.Length, 24000)], installer), candidate));
+            if (!qt || installer is not null)
+                eligible.Add((new(tag!, url.AbsoluteUri, notes[..Math.Min(notes.Length, 24000)], installer), candidate));
         }
         return eligible.OrderByDescending(x => x.Version.Core).ThenByDescending(x => x.Version.Beta).Select(x => x.Notice).FirstOrDefault();
     }
+    internal static string InstallerPrefix(bool qt) => qt ? "Syphon-Qt-Setup-" : "Syphon-Setup-";
     private static int Compare((Version Core, int Beta) a, (Version Core, int Beta) b) => a.Core.CompareTo(b.Core) is var core && core != 0 ? core : a.Beta.CompareTo(b.Beta);
     private static bool TryVersion(string? text, out (Version Core, int Beta) result)
     {

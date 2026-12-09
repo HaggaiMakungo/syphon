@@ -21,6 +21,14 @@
         "resolved": "3.0.0",
         "contentHash": "tnVrkfPiCpHRWPahEI+tRd8jcqyoaJUi5V93x68EM0h2+QDDL4SvSk2maEkjV/mYj5vATLzcXV91QmcfHZGOMw=="
       },
+      "SQLitePCLRaw.provider.sqlite3": {
+        "type": "Transitive",
+        "resolved": "3.0.0",
+        "contentHash": "0a3+XabP9HFOB5yGl1pVOUTTfJG4ir+gZ1igj3DxH/dwSzCa8BiJUyOKUXgyuBq3IQPx6ykRIL1ADrv/PnUkTQ==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "3.0.0"
+        }
+      },
       "SQLitePCLRaw.provider.winsqlite3": {
         "type": "Transitive",
         "resolved": "3.0.0",
@@ -42,6 +50,7 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite.Core": "[10.0.13, )",
+          "SQLitePCLRaw.provider.sqlite3": "[3.0.0, )",
           "SQLitePCLRaw.provider.winsqlite3": "[3.0.0, )",
           "Syphon.Core": "[1.0.0, )"
         }

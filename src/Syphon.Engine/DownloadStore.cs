@@ -6,7 +6,9 @@ namespace Syphon.Engine;
 /// <summary>One owner per database. Task metadata and its block manifest commit atomically.</summary>
 internal sealed class DownloadStore : IDisposable
 {
-    static DownloadStore() => SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
+    static DownloadStore() => SQLitePCL.raw.SetProvider(OperatingSystem.IsWindows()
+        ? new SQLitePCL.SQLite3Provider_winsqlite3()
+        : new SQLitePCL.SQLite3Provider_sqlite3());
     private readonly FileStream ownership;
     private readonly SqliteConnection connection;
 

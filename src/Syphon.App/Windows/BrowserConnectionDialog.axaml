@@ -1,0 +1,71 @@
+<local:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:Syphon.App.Windows"
+                    x:Class="Syphon.App.Windows.BrowserConnectionDialog"
+                    Title="Connect your browser"
+                    Width="480">
+  <local:DialogWindow.BodyContent>
+    <StackPanel Spacing="10">
+      <Border Classes="solid-card" Padding="14,12">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel VerticalAlignment="Center" Spacing="1">
+            <TextBlock Text="Set up browser integration" FontSize="13" FontWeight="Bold" />
+            <TextBlock x:Name="StepsTitle" Text="Chrome setup" FontSize="11" Foreground="{StaticResource Muted}" />
+          </StackPanel>
+          <Border Grid.Column="1" Background="#0b0b0d" CornerRadius="99" Padding="3" BoxShadow="inset 0 1 4 0 #ff000000" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="ChromeButton" Classes="segtab selected" Content="Chrome" Click="OnChromeClicked" />
+              <Button x:Name="EdgeButton" Classes="segtab" Content="Edge" Click="OnEdgeClicked" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <Border Classes="solid-card" Padding="14,12">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="36,*">
+            <Border Width="24" Height="24" CornerRadius="99" Background="#2e8f85f0" VerticalAlignment="Top"><TextBlock Text="1" FontSize="11" FontWeight="Bold" Foreground="#bcadff" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+            <StackPanel Grid.Column="1" Spacing="8">
+              <TextBlock x:Name="Step1Text" Text="Open the extensions page." FontSize="12.5" Foreground="#d6d0de" />
+              <Grid ColumnDefinitions="*,Auto">
+                <Border Classes="field" Height="31" Padding="12,0"><TextBlock x:Name="AddressText" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" /></Border>
+                <Button Grid.Column="1" Classes="pill" Margin="8,0,0,0" Content="Copy address" Click="OnCopyAddressClicked" />
+              </Grid>
+            </StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="36,*">
+            <Border Width="24" Height="24" CornerRadius="99" Background="#2e8f85f0" VerticalAlignment="Top"><TextBlock Text="2" FontSize="11" FontWeight="Bold" Foreground="#bcadff" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+            <TextBlock Grid.Column="1" Text="Turn on Developer mode." FontSize="12.5" Foreground="#d6d0de" Margin="0,3,0,0" />
+          </Grid>
+          <Grid ColumnDefinitions="36,*">
+            <Border Width="24" Height="24" CornerRadius="99" Background="#2e8f85f0" VerticalAlignment="Top"><TextBlock Text="3" FontSize="11" FontWeight="Bold" Foreground="#bcadff" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+            <StackPanel Grid.Column="1" Spacing="8">
+              <TextBlock Text="Choose Load unpacked and select the Syphon extension folder below." FontSize="12.5" Foreground="#d6d0de" TextWrapping="Wrap" />
+              <Border Classes="field" Height="31" Padding="12,0"><TextBlock x:Name="FolderPathText" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /></Border>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="OpenFolderButton" Classes="pill" Content="Open folder" Click="OnOpenFolderClicked" />
+                <Button x:Name="CopyFolderButton" Classes="pill" Content="Copy folder path" Click="OnCopyFolderClicked" />
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="36,*">
+            <Border Width="24" Height="24" CornerRadius="99" Background="#2e8f85f0" VerticalAlignment="Top"><TextBlock Text="4" FontSize="11" FontWeight="Bold" Foreground="#bcadff" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+            <TextBlock Grid.Column="1" Text="Open the Syphon extension and click Check connection." FontSize="12.5" Foreground="#d6d0de" TextWrapping="Wrap" Margin="0,3,0,0" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <TextBlock x:Name="FeedbackText" IsVisible="False" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+  </local:DialogWindow.BodyContent>
+
+  <local:DialogWindow.FooterContent>
+    <Grid ColumnDefinitions="*,Auto">
+      <Button Grid.Column="1"
+              Classes="weave weave-primary"
+              Content="Close"
+              IsCancel="True"
+              Click="OnCloseClicked" />
+    </Grid>
+  </local:DialogWindow.FooterContent>
+</local:DialogWindow>

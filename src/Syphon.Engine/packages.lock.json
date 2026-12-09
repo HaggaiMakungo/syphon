@@ -11,6 +11,15 @@
           "SQLitePCLRaw.core": "2.1.13"
         }
       },
+      "SQLitePCLRaw.provider.sqlite3": {
+        "type": "Direct",
+        "requested": "[3.0.0, )",
+        "resolved": "3.0.0",
+        "contentHash": "0a3+XabP9HFOB5yGl1pVOUTTfJG4ir+gZ1igj3DxH/dwSzCa8BiJUyOKUXgyuBq3IQPx6ykRIL1ADrv/PnUkTQ==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "3.0.0"
+        }
+      },
       "SQLitePCLRaw.provider.winsqlite3": {
         "type": "Direct",
         "requested": "[3.0.0, )",

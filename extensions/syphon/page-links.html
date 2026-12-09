@@ -1,1 +1,42 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Choose page links — Syphon</title><link rel="stylesheet" href="page-links.css"></head><body><main><h1>Choose links to download</h1><p>Review up to 200 unique links from this page. Each selected link opens Syphon’s download options for confirmation. Canceling those options stops the remaining links.</p><label>Filter by extension or URL <input id="filter" placeholder="zip, pdf, or part of a URL" type="search"></label><p><button id="all">Select visible</button> <button id="none">Clear selection</button></p><div id="links"></div><p id="status" role="status"></p><button id="submit">Review selected in Syphon</button> <button id="cancel">Cancel</button></main><script type="module" src="page-links.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose page links — Syphon</title>
+  <link rel="stylesheet" href="page-links.css?v=0.8.6">
+</head>
+<body>
+  <main class="win">
+    <header class="wbar">
+      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="#8f85f0"/><path d="M7 14.5c3.2 2.2 7.2.2 5-3s-2.2-3.3 0-4.3 4 0 5 1.3" fill="none" stroke="#100d23" stroke-width="1.9" stroke-linecap="round"/></svg>
+      <h1>Choose links to download</h1>
+    </header>
+    <div class="wwell">
+      <label class="field" for="filter">
+        <span class="sr">Filter by extension or URL</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input id="filter" placeholder="zip, pdf, or part of a URL" type="search">
+      </label>
+      <div class="selbar card">
+        <b id="selection-count" aria-live="polite"></b>
+        <button id="all" class="pill" type="button">Select visible</button>
+        <button id="none" class="pill ghost" type="button">Clear selection</button>
+      </div>
+      <div id="links" class="links" role="group" aria-label="Page links"></div>
+      <div id="empty-state" class="state empty" hidden>
+        <strong id="empty-title"></strong>
+        <p id="empty-description"></p>
+        <button id="reset-filter" class="pill" type="button">Clear filter</button>
+      </div>
+      <p id="status" class="status" role="status"></p>
+      <p class="lead">Selected links open in Syphon for confirmation, one at a time. Canceling in Syphon stops the remaining links.</p>
+    </div>
+    <footer class="wdock">
+      <button id="cancel" class="pill ghost" type="button">Cancel</button>
+      <button id="submit" class="pill pri" type="button">Review selected in Syphon</button>
+    </footer>
+  </main>
+  <script type="module" src="page-links.js"></script>
+</body>
+</html>

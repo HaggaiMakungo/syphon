@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Syphon</AssemblyName>
+    <RootNamespace>Syphon.App</RootNamespace>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationIcon>../../brand/charcoal-lavender-ribbon.ico</ApplicationIcon>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Diagnostics" Version="11.2.5" Condition="'$(Configuration)' == 'Debug'" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Syphon.Core/Syphon.Core.csproj" />
+    <ProjectReference Include="../Syphon.Engine/Syphon.Engine.csproj" />
+    <ProjectReference Include="../Syphon.BrowserBridge/Syphon.BrowserBridge.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/Fonts/chivo.ttf" />
+    <AvaloniaResource Include="Assets/Fonts/zalandosansexpanded.ttf" />
+    <AvaloniaResource Include="../../brand/charcoal-lavender-ribbon-32.png" Link="Assets/syphon-app-32.png" />
+    <AvaloniaResource Include="../../brand/charcoal-lavender-ribbon.ico" Link="Assets/syphon-app.ico" />
+    <AvaloniaResource Include="../../brand/arachne-mark.png" Link="Assets/arachne-mark.png" />
+    <AvaloniaResource Include="Assets/Fonts/Static/*.ttf" />
+    <AvaloniaResource Include="Assets/Fonts/Static/*-OFL.txt" />
+    <AvaloniaResource Include="Assets/Textures/noise-lines.png" />
+    <AvaloniaResource Include="Assets/Textures/diagonal-noise.png" />
+    <AvaloniaResource Include="Assets/Textures/worldforge-grain.png" />
+  </ItemGroup>
+</Project>

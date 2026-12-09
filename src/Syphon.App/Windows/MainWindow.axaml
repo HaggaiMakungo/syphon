@@ -1,0 +1,121 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Syphon.App.Views"
+        xmlns:ctrl="using:Syphon.App.Controls"
+        x:Class="Syphon.App.Windows.MainWindow"
+        Title="Syphon"
+        Width="800"
+        Height="540"
+        MinWidth="560"
+        MinHeight="400"
+        Icon="avares://Syphon/Assets/syphon-app.ico"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        TransparencyBackgroundFallback="Transparent"
+        Background="Transparent"
+        WindowStartupLocation="CenterScreen">
+  <Border x:Name="RootSurface" Classes="crown-frame">
+    <Grid>
+      <Grid RowDefinitions="40,8,*">
+        <!-- Crown bar: the empty parts of it drag the window -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,*" Margin="10,0,4,0">
+          <Border Grid.ColumnSpan="3"
+                  Background="Transparent"
+                  PointerPressed="OnTitleBarPointerPressed"
+                  DoubleTapped="OnTitleBarDoubleTapped" />
+
+          <StackPanel Grid.Column="0"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Left"
+                      IsHitTestVisible="False">
+            <Image Source="avares://Syphon/Assets/arachne-mark.png" Width="20" Height="18" />
+            <TextBlock Text="Syphon"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="{StaticResource Muted}" />
+          </StackPanel>
+
+          <!-- Crown tabs -->
+          <Border Grid.Column="1" Classes="crown-switcher" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="3">
+              <Button x:Name="NavDownloads" Classes="crown-tab selected" Click="OnNavDownloadsClicked">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Width="14" Height="14" Stretch="Uniform"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                        Data="M 12,3 V 15 M 12,15 L 17,10 M 12,15 L 7,10 M 4,20 H 20" />
+                  <TextBlock Text="Downloads" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="NavSettings" Classes="crown-tab" Click="OnNavSettingsClicked">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Width="14" Height="14" Stretch="Uniform"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                        Data="M 4,6 H 13 M 17,6 H 20 M 4,12 H 7 M 11,12 H 20 M 4,18 H 15 M 19,18 H 20 M 15,4 V 8 M 9,10 V 14 M 17,16 V 20" />
+                  <TextBlock Text="Settings" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="NavHelp" Classes="crown-tab" Click="OnNavHelpClicked">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Width="14" Height="14" Stretch="Uniform"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                        Data="M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 1 0 12,2 Z M 9.1,9 A 3,3 0 0 1 14.9,10 C 14.9,12 12,12.5 12,14.5 M 12,18 H 12.01" />
+                  <TextBlock Text="Help" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- Window buttons -->
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      Spacing="3"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center">
+            <Button Classes="crown-icon" ToolTip.Tip="Minimize" Click="OnMinimizeClicked">
+              <Path Width="10" Height="10" Stretch="None"
+                    Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeLineCap="Round"
+                    Data="M 1,5 H 9" />
+            </Button>
+            <Button Classes="crown-icon" ToolTip.Tip="Maximize" Click="OnMaximizeRestoreClicked">
+              <Path x:Name="MaximizeRestoreIcon" Width="10" Height="10" Stretch="Uniform"
+                    Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeJoin="Round"
+                    Data="M 1,1 H 9 V 9 H 1 Z" />
+            </Button>
+            <Button Classes="crown-icon close" ToolTip.Tip="Close" Click="OnCloseClicked">
+              <Path Width="10" Height="10" Stretch="Uniform"
+                    Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeLineCap="Round"
+                    Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- Page well -->
+        <Border Grid.Row="2" Classes="page-well">
+          <Grid>
+            <Border Background="{StaticResource Weave}" IsHitTestVisible="False" />
+            <Grid Margin="16">
+              <views:DownloadsView x:Name="DownloadsPage" IsVisible="True" />
+              <views:SettingsView x:Name="SettingsPage" IsVisible="False" />
+              <views:HelpView x:Name="HelpPage" IsVisible="False" />
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- Edge & Corner Resize Hit Strips -->
+      <Border Width="6" HorizontalAlignment="Left" Margin="0,14" Background="Transparent" Cursor="SizeWestEast" Tag="West" PointerPressed="OnResizePointerPressed" />
+      <Border Width="6" HorizontalAlignment="Right" Margin="0,14" Background="Transparent" Cursor="SizeWestEast" Tag="East" PointerPressed="OnResizePointerPressed" />
+      <Border Height="6" VerticalAlignment="Top" Margin="14,0" Background="Transparent" Cursor="SizeNorthSouth" Tag="North" PointerPressed="OnResizePointerPressed" />
+      <Border Height="6" VerticalAlignment="Bottom" Margin="14,0" Background="Transparent" Cursor="SizeNorthSouth" Tag="South" PointerPressed="OnResizePointerPressed" />
+      <Border Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="TopLeftCorner" Tag="NorthWest" PointerPressed="OnResizePointerPressed" />
+      <Border Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" Cursor="TopRightCorner" Tag="NorthEast" PointerPressed="OnResizePointerPressed" />
+      <Border Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomLeftCorner" Tag="SouthWest" PointerPressed="OnResizePointerPressed" />
+      <Border Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomRightCorner" Tag="SouthEast" PointerPressed="OnResizePointerPressed" />
+    </Grid>
+  </Border>
+</Window>

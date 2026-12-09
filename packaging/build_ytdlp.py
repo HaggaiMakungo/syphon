@@ -41,6 +41,24 @@ def patch_version(text):
   if text.count(old)!=1:raise ValueError('Unexpected upstream version template')
  return text.replace('VARIANT = None',"VARIANT = 'syphon_win_x64_py313'").replace('UPDATE_HINT = None',"UPDATE_HINT = 'Update this bundled tool through Syphon setup.'").replace("ORIGIN = 'yt-dlp/yt-dlp'","ORIGIN = 'HaggaiMakungo/syphon'")
 
+def patch_cookie_policy(text):
+ old='        super().__init__(None, *args, **kwargs)\n'
+ if text.count(old)!=1:raise ValueError('Unexpected upstream cookie jar template')
+ return text.replace(old, old+'        self.set_policy(http.cookiejar.DefaultCookiePolicy(strict_ns_domain=http.cookiejar.DefaultCookiePolicy.DomainStrictNonDomain))\n')
+
+def patch_requests_policy(text):
+ old='    def rebuild_method(self, prepared_request, response):\n'
+ if text.count(old)!=1:raise ValueError('Unexpected upstream requests session template')
+ return text.replace(old, '''    def prepare_request(self, request):
+        prepared = super().prepare_request(request)
+        # requests merges into a new jar; preserve the scoped source jar's policy.
+        prepared._cookies.set_policy(self.cookies._policy)
+        prepared.headers.pop('Cookie', None)
+        prepared.prepare_cookies(prepared._cookies)
+        return prepared
+
+'''+old)
+
 def unpack_zip(archive,target):
  with zipfile.ZipFile(archive) as z:
   for item in z.infolist():
@@ -67,7 +85,10 @@ def build(inputs,work):
    if not member.isfile():raise ValueError('Source archive link or special file rejected')
    name=Path(*name.parts[1:]);target=source/name;plain_path(target);target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(archive.extractfile(member).read())
  version=source/'yt_dlp/version.py';version.write_bytes(patch_version(version.read_text(encoding='utf-8')).encode())
+ cookies=source/'yt_dlp/cookies.py';cookies.write_bytes(patch_cookie_policy(cookies.read_text(encoding='utf-8')).encode())
+ requests=source/'yt_dlp/networking/_requests.py';requests.write_bytes(patch_requests_policy(requests.read_text(encoding='utf-8')).encode())
  python=runtime/'python.exe';env=build_environment(runtime,work)
+ subprocess.run([str(python),str(Path(__file__).resolve().parents[1]/'scripts/check-cookie-policy.py'),str(source)],env=env,check=True)
  # Private _pth excludes user/system packages. Direct entry script adds source root.
  with (work/'build.log').open('w',encoding='utf-8') as log:
   for command in [[str(python),'devscripts/make_lazy_extractors.py'],[str(python),'bundle/pyinstaller.py']]:
