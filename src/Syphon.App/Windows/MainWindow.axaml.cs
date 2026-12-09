@@ -92,7 +92,10 @@ public partial class MainWindow : Window
         if (!floatingTransfers.IsVisible)
         {
             floatingTransfers.WindowStartupLocation = WindowStartupLocation.Manual;
-            floatingTransfers.Position = new PixelPoint(Position.X + (int)Width - 486, Position.Y + (int)Height - 360);
+            // The window is 518 x 348 including the margin that holds its shadow.
+            floatingTransfers.Position = new PixelPoint(
+                Position.X + (int)((Width - 510) * RenderScaling),
+                Position.Y + (int)((Height - 356) * RenderScaling));
             floatingTransfers.Show();
         }
         floatingTransfers.Activate();

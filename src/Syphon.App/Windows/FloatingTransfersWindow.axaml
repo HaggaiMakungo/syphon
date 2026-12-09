@@ -1,344 +1,384 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ctrl="using:Syphon.App.Controls"
-        xmlns:win="using:Syphon.App.Windows"
+        xmlns:f="using:Syphon.App.Floating"
         x:Class="Syphon.App.Windows.FloatingTransfersWindow"
         Title="Syphon transfers"
-        Width="470"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
-        TransparencyBackgroundFallback="Transparent"
         Background="Transparent"
         CanResize="False"
-        SizeToContent="Height"
-        ShowInTaskbar="False">
-  <Border Classes="arachne-surface" CornerRadius="22">
-    <Grid>
-      <Border Background="{StaticResource SurfaceGrainBrush}"
-              IsHitTestVisible="False" />
-      <StackPanel Spacing="12" Margin="16">
-        <!-- Draggable Header -->
-        <Grid ColumnDefinitions="*,Auto">
-          <Grid Grid.Column="0"
-                ColumnDefinitions="Auto,*"
-                Background="Transparent"
-                PointerPressed="OnHeaderPointerPressed">
-            <Image Grid.Column="0"
-                   Source="avares://Syphon/Assets/syphon-app-32.png"
-                   Width="22" Height="22"
-                   Margin="0,0,8,0"
-                   VerticalAlignment="Center" />
-            <ctrl:EngravedText Grid.Column="1"
-                               Text="Syphon"
-                               VerticalAlignment="Center"
-                               FontFamily="{StaticResource HeadingFont}"
-                               FontSize="14.5"
-                               FontWeight="SemiBold" />
-          </Grid>
+        SizeToContent="WidthAndHeight"
+        ShowInTaskbar="False"
+        FontFamily="avares://Syphon/Assets/Fonts/Static#Syphon Chivo">
+  <Window.Resources>
+    <!-- fixed weights: see scripts/instance-fonts.py -->
+    <FontFamily x:Key="FloatingHeading">avares://Syphon/Assets/Fonts/Static#Syphon Zalando</FontFamily>
+    <SolidColorBrush x:Key="Muted" Color="#b4afb9" />
+    <SolidColorBrush x:Key="Lavender" Color="#8f85f0" />
+    <SolidColorBrush x:Key="LavenderSoft" Color="#bcadff" />
+    <SolidColorBrush x:Key="Well" Color="#171719" />
+    <SolidColorBrush x:Key="Warn" Color="#f2a0b4" />
+    <SolidColorBrush x:Key="OnAccent" Color="#100d23" />
 
-          <Border Grid.Column="1"
-                  Classes="weave-well"
-                  CornerRadius="12"
-                  Padding="4">
-            <StackPanel Orientation="Horizontal" Spacing="2">
-              <Button x:Name="OpenDownloadsButton"
-                      Classes="weave weave-icon weave-flush"
-                      Width="28" Height="28"
-                      ToolTip.Tip="Open downloads"
-                      Click="OnOpenDownloadsClicked">
-                <Path Width="12" Height="12"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.6"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      Data="M 10,7 V 11 H 1 V 2 H 5 M 7,1 H 11 V 5 M 6,6 L 11,1" />
-              </Button>
-              <Button x:Name="ExpandButton"
-                      Classes="weave weave-icon weave-flush"
-                      Width="28" Height="28"
-                      ToolTip.Tip="Collapse speed graph"
-                      Click="OnToggleExpandedClicked">
-                <Path x:Name="ExpandIcon"
-                      Width="12" Height="12"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.6"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      Data="M 2,8 L 6,4 L 10,8" />
-              </Button>
-              <Button x:Name="PinButton"
-                      Classes="weave weave-icon weave-flush"
-                      Width="28" Height="28"
-                      ToolTip.Tip="Pin on top"
-                      Click="OnTogglePinClicked">
-                <Path x:Name="PinIcon"
-                      Width="12" Height="12"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.5"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      Data="M 6,1 V 5 L 9,8 H 3 L 6,5 M 6,8 V 12" />
-              </Button>
-              <Button Classes="weave weave-icon weave-flush"
-                      Width="28" Height="28"
-                      ToolTip.Tip="Hide"
-                      Click="OnHideClicked">
-                <Path Width="10" Height="10"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.6"
-                      StrokeLineCap="Round"
-                      Data="M 1,1 L 9,9 M 9,1 L 1,9" />
-              </Button>
-            </StackPanel>
-          </Border>
-        </Grid>
+    <!-- 1px diagonal threads every 4px -->
+    <DrawingBrush x:Key="Weave" TileMode="Tile" SourceRect="0,0,5.66,5.66" DestinationRect="0,0,5.66,5.66">
+      <DrawingBrush.Drawing>
+        <GeometryDrawing Geometry="M0,5.66 L5.66,0 M-1,1 L1,-1 M4.66,6.66 L6.66,4.66">
+          <GeometryDrawing.Pen>
+            <Pen Brush="#09ffffff" Thickness="1" />
+          </GeometryDrawing.Pen>
+        </GeometryDrawing>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
 
-        <!-- Hero Block: Silk Weave Left Rail + Carved Title & Track -->
-        <Grid ColumnDefinitions="Auto,*">
-          <Border Grid.Column="0"
-                  Classes="weave-well"
-                  CornerRadius="17"
-                  Padding="9"
-                  Margin="0,0,14,0"
-                  VerticalAlignment="Center">
-            <StackPanel Spacing="8" HorizontalAlignment="Center">
-              <!-- 54x54 Pressed Socket Ring Gauge -->
-              <Border Width="54" Height="54"
-                      CornerRadius="27"
-                      Background="#17161c"
-                      BorderBrush="{StaticResource PressedRimBrush}"
-                      BorderThickness="1">
-                <Grid>
-                  <Ellipse Width="46" Height="46"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Stroke="#14ffffff"
-                           StrokeThickness="3.5" />
-                  <Arc x:Name="RingArc"
-                       Width="46" Height="46"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       StartAngle="-90"
-                       SweepAngle="0"
-                       Stroke="{StaticResource AccentLavenderBrush}"
-                       StrokeThickness="3.5"
-                       StrokeLineCap="Round"
-                       Stretch="None" />
-                  <TextBlock x:Name="PercentText"
-                             Text="0%"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             FontSize="12.5"
-                             FontWeight="Bold"
-                             Foreground="{StaticResource TextPrimaryBrush}" />
-                </Grid>
-              </Border>
+    <DrawingBrush x:Key="WarnHatch" TileMode="Tile" SourceRect="0,0,6,6" DestinationRect="0,0,6,6">
+      <DrawingBrush.Transform>
+        <RotateTransform Angle="45" />
+      </DrawingBrush.Transform>
+      <DrawingBrush.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#7a3a4c" Geometry="M0,0 H6 V6 H0 Z" />
+          <GeometryDrawing Brush="#d9708b" Geometry="M0,0 H3 V6 H0 Z" />
+        </DrawingGroup>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
+  </Window.Resources>
 
-              <Button x:Name="PlayPauseButton"
-                      Classes="socket-btn"
-                      HorizontalAlignment="Center"
-                      ToolTip.Tip="Pause download"
-                      Click="OnPlayPauseClicked">
-                <Path x:Name="PlayPauseIcon"
-                      Width="13" Height="13"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.9"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      Data="M 3,2 V 11 M 10,2 V 11" />
-              </Button>
+  <Window.Styles>
+    <!-- footer and row buttons -->
+    <Style Selector="Button.flat">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#dfdbe4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.flat:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#12ffffff" />
+      <Setter Property="Foreground" Value="#ffffff" />
+    </Style>
+    <Style Selector="Button.ico">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+    </Style>
+    <Style Selector="Button.ico.on">
+      <Setter Property="Foreground" Value="{StaticResource LavenderSoft}" />
+      <Setter Property="Background" Value="#12ffffff" />
+    </Style>
+    <Style Selector="Button.act">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="MinWidth" Value="22" />
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="Button.act.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1aff6b8a" />
+      <Setter Property="Foreground" Value="#ffb3c4" />
+    </Style>
 
-              <Button x:Name="FolderButton"
-                      Classes="socket-btn"
-                      HorizontalAlignment="Center"
-                      ToolTip.Tip="Open folder"
-                      Click="OnOpenFolderClicked">
-                <Path Width="14" Height="14"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextPrimaryBrush}"
-                      StrokeThickness="1.6"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      Data="M 1,3.5 A 1.5,1.5 0 0 1 2.5,2 H 5.5 L 7,4 H 11.5 A 1.5,1.5 0 0 1 13,5.5 V 10.5 A 1.5,1.5 0 0 1 11.5,12 H 2.5 A 1.5,1.5 0 0 1 1,10.5 Z" />
-              </Button>
-            </StackPanel>
-          </Border>
+    <Style Selector="Button.pill">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="13,0" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#dfdbe4" />
+      <Setter Property="Background" Value="#27272a" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#19191c" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3a3744" />
+      <Setter Property="BorderBrush" Value="#19191c" />
+    </Style>
+    <Style Selector="Button.pill.primary">
+      <Setter Property="Background" Value="{StaticResource Lavender}" />
+      <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.pill.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#a49cf5" />
+      <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+    </Style>
 
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-            <ctrl:EngravedText x:Name="FilenameText"
-                               Text="No active transfers"
-                               FontFamily="{StaticResource HeadingFont}"
-                               FontSize="18"
-                               FontWeight="SemiBold" />
-            <TextBlock x:Name="StatusText"
-                       Text="Start a download to track live progress here."
-                       FontSize="12.5"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       TextTrimming="CharacterEllipsis" />
-            <Border Classes="weave-well"
-                    Height="13"
-                    CornerRadius="7"
-                    Padding="1"
-                    ctrl:RoundedClip.Enabled="True"
-                    Margin="0,4,0,2">
-              <Border x:Name="TrackFill"
-                      IsVisible="False"
-                      CornerRadius="6"
-                      Background="{StaticResource AccentLavenderBrush}"
-                      RenderTransformOrigin="0%,50%" />
-            </Border>
-            <TextBlock x:Name="BytesText"
-                       Text=""
-                       FontSize="12"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-        </Grid>
+    <!-- Split List rows -->
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#08ffffff" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#29292d" />
+    </Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#29292d" />
+    </Style>
+    <Style Selector="Border.row">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.6" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.6" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.row.justdone">
+      <Setter Property="Background" Value="#238f85f0" />
+      <Setter Property="BorderBrush" Value="#558f85f0" />
+    </Style>
+    <Style Selector="Border.row.leaving">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="translateX(-12px)" />
+    </Style>
+    <Style Selector="Border.row TextBlock.state">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{StaticResource LavenderSoft}" />
+    </Style>
+    <Style Selector="Border.row.paused TextBlock.state">
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    </Style>
+    <Style Selector="Border.row.queued TextBlock">
+      <Setter Property="Foreground" Value="#8d8793" />
+    </Style>
+    <Style Selector="Border.row f|Meter">
+      <Setter Property="Fill" Value="{StaticResource Lavender}" />
+    </Style>
+    <Style Selector="Border.row.paused f|Meter">
+      <Setter Property="Fill" Value="#6b6390" />
+    </Style>
+    <Style Selector="Border.row.queued f|Meter">
+      <Setter Property="Fill" Value="#22ffffff" />
+    </Style>
+    <Style Selector="Border.row.failed f|Meter">
+      <Setter Property="Fill" Value="{StaticResource WarnHatch}" />
+    </Style>
+    <Style Selector="Border.row.failed TextBlock.state">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Ellipse.dot">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.row.failed Ellipse.dot">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="StackPanel.rowtools">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- hover, focus or selection swaps the state for the tools -->
+    <Style Selector="ListBoxItem:pointerover StackPanel.rowtools, ListBoxItem:selected StackPanel.rowtools, ListBoxItem:focus-within StackPanel.rowtools">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Panel.status, ListBoxItem:selected Panel.status, ListBoxItem:focus-within Panel.status">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </Window.Styles>
 
-        <!-- Expanded Transfer Speed Ribbon -->
-        <StackPanel x:Name="RibbonSection" Spacing="6" IsVisible="False">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0"
-                       Text="Transfer speed"
-                       FontSize="12.5"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="SpeedValueText"
-                       Grid.Column="1"
-                       Text="0 B/s"
-                       FontSize="13"
-                       FontWeight="SemiBold"
-                       Foreground="{StaticResource TextPrimaryBrush}"
-                       VerticalAlignment="Center" />
-          </Grid>
-
-          <Border Classes="weave-well"
-                  Height="148"
-                  CornerRadius="14"
-                  ctrl:RoundedClip.Enabled="True">
-            <Canvas x:Name="SparklineCanvas" SizeChanged="OnSparklineSizeChanged">
-              <Path x:Name="SparklineGrid"
-                    Stroke="#3c3348"
-                    StrokeThickness="1" />
-              <Polyline x:Name="SparklineHalo"
-                        Stroke="#2ea697f3"
-                        StrokeThickness="14"
-                        StrokeJoin="Round"
-                        StrokeLineCap="Round" />
-              <Polyline x:Name="SparklineTrace"
-                        Stroke="#b8a7fb"
-                        StrokeThickness="3"
-                        StrokeJoin="Round"
-                        StrokeLineCap="Round" />
-              <Ellipse x:Name="SparklineDot"
-                       Width="10" Height="10"
-                       Fill="#eee9ff"
-                       IsVisible="False" />
-            </Canvas>
-          </Border>
-
-          <TextBlock Text="Last 30 seconds"
-                     FontSize="11"
-                     Foreground="#9890a4" />
-        </StackPanel>
-
-        <!-- Collapsible Split Queue Drawer -->
-        <Border x:Name="QueueSection"
-                Classes="weave-well"
-                CornerRadius="14"
-                Padding="10,8"
-                IsVisible="False">
-          <StackPanel>
-            <Button Background="Transparent"
-                    BorderThickness="0"
-                    Padding="2,2"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Stretch"
-                    Cursor="Hand"
-                    Click="OnToggleQueueClicked">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock x:Name="QueueHeaderText"
-                           Grid.Column="0"
-                           Text="More downloads"
-                           FontSize="12.5"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMutedBrush}"
-                           VerticalAlignment="Center" />
-                <Path x:Name="QueueChevron"
-                      Grid.Column="1"
-                      Width="10" Height="10"
-                      Stretch="Uniform"
-                      Stroke="{StaticResource TextMutedBrush}"
-                      StrokeThickness="1.6"
-                      StrokeLineCap="Round"
-                      StrokeJoin="Round"
-                      VerticalAlignment="Center"
-                      Data="M 1,7 L 5,3 L 9,7" />
-              </Grid>
-            </Button>
-
-            <ItemsControl x:Name="QueueList" IsVisible="True">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="win:FloatingQueueRow">
-                  <Border Classes="etched-row" CornerRadius="9" Margin="0,6,0,0">
-                    <Grid>
-                      <Border Background="{StaticResource ShadedTextureBrush}"
-                              IsHitTestVisible="False" />
-                      <Border Width="3"
-                              HorizontalAlignment="Left"
-                              Margin="5,8,0,8"
-                              CornerRadius="2"
-                              Background="{Binding AccentBrush}"
-                              IsHitTestVisible="False" />
-                      <Grid ColumnDefinitions="36,*,Auto" Margin="14,8,8,8">
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding PercentText}"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource AccentLavenderSoftBrush}"
-                                   VerticalAlignment="Center"
-                                   HorizontalAlignment="Center" />
-                        <StackPanel Grid.Column="1"
-                                    Margin="8,0"
-                                    VerticalAlignment="Center"
-                                    Spacing="1">
-                          <TextBlock Text="{Binding Filename}"
-                                     FontSize="12.5"
-                                     FontWeight="SemiBold"
-                                     Foreground="{StaticResource TextPrimaryBrush}"
-                                     TextTrimming="CharacterEllipsis" />
-                          <TextBlock Text="{Binding StateText}"
-                                     FontSize="11"
-                                     Foreground="{StaticResource TextMutedBrush}"
-                                     TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <Button Grid.Column="2"
-                                Classes="socket-btn"
-                                Width="30" Height="30"
-                                ToolTip.Tip="{Binding ActionTooltip}"
-                                Click="OnQueueRowActionClicked">
-                          <Path Width="11" Height="11"
-                                Stretch="Uniform"
-                                Stroke="{StaticResource TextPrimaryBrush}"
-                                StrokeThickness="1.8"
-                                StrokeLineCap="Round"
-                                StrokeJoin="Round"
-                                Data="{Binding ActionIconGeometry}" />
-                        </Button>
-                      </Grid>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+  <Panel Margin="24,16,24,32">
+    <Border x:Name="Shell" Width="470" Height="300" CornerRadius="26" BoxShadow="0 10 28 0 #aa000000">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Offset="0" Color="#202022" />
+          <GradientStop Offset="1" Color="#29292c" />
+        </LinearGradientBrush>
+      </Border.Background>
+      <Panel>
+        <Border CornerRadius="26" Opacity="0.35" IsHitTestVisible="False">
+          <Border.Background>
+            <ImageBrush Source="avares://Syphon/Assets/Textures/worldforge-grain.png" TileMode="Tile" DestinationRect="0,0,200,200" />
+          </Border.Background>
         </Border>
-      </StackPanel>
-    </Grid>
-  </Border>
+        <Border CornerRadius="26" BoxShadow="inset 0 1 1 0 #1cffffff, inset 0 -1 1 0 #14ffffff" IsHitTestVisible="False" />
+
+        <Grid Margin="10" RowDefinitions="*,Auto">
+          <!-- content well -->
+          <Border CornerRadius="18" Background="{StaticResource Well}" ClipToBounds="True">
+            <Panel>
+              <Border Background="{StaticResource Weave}" IsHitTestVisible="False" />
+
+              <!-- collapsed strip -->
+              <Panel x:Name="Mini" IsVisible="False">
+                <f:TideGraph x:Name="MiniGraph" />
+                <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0" Padding="10,6"
+                        CornerRadius="10" Background="#e6171719" BoxShadow="0 0 12 6 #cc171719">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse x:Name="MiniWarnDot" Width="8" Height="8" Fill="{StaticResource Warn}" VerticalAlignment="Center" />
+                    <Border x:Name="MiniTick" Width="18" Height="18" CornerRadius="9" Background="{StaticResource Lavender}" VerticalAlignment="Center">
+                      <f:LineIcon Width="11" Height="11" Thickness="3" Data="{x:Static f:FloatingIcons.Check}" Foreground="{StaticResource OnAccent}" />
+                    </Border>
+                    <TextBlock x:Name="MiniTotal" FontFamily="{StaticResource FloatingHeading}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MiniCount" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MiniAttention" FontSize="11" Foreground="{StaticResource Warn}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Panel>
+
+              <!-- Split List -->
+              <Grid x:Name="Full" ColumnDefinitions="168,*">
+                <Border BorderThickness="0,0,1,0" BorderBrush="#99000000">
+                  <ListBox x:Name="TransferList" Background="Transparent" Padding="8,8,6,4"
+                           AutomationProperties.Name="Transfers"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           KeyboardNavigation.TabNavigation="Continue">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="f:FloatingRowModel">
+                        <Border Classes="row" Classes.queued="{Binding IsQueued}" Classes.paused="{Binding IsPaused}"
+                                Classes.failed="{Binding IsFailed}" Classes.justdone="{Binding JustDone}"
+                                Classes.leaving="{Binding Leaving}" ToolTip.Tip="{Binding Tip}">
+                          <Grid ColumnDefinitions="*,Auto" RowDefinitions="22,Auto">
+                            <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <Panel Grid.Column="1" Classes="status" VerticalAlignment="Center">
+                              <TextBlock Classes="state" Text="{Binding State}" />
+                              <Ellipse Classes="dot" Width="8" Height="8" Fill="{StaticResource Warn}" />
+                            </Panel>
+                            <StackPanel Grid.Column="1" Classes="rowtools" Orientation="Horizontal" Spacing="1">
+                              <Button Classes="flat act" IsVisible="{Binding HasPrimary}" ToolTip.Tip="{Binding PrimaryLabel}"
+                                      AutomationProperties.Name="{Binding PrimaryLabel}" Click="OnRowPrimaryClicked">
+                                <f:LineIcon Width="13" Height="13" Thickness="1.9" Data="{Binding PrimaryIcon}" />
+                              </Button>
+                              <Button Classes="flat act" IsVisible="{Binding HasFolder}" ToolTip.Tip="Show in folder"
+                                      AutomationProperties.Name="Show in folder" Click="OnRowFolderClicked">
+                                <f:LineIcon Width="13" Height="13" Thickness="1.9" Data="{x:Static f:FloatingIcons.Folder}" />
+                              </Button>
+                              <Button Classes="flat act" Classes.danger="{Binding IsDestructive}" ToolTip.Tip="{Binding RemoveLabel}"
+                                      AutomationProperties.Name="{Binding RemoveLabel}" Click="OnRowRemoveClicked">
+                                <f:LineIcon Width="13" Height="13" Thickness="1.9" Data="{Binding RemoveIcon}" />
+                              </Button>
+                            </StackPanel>
+                            <f:Meter Grid.Row="1" Grid.ColumnSpan="2" Height="4" Margin="0,3,0,0" Fraction="{Binding Fraction}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+
+                <Panel Grid.Column="1">
+                  <Grid x:Name="Detail" RowDefinitions="Auto,*,Auto">
+                    <StackPanel Margin="12,10,12,0">
+                      <TextBlock x:Name="Headline" FontFamily="{StaticResource FloatingHeading}" FontSize="20" FontWeight="SemiBold"
+                                 FontFeatures="tnum" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="SelectedName" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <f:TideGraph x:Name="Graph" Grid.Row="1" />
+                    <TextBlock x:Name="Meta" Grid.Row="2" Margin="12,0" Height="28" Padding="0,6,0,0" FontSize="11" FontFeatures="tnum"
+                               Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+
+                  <!-- Reason Panel -->
+                  <Border x:Name="Reason" IsVisible="False" Background="{StaticResource Well}" AutomationProperties.Name="Download problem">
+                    <Panel>
+                      <Border IsHitTestVisible="False">
+                        <Border.Background>
+                          <RadialGradientBrush Center="50%,25%" GradientOrigin="50%,25%" RadiusX="65%" RadiusY="65%">
+                            <GradientStop Offset="0" Color="#1cf2a0b4" />
+                            <GradientStop Offset="1" Color="#00f2a0b4" />
+                          </RadialGradientBrush>
+                        </Border.Background>
+                      </Border>
+                      <StackPanel VerticalAlignment="Center" Margin="12,6" Spacing="6">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#2a1d22" HorizontalAlignment="Center"
+                                BoxShadow="0 0 0 5 #14f2a0b4">
+                          <f:LineIcon x:Name="ReasonIcon" Width="20" Height="20" Thickness="1.9" Foreground="{StaticResource Warn}" />
+                        </Border>
+                        <TextBlock x:Name="ReasonTitle" Margin="0,4,0,0" FontFamily="{StaticResource FloatingHeading}" FontSize="15"
+                                   FontWeight="SemiBold" TextAlignment="Center" />
+                        <TextBlock x:Name="ReasonText" MaxWidth="256" FontSize="12" LineHeight="16" TextWrapping="Wrap" TextAlignment="Center"
+                                   MaxLines="6" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,2,0,0">
+                          <Button x:Name="ReasonRetry" Classes="pill primary" Click="OnReasonRetryClicked">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                              <f:LineIcon Width="13" Height="13" Thickness="2" Data="{x:Static f:FloatingIcons.Retry}" />
+                              <TextBlock x:Name="ReasonRetryText" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                          <Button Classes="pill" Click="OnReasonFolderClicked">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                              <f:LineIcon Width="13" Height="13" Data="{x:Static f:FloatingIcons.Folder}" />
+                              <TextBlock Text="Show in folder" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                        </StackPanel>
+                      </StackPanel>
+                    </Panel>
+                  </Border>
+                </Panel>
+              </Grid>
+
+              <!-- nothing left to show -->
+              <StackPanel x:Name="Empty" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                <Border x:Name="EmptyTick" Width="46" Height="46" CornerRadius="23" Background="{StaticResource Lavender}" HorizontalAlignment="Center">
+                  <f:LineIcon Width="24" Height="24" Thickness="3" Data="{x:Static f:FloatingIcons.Check}" Foreground="{StaticResource OnAccent}" />
+                </Border>
+                <TextBlock x:Name="EmptyTitle" FontFamily="{StaticResource FloatingHeading}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock x:Name="EmptyDetail" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" />
+                <Button Classes="pill" HorizontalAlignment="Center" Click="OnOpenDownloadsFolderClicked">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <f:LineIcon Width="13" Height="13" Data="{x:Static f:FloatingIcons.Folder}" />
+                    <TextBlock Text="Open downloads folder" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+
+              <Border x:Name="Toast" IsVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="12,0,12,10"
+                      Padding="12,5,6,5" MinHeight="32" CornerRadius="16" Background="#2b2b30" BoxShadow="0 6 16 0 #cc000000">
+                <DockPanel>
+                  <Button x:Name="ToastButton" DockPanel.Dock="Right" Classes="pill primary" Height="22" MinHeight="0" Padding="10,0"
+                          Margin="10,0,0,0" Click="OnToastButtonClicked" />
+                  <TextBlock x:Name="ToastText" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+              </Border>
+            </Panel>
+          </Border>
+
+          <!-- Footer Rail -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" Height="36" Margin="0,8,0,0"
+                Background="Transparent" PointerPressed="OnFooterPointerPressed">
+            <Button Classes="flat" HorizontalAlignment="Left" Margin="4,0,0,0" Padding="4" ToolTip.Tip="Open Syphon"
+                    AutomationProperties.Name="Open Syphon" Click="OnOpenSyphonClicked">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Image Source="avares://Syphon/Assets/arachne-mark.png" Width="20" Height="18" />
+                <TextBlock Text="Syphon" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Grid.Column="1" CornerRadius="14" Padding="14,8" Background="{StaticResource Well}" VerticalAlignment="Center"
+                    BoxShadow="inset 0 1 3 0 #aa000000" Cursor="SizeAll" ToolTip.Tip="Drag to move">
+              <UniformGrid x:Name="Dots" Columns="6" Rows="2" Width="54" Height="12" />
+            </Border>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" Margin="0,0,4,0">
+              <Button x:Name="CollapseButton" Classes="flat ico" ToolTip.Tip="Collapse" AutomationProperties.Name="Collapse" Click="OnCollapseClicked">
+                <f:LineIcon x:Name="CollapseIcon" Width="17" Height="17" Data="{x:Static f:FloatingIcons.ChevronUp}" />
+              </Button>
+              <Button x:Name="PinButton" Classes="flat ico" ToolTip.Tip="Keep on top" AutomationProperties.Name="Keep on top" Click="OnPinClicked">
+                <f:LineIcon Width="17" Height="17" Data="{x:Static f:FloatingIcons.Pin}" />
+              </Button>
+              <Button Classes="flat ico" CornerRadius="9" ToolTip.Tip="Close" AutomationProperties.Name="Close" Click="OnCloseClicked">
+                <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource Well}" BoxShadow="inset 0 1 4 0 #cc000000">
+                  <Panel>
+                    <Border CornerRadius="9" Background="{StaticResource Weave}" />
+                    <f:LineIcon Width="14" Height="14" Thickness="2.6" Data="{x:Static f:FloatingIcons.Clear}" />
+                  </Panel>
+                </Border>
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Panel>
+    </Border>
+  </Panel>
 </Window>

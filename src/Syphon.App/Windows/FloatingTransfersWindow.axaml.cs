@@ -1,61 +1,61 @@
+using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Syphon.App.Floating;
 using Syphon.App.Services;
-using Syphon.App.ViewModels;
-using Syphon.Core;
-using Syphon.Engine;
 
 namespace Syphon.App.Windows;
 
-public sealed record FloatingQueueRow(
-    Guid Id,
-    string PercentText,
-    string Filename,
-    string StateText,
-    bool IsPausable,
-    IBrush AccentBrush,
-    Geometry ActionIconGeometry,
-    string ActionTooltip);
-
 public partial class FloatingTransfersWindow : Window
 {
-    private static readonly Geometry CollapseGeometry = Geometry.Parse("M 2,8 L 6,4 L 10,8");
-    private static readonly Geometry ExpandGeometry = Geometry.Parse("M 2,4 L 6,8 L 10,4");
-    private static readonly Geometry QueueUpGeometry = Geometry.Parse("M 1,7 L 5,3 L 9,7");
-    private static readonly Geometry QueueDownGeometry = Geometry.Parse("M 1,3 L 5,7 L 9,3");
-    private static readonly Geometry PauseGeometry = Geometry.Parse("M 3,2 V 11 M 10,2 V 11");
-    private static readonly Geometry PlayGeometry = Geometry.Parse("M 3,2 L 11,6.5 L 3,11 Z");
-    private static readonly IBrush LavenderBrush = SolidColorBrush.Parse("#8f85f0");
-    private static readonly IBrush LavenderSoftBrush = SolidColorBrush.Parse("#c2baff");
-    private static readonly IBrush MutedAccentBrush = SolidColorBrush.Parse("#6b6778");
-    private static readonly IBrush TextPrimary = SolidColorBrush.Parse("#eeeaf2");
+    private const double ExpandedHeight = 300, CompactHeight = 120;
+    private static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(4);
 
-    private readonly EngineHost engine;
+    private readonly IFloatingSource source;
+    private readonly FloatingTransferList list = new(DateTimeOffset.UtcNow);
+    private readonly ObservableCollection<FloatingRowModel> rows = [];
+    private readonly List<double> totalHistory = [];
     private readonly DispatcherTimer timer;
-    private readonly List<double> samples = [];
-    private readonly ScaleTransform progressScale = new(0, 1);
-    private Guid? trackedId;
-    private StoredDownload? currentTask;
-    private bool expanded = true;
-    private bool queueExpanded = true;
+    private readonly DispatcherTimer toastTimer;
+    private FloatingSnapshot snapshot = new([], new(0, 0, 0, 0, false, 0, 0), []);
+    private Action? toastAction;
+    private Guid? selectedId;
+    private bool compact;
+    private bool syncing;
 
     public bool AllowClose { get; set; }
     public event Action? OpenDownloadsRequested;
 
-    // Required for XAML runtime loader (AVLN3001).
-    public FloatingTransfersWindow() : this(new EngineHost()) { }
+    // Required for the XAML runtime loader (AVLN3001).
+    public FloatingTransfersWindow() : this(new EngineFloatingSource(new EngineHost())) { }
 
-    public FloatingTransfersWindow(EngineHost engine)
+    public FloatingTransfersWindow(EngineHost engine) : this(new EngineFloatingSource(engine)) { }
+
+    public FloatingTransfersWindow(IFloatingSource source)
     {
-        this.engine = engine;
+        this.source = source;
         InitializeComponent();
-        TrackFill.RenderTransform = progressScale;
+        TransferList.ItemsSource = rows;
+        TransferList.SelectionChanged += OnSelectionChanged;
+        for (var i = 0; i < 12; i++)
+            Dots.Children.Add(new Ellipse
+            {
+                Width = 4, Height = 4, Fill = new SolidColorBrush(Color.Parse("#2affffff")),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            });
 
-        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Normal, (_, _) => Refresh());
+        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        timer.Tick += (_, _) => Refresh();
+        toastTimer = new DispatcherTimer { Interval = UndoWindow };
+        toastTimer.Tick += (_, _) => HideToast();
+
         PropertyChanged += (_, e) =>
         {
             if (e.Property != IsVisibleProperty)
@@ -70,7 +70,6 @@ public partial class FloatingTransfersWindow : Window
                 timer.Stop();
             }
         };
-
         Closing += (_, e) =>
         {
             if (AllowClose)
@@ -82,250 +81,303 @@ public partial class FloatingTransfersWindow : Window
 
     public void Refresh()
     {
-        var tasks = engine.Coordinator?.GetTasks() ?? [];
-        var remainingQueue = tasks
-            .Where(t => t.State is DownloadState.Downloading or DownloadState.Starting or DownloadState.Assembling or DownloadState.Publishing or DownloadState.Queued or DownloadState.RetryWaiting or DownloadState.Paused)
-            .ToArray();
+        snapshot = list.Update(source.GetTasks(), DateTimeOffset.UtcNow);
+        totalHistory.Add(snapshot.Summary.BytesPerSecond);
+        if (totalHistory.Count > FloatingTransferList.HistoryLength)
+            totalHistory.RemoveAt(0);
 
-        var active = remainingQueue.FirstOrDefault(t =>
-                t.State is DownloadState.Downloading or DownloadState.Starting or DownloadState.Assembling or DownloadState.Publishing or DownloadState.Queued or DownloadState.RetryWaiting)
-            ?? remainingQueue.FirstOrDefault();
+        SyncRows();
+        Render();
 
-        currentTask = active;
-        if (active is null)
-        {
-            trackedId = null;
-            samples.Clear();
-            FilenameText.Text = "No active transfers";
-            StatusText.Text = "Start a download to track live progress here.";
-            BytesText.Text = "";
-            PercentText.Text = "0%";
-            RingArc.SweepAngle = 0;
-            RingArc.Stroke = MutedAccentBrush;
-            TrackFill.IsVisible = false;
-            PlayPauseButton.IsEnabled = false;
-            PlayPauseIcon.Data = PlayGeometry;
-            FolderButton.IsEnabled = false;
-            RibbonSection.IsVisible = false;
-            QueueSection.IsVisible = false;
-            QueueList.ItemsSource = null;
-            return;
-        }
-
-        if (trackedId != active.Id)
-        {
-            trackedId = active.Id;
-            samples.Clear();
-        }
-
-        var isRunning = active.State is DownloadState.Downloading or DownloadState.Starting or DownloadState.Assembling or DownloadState.Publishing;
-        var isPausable = active.State is DownloadState.Queued or DownloadState.Starting or DownloadState.Downloading or DownloadState.RetryWaiting or DownloadState.Assembling;
-
-        if (isRunning)
-        {
-            samples.Add(Math.Max(0, active.BytesPerSecond));
-            if (samples.Count > 30)
-                samples.RemoveAt(0);
-        }
-
-        var denominator = active.Total ?? active.EstimatedTotal ?? 0;
-        var fraction = denominator > 0 ? Math.Clamp((double)active.Received / denominator, 0, 1) : 0;
-        var pct = (int)Math.Floor(fraction * 100);
-
-        FilenameText.Text = active.Filename;
-        PercentText.Text = $"{pct}%";
-        RingArc.SweepAngle = Math.Clamp(fraction * 360.0, 0, 360);
-        RingArc.Stroke = isRunning ? LavenderBrush : MutedAccentBrush;
-
-        TrackFill.IsVisible = fraction > 0;
-        TrackFill.Background = isRunning ? LavenderBrush : MutedAccentBrush;
-        progressScale.ScaleX = fraction;
-
-        var etaText = BuildEtaText(active, denominator);
-        var stateLabel = active.State == DownloadState.RetryWaiting ? "Retry waiting" : active.State.ToString();
-        StatusText.Text = string.IsNullOrEmpty(etaText) ? stateLabel : $"{stateLabel} · {etaText}";
-
-        BytesText.Text = denominator > 0
-            ? $"{DownloadItemViewModel.FormatBytes(active.Received)} of {DownloadItemViewModel.FormatBytes(denominator)}"
-            : $"{DownloadItemViewModel.FormatBytes(active.Received)} downloaded";
-
-        PlayPauseButton.IsEnabled = true;
-        PlayPauseIcon.Data = isPausable ? PauseGeometry : PlayGeometry;
-        ToolTip.SetTip(PlayPauseButton, isPausable ? "Pause download" : "Resume download");
-        FolderButton.IsEnabled = !string.IsNullOrWhiteSpace(active.Destination);
-
-        SpeedValueText.Text = $"{DownloadItemViewModel.FormatBytes(active.BytesPerSecond)}/s";
-        RibbonSection.IsVisible = expanded && isRunning;
-        if (RibbonSection.IsVisible)
-            RedrawSparkline();
-
-        var others = remainingQueue.Where(t => t.Id != active.Id).Take(6).ToArray();
-        if (others.Length > 0)
-        {
-            QueueSection.IsVisible = true;
-            QueueHeaderText.Text = $"{others.Length} more {(others.Length == 1 ? "download" : "downloads")}";
-            QueueList.ItemsSource = others.Select(CreateQueueRow).ToArray();
-        }
-        else
-        {
-            QueueSection.IsVisible = false;
-            QueueList.ItemsSource = null;
-        }
+        if (snapshot.NewlyFinished.LastOrDefault() is { } finished)
+            ShowToast($"Finished {finished.Name}", "Open", () => Try(() => source.OpenFile(finished.Destination)));
     }
 
-    private static FloatingQueueRow CreateQueueRow(StoredDownload task)
+    // Updates rows in place: rebuilding the list would drop hover and keyboard focus twice a second.
+    private void SyncRows()
     {
-        var denom = task.Total ?? task.EstimatedTotal ?? 0;
-        var pct = denom > 0 ? (int)Math.Floor(Math.Clamp((double)task.Received / denom, 0, 1) * 100) : 0;
-        var pausable = task.State is DownloadState.Queued or DownloadState.Starting or DownloadState.Downloading or DownloadState.RetryWaiting or DownloadState.Assembling;
-        var active = task.State is DownloadState.Downloading or DownloadState.Starting or DownloadState.Assembling or DownloadState.Publishing or DownloadState.Queued or DownloadState.RetryWaiting;
-        return new FloatingQueueRow(
-            task.Id,
-            $"{pct}%",
-            task.Filename,
-            task.State == DownloadState.RetryWaiting ? "Retry waiting" : task.State.ToString(),
-            pausable,
-            active ? LavenderBrush : MutedAccentBrush,
-            pausable ? PauseGeometry : PlayGeometry,
-            pausable ? "Pause" : "Resume");
-    }
+        syncing = true;
+        for (var i = rows.Count - 1; i >= 0; i--)
+            if (snapshot.Rows.All(r => r.Id != rows[i].Id))
+                rows.RemoveAt(i);
 
-    private static string BuildEtaText(StoredDownload task, long total)
-    {
-        if (task.State != DownloadState.Downloading || task.BytesPerSecond <= 1 || total <= task.Received)
-            return "";
-
-        var seconds = Math.Max(1, (total - task.Received) / task.BytesPerSecond);
-        var ts = TimeSpan.FromSeconds(seconds);
-        if (ts.TotalHours >= 1)
-            return $"{(int)ts.TotalHours} hr {ts.Minutes} min left";
-        if (ts.TotalMinutes >= 1)
-            return $"{(int)Math.Ceiling(ts.TotalMinutes)} min left";
-        return $"{Math.Max(1, (int)Math.Ceiling(ts.TotalSeconds))} sec left";
-    }
-
-    private void RedrawSparkline()
-    {
-        var width = SparklineCanvas.Bounds.Width;
-        var height = SparklineCanvas.Bounds.Height;
-        if (width <= 8 || height <= 8)
-            return;
-
-        // Draw subtle grid lines
-        var grid = new StreamGeometry();
-        using (var ctx = grid.Open())
+        for (var i = 0; i < snapshot.Rows.Count; i++)
         {
-            for (var i = 1; i <= 7; i++)
+            var next = snapshot.Rows[i];
+            var existing = rows.FirstOrDefault(r => r.Id == next.Id);
+            if (existing is null)
             {
-                var x = width * (i / 8.0);
-                ctx.BeginFigure(new Point(x, 10), false);
-                ctx.LineTo(new Point(x, height - 10));
+                rows.Insert(i, new FloatingRowModel(next));
+                continue;
             }
-            for (var i = 1; i <= 3; i++)
-            {
-                var y = height * (i / 4.0);
-                ctx.BeginFigure(new Point(0, y), false);
-                ctx.LineTo(new Point(width, y));
-            }
+            existing.Update(next);
+            var at = rows.IndexOf(existing);
+            if (at != i)
+                rows.Move(at, i);
         }
-        SparklineGrid.Data = grid;
 
-        if (samples.Count < 2)
+        var selected = rows.FirstOrDefault(r => r.Id == selectedId) ?? rows.FirstOrDefault();
+        selectedId = selected?.Id;
+        if (!ReferenceEquals(TransferList.SelectedItem, selected))
+            TransferList.SelectedItem = selected;
+        syncing = false;
+    }
+
+    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (syncing || TransferList.SelectedItem is not FloatingRowModel row)
+            return;
+        selectedId = row.Id;
+        Render();
+    }
+
+    private TransferRow? Selected => snapshot.Rows.FirstOrDefault(r => r.Id == selectedId);
+
+    private void Render()
+    {
+        var summary = snapshot.Summary;
+        var nothing = snapshot.Rows.Count == 0;
+        Full.IsVisible = !compact && !nothing;
+        Empty.IsVisible = !compact && nothing;
+        Mini.IsVisible = compact;
+
+        if (Empty.IsVisible)
         {
-            SparklineHalo.Points = [];
-            SparklineTrace.Points = [];
-            SparklineDot.IsVisible = false;
+            var any = summary.FinishedCount > 0;
+            EmptyTick.IsVisible = any;
+            EmptyTitle.Text = any ? "All transfers finished" : "No transfers";
+            EmptyDetail.IsVisible = any;
+            EmptyDetail.Text = $"{summary.FinishedCount} file{(summary.FinishedCount == 1 ? "" : "s")} · {TransferText.Size(summary.FinishedBytes)}";
+        }
+
+        if (compact)
+        {
+            RenderStrip(summary);
             return;
         }
 
-        var peak = Math.Max(1024, samples.Max() * 1.15);
-        var points = new List<Point>(samples.Count);
-        var stepX = width / Math.Max(1, samples.Count - 1);
-        for (var i = 0; i < samples.Count; i++)
+        if (Selected is not { } row)
         {
-            var x = i * stepX;
-            var norm = Math.Clamp(samples[i] / peak, 0, 1);
-            var y = height - 10 - norm * (height - 20);
-            points.Add(new Point(x, y));
+            RenderReason(null);
+            return;
         }
 
-        SparklineHalo.Points = points;
-        SparklineTrace.Points = points;
-        var tip = points[^1];
-        Canvas.SetLeft(SparklineDot, Math.Clamp(tip.X - 5, 0, width - 10));
-        Canvas.SetTop(SparklineDot, Math.Clamp(tip.Y - 5, 0, height - 10));
-        SparklineDot.IsVisible = true;
+        var done = row.Kind == TransferKind.Done;
+        Headline.Text = row.Headline;
+        Headline.Foreground = Brush(done ? "#bcadff" : row.Kind == TransferKind.Paused ? "#b4afb9" : "#f2eff5");
+        SelectedName.Text = row.Name;
+        Meta.Text = row.Meta;
+        Graph.Show(row.History, 0.1, done || row.Kind == TransferKind.Paused);
+        Graph.Opacity = done ? 0.5 : 1;
+        RenderReason(row.Problem);
     }
 
-    private void OnSparklineSizeChanged(object? sender, SizeChangedEventArgs e) => RedrawSparkline();
+    private void RenderStrip(FloatingSummary summary)
+    {
+        MiniGraph.Show(totalHistory.ToArray(), 0.15, false);
+        MiniTick.IsVisible = summary.AllDone;
+        MiniWarnDot.IsVisible = summary.Attention > 0;
+        MiniTotal.Text = summary.AllDone ? "All done" : TransferText.Speed(summary.BytesPerSecond);
+        MiniCount.Text = summary.AllDone
+            ? $"{summary.FinishedCount} finished · {TransferText.Size(summary.FinishedBytes)}"
+            : $"{summary.Active} active" + (summary.Queued > 0 ? $" · {summary.Queued} queued" : "");
+        MiniAttention.IsVisible = summary.Attention > 0;
+        MiniAttention.Text = $"{summary.Attention} need{(summary.Attention == 1 ? "s" : "")} attention";
+    }
 
-    private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs e)
+    private void RenderReason(TransferProblem? problem)
+    {
+        Reason.IsVisible = problem is not null;
+        Detail.IsVisible = problem is null;
+        if (problem is null)
+            return;
+        ReasonIcon.Data = problem.Icon switch
+        {
+            ProblemIcon.Network => FloatingIcons.Network,
+            ProblemIcon.Link => FloatingIcons.Link,
+            ProblemIcon.Disk => FloatingIcons.Disk,
+            _ => FloatingIcons.Alert
+        };
+        ReasonTitle.Text = problem.Title;
+        ReasonText.Text = problem.Text;
+        ToolTip.SetTip(ReasonText, problem.Text);
+        ReasonRetry.IsVisible = problem.Action != ProblemAction.None;
+        ReasonRetryText.Text = problem.Action switch
+        {
+            ProblemAction.RetryNow => "Retry now",
+            ProblemAction.Restart => "Restart",
+            _ => "Retry"
+        };
+    }
+
+    private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
+
+    private static TransferRow? RowOf(object? sender) => ((sender as Control)?.DataContext as FloatingRowModel)?.Row;
+
+    private async void OnRowPrimaryClicked(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row)
+            await RunPrimaryAsync(row);
+    }
+
+    private async void OnReasonRetryClicked(object? sender, RoutedEventArgs e)
+    {
+        if (Selected is { } row)
+            await RunPrimaryAsync(row);
+    }
+
+    private async Task RunPrimaryAsync(TransferRow row)
+    {
+        try
+        {
+            switch (row.Kind)
+            {
+                case TransferKind.Done:
+                    source.OpenFile(row.Destination);
+                    break;
+                case TransferKind.Failed:
+                    source.RetryFailed(row.Id);
+                    break;
+                case TransferKind.Retrying:
+                    // A waiting worker ignores Resume, so stop it first.
+                    await source.PauseAsync(row.Id);
+                    source.Resume(row.Id);
+                    break;
+                case TransferKind.Queued:
+                    source.StartNext(row.Id);
+                    ShowToast($"{row.Name} starts next");
+                    break;
+                case TransferKind.Paused:
+                    if (row.RestartRequired)
+                        source.Restart(row.Id);
+                    else
+                        source.Resume(row.Id);
+                    break;
+                default:
+                    await source.PauseAsync(row.Id);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+        }
+        Refresh();
+    }
+
+    private void OnRowFolderClicked(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row)
+            Try(() => source.Reveal(row.Destination));
+    }
+
+    private void OnReasonFolderClicked(object? sender, RoutedEventArgs e)
+    {
+        if (Selected is { } row)
+            Try(() => source.Reveal(row.Destination));
+    }
+
+    private void OnRowRemoveClicked(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row)
+            return;
+
+        list.Hide(row.Id);
+        if (row.Kind != TransferKind.Done)
+        {
+            // The download is only removed once the chance to undo has passed.
+            var pending = new DispatcherTimer { Interval = UndoWindow };
+            pending.Tick += async (_, _) =>
+            {
+                pending.Stop();
+                try
+                {
+                    await source.RemoveAsync(row.Id);
+                }
+                catch (Exception ex)
+                {
+                    list.Restore(row.Id);
+                    ShowToast(ex.Message);
+                }
+                Refresh();
+            };
+            pending.Start();
+            ShowToast($"Removed {row.Name}", "Undo", () =>
+            {
+                pending.Stop();
+                list.Restore(row.Id);
+                selectedId = row.Id;
+                Refresh();
+            });
+        }
+        Refresh();
+    }
+
+    private void ShowToast(string text, string? action = null, Action? run = null)
+    {
+        if (compact)
+            return;
+        ToastText.Text = text;
+        ToolTip.SetTip(ToastText, text);
+        ToastButton.IsVisible = action is not null;
+        ToastButton.Content = action;
+        toastAction = run;
+        Toast.IsVisible = true;
+        toastTimer.Stop();
+        toastTimer.Start();
+    }
+
+    private void HideToast()
+    {
+        toastTimer.Stop();
+        Toast.IsVisible = false;
+        toastAction = null;
+    }
+
+    private void OnToastButtonClicked(object? sender, RoutedEventArgs e)
+    {
+        var run = toastAction;
+        HideToast();
+        run?.Invoke();
+    }
+
+    private void Try(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { ShowToast(ex.Message); }
+    }
+
+    private void OnOpenDownloadsFolderClicked(object? sender, RoutedEventArgs e) => Try(source.OpenDownloadsFolder);
+
+    private void OnOpenSyphonClicked(object? sender, RoutedEventArgs e) => OpenDownloadsRequested?.Invoke();
+
+    private void OnFooterPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             BeginMoveDrag(e);
     }
 
-    private void OnOpenDownloadsClicked(object? sender, RoutedEventArgs e) =>
-        OpenDownloadsRequested?.Invoke();
-
-    private void OnToggleExpandedClicked(object? sender, RoutedEventArgs e)
+    private void OnCollapseClicked(object? sender, RoutedEventArgs e)
     {
-        expanded = !expanded;
-        Width = expanded ? 470 : 354;
-        ExpandIcon.Data = expanded ? CollapseGeometry : ExpandGeometry;
-        ToolTip.SetTip(ExpandButton, expanded ? "Collapse speed graph" : "Expand speed graph");
-        Refresh();
+        compact = !compact;
+        Shell.Height = compact ? CompactHeight : ExpandedHeight;
+        // Keep the footer where it is, so the button stays under the pointer.
+        var shift = (int)Math.Round((ExpandedHeight - CompactHeight) * RenderScaling);
+        Position = Position.WithY(Position.Y + (compact ? shift : -shift));
+        CollapseIcon.Data = compact ? FloatingIcons.ChevronDown : FloatingIcons.ChevronUp;
+        var label = compact ? "Expand" : "Collapse";
+        ToolTip.SetTip(CollapseButton, label);
+        AutomationProperties.SetName(CollapseButton, label);
+        if (compact)
+            HideToast();
+        Render();
     }
 
-    private void OnTogglePinClicked(object? sender, RoutedEventArgs e)
+    private void OnPinClicked(object? sender, RoutedEventArgs e)
     {
         Topmost = !Topmost;
-        PinIcon.Stroke = Topmost ? LavenderSoftBrush : TextPrimary;
-        ToolTip.SetTip(PinButton, Topmost ? "Unpin from top" : "Pin on top");
+        PinButton.Classes.Set("on", Topmost);
     }
 
-    private void OnHideClicked(object? sender, RoutedEventArgs e) => Hide();
-
-    private async void OnPlayPauseClicked(object? sender, RoutedEventArgs e)
-    {
-        if (engine.Coordinator is null || currentTask is null)
-            return;
-
-        await ToggleTaskAsync(currentTask.Id,
-            currentTask.State is DownloadState.Queued or DownloadState.Starting or DownloadState.Downloading or DownloadState.RetryWaiting or DownloadState.Assembling);
-    }
-
-    private void OnOpenFolderClicked(object? sender, RoutedEventArgs e)
-    {
-        if (currentTask is not null && !string.IsNullOrWhiteSpace(currentTask.Destination))
-            engine.RevealInFolder(currentTask.Destination);
-    }
-
-    private void OnToggleQueueClicked(object? sender, RoutedEventArgs e)
-    {
-        queueExpanded = !queueExpanded;
-        QueueList.IsVisible = queueExpanded;
-        QueueChevron.Data = queueExpanded ? QueueUpGeometry : QueueDownGeometry;
-    }
-
-    private async void OnQueueRowActionClicked(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.DataContext is FloatingQueueRow row)
-            await ToggleTaskAsync(row.Id, row.IsPausable);
-    }
-
-    private async Task ToggleTaskAsync(Guid id, bool isPausable)
-    {
-        if (engine.Coordinator is null)
-            return;
-        try
-        {
-            if (isPausable)
-                await engine.Coordinator.PauseAsync(id);
-            else
-                engine.Coordinator.Resume(id);
-            Refresh();
-        }
-        catch { /* Handled on next tick */ }
-    }
+    private void OnCloseClicked(object? sender, RoutedEventArgs e) => Hide();
 }

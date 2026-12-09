@@ -1,0 +1,257 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Syphon.App.Floating;
+using Syphon.App.Services;
+using Syphon.App.Windows;
+using Syphon.Core;
+using Syphon.TestServer;
+
+namespace Syphon.App.Tests;
+
+internal static class WindowHarness
+{
+    private static int failures;
+
+    private sealed class HarnessApp : Application
+    {
+        public override void Initialize()
+        {
+            RequestedThemeVariant = ThemeVariant.Dark;
+            Styles.Add(new FluentTheme());
+            Styles.Add(new StyleInclude(new Uri("avares://Syphon/")) { Source = new Uri("avares://Syphon/Styles/ArachneTheme.axaml") });
+        }
+    }
+
+    private static int RunUi(Func<Task> body)
+    {
+        AppBuilder.Configure<HarnessApp>().UsePlatformDetect().SetupWithoutStarting();
+        using var finished = new CancellationTokenSource();
+        var code = 0;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try { await body(); code = failures == 0 ? 0 : 1; }
+            catch (Exception ex) { Console.WriteLine("FAIL harness: " + ex); code = 1; }
+            finally { finished.Cancel(); }
+        });
+        Dispatcher.UIThread.MainLoop(finished.Token);
+        return code;
+    }
+
+    private static void Check(bool ok, string what)
+    {
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {what}");
+        if (!ok) failures++;
+    }
+
+    private static T Find<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static ListBoxItem Item(Window window, string name) => Find<ListBox>(window, "TransferList")
+        .GetVisualDescendants().OfType<ListBoxItem>().Single(i => ((FloatingRowModel)i.DataContext!).Name == name);
+
+    private static Button Tool(Window window, string file, string label) => Item(window, file)
+        .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == label);
+
+    private static void Select(FloatingTransfersWindow window, string name)
+    {
+        var list = Find<ListBox>(window, "TransferList");
+        list.SelectedItem = list.Items.Cast<FloatingRowModel>().Single(r => r.Name == name);
+    }
+
+    private static async Task Save(Window window, string directory, string name)
+    {
+        await Task.Delay(250);
+        var size = window.Bounds.Size;
+        using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height)), new Vector(96, 96));
+        bitmap.Render(window);
+        bitmap.Save(Path.Combine(directory, name + ".png"));
+    }
+
+    public static int Check(string directory) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var source = new SampleSource();
+        var window = new FloatingTransfersWindow(source);
+        window.Show();
+        for (var i = 0; i < 70; i++) window.Refresh();
+        await Task.Delay(300);
+
+        var shell = Find<Border>(window, "Shell");
+        Check(Math.Abs(shell.Bounds.Width - 470) < 1 && Math.Abs(shell.Bounds.Height - 300) < 1, $"shell is 470x300 ({shell.Bounds.Size})");
+        Check(Find<ListBox>(window, "TransferList").ItemCount == 4, "four transfers listed");
+        await Save(window, directory, "1-running");
+
+        var listBox = Find<ListBox>(window, "TransferList");
+        Item(window, "ancient_hymnal.iso").Focus(NavigationMethod.Tab);
+        Item(window, "ancient_hymnal.iso").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+        await Task.Delay(100);
+        Check(((FloatingRowModel)listBox.SelectedItem!).Name == "field-recordings-2026.zip", "arrow key moves the selection");
+        window.Refresh();
+        await Task.Delay(100);
+        Check(Item(window, "field-recordings-2026.zip").IsFocused, "keyboard focus survives a refresh");
+        var next = KeyboardNavigationHandler.GetNext(Item(window, "field-recordings-2026.zip"), NavigationDirection.Next) as Button;
+        Check(next is not null && AutomationProperties.GetName(next) == "Show in folder", "Tab reaches the row tools");
+        Select(window, "ancient_hymnal.iso");
+        await Task.Delay(100);
+
+        Click(Tool(window, "ancient_hymnal.iso", "Pause"));
+        await Task.Delay(100);
+        Check(source.Calls.Contains("pause ancient_hymnal.iso"), "row pause button pauses");
+        Check(Find<TextBlock>(window, "Headline").Text == "Paused", "headline shows Paused");
+        await Save(window, directory, "2-paused");
+        Click(Tool(window, "ancient_hymnal.iso", "Resume"));
+        await Task.Delay(100);
+        Check(source.Calls.Contains("resume ancient_hymnal.iso"), "row resume button resumes");
+
+        Select(window, "field-recordings-2026.zip");
+        await Task.Delay(100);
+        Check(Find<Border>(window, "Reason").IsVisible && Find<TextBlock>(window, "ReasonTitle").Text == "Link expired", "expired link opens the reason panel");
+        Check(!Find<Button>(window, "ReasonRetry").IsVisible, "expired link offers no retry");
+        await Save(window, directory, "3-link-expired");
+
+        source.Set("lecture-04-signals.mp4", t => t with { State = DownloadState.RetryWaiting, RetryAt = DateTimeOffset.UtcNow.AddSeconds(14), BytesPerSecond = 0, Diagnostic = "Network: ConnectionError" });
+        window.Refresh();
+        Select(window, "lecture-04-signals.mp4");
+        await Task.Delay(100);
+        await Save(window, directory, "4-connection-lost");
+        Click(Find<Button>(window, "ReasonRetry"));
+        await Task.Delay(100);
+        Check(source.Calls.Contains("pause lecture-04-signals.mp4") && source.Calls.Contains("resume lecture-04-signals.mp4"), "retry now restarts the waiting download");
+
+        source.Set("lecture-04-signals.mp4", t => t with { State = DownloadState.Failed, FailureCode = "disk-full" });
+        window.Refresh();
+        await Task.Delay(100);
+        await Save(window, directory, "5-disk-full");
+
+        Select(window, "season-02-episode-07.mkv");
+        await Task.Delay(100);
+        Click(Tool(window, "season-02-episode-07.mkv", "Remove"));
+        await Task.Delay(300);
+        Check(Find<ListBox>(window, "TransferList").ItemCount == 3, "removed row leaves the list");
+        Check(!source.Calls.Contains("remove season-02-episode-07.mkv"), "nothing is removed while Undo is offered");
+        await Save(window, directory, "6-undo");
+        Click(Find<Button>(window, "ToastButton"));
+        await Task.Delay(100);
+        Check(Find<ListBox>(window, "TransferList").ItemCount == 4, "undo brings the row back");
+
+        Click(Tool(window, "season-02-episode-07.mkv", "Remove"));
+        await Task.Delay(4600);
+        Check(source.Calls.Contains("remove season-02-episode-07.mkv"), "removal happens after four seconds");
+
+        var collapse = Find<Button>(window, "CollapseButton");
+        Click(collapse);
+        window.Refresh();
+        await Task.Delay(200);
+        Check(shell.Bounds.Height == 120, $"collapsed height is 120 ({shell.Bounds.Height})");
+        Check(Find<TextBlock>(window, "MiniAttention").Text == "2 need attention", "strip counts problems");
+        await Save(window, directory, "7-collapsed");
+        Click(collapse);
+
+        source.FinishAll();
+        window.Refresh();
+        await Task.Delay(200);
+        await Save(window, directory, "8-just-finished");
+        var watch = Stopwatch.StartNew();
+        while (!Find<StackPanel>(window, "Empty").IsVisible && watch.Elapsed < TimeSpan.FromSeconds(12))
+            await Task.Delay(200);
+        Check(Find<TextBlock>(window, "EmptyTitle").Text == "All transfers finished", "finished rows fade to the all-done screen");
+        await Save(window, directory, "9-all-done");
+        Click(collapse);
+        await Task.Delay(200);
+        Check(Find<TextBlock>(window, "MiniTotal").Text == "All done" && !Find<StackPanel>(window, "Empty").IsVisible, "collapsed strip says All done");
+        await Save(window, directory, "10-all-done-collapsed");
+
+        window.Close();
+        Check(!window.IsVisible, "close hides the window");
+        window.AllowClose = true;
+        window.Close();
+    });
+
+    public static int Live(string directory) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var root = Path.Combine(Path.GetTempPath(), "Syphon.App.Live", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        // Keeps this run away from the real download history.
+        Environment.SetEnvironmentVariable("SYPHON_DATA_DIR", Path.Combine(root, "data"));
+        await using var server = await FixtureServer.StartAsync();
+        await using var engine = new EngineHost();
+        await engine.InitializeAsync();
+        Check(engine.DataDirectory.StartsWith(root, StringComparison.OrdinalIgnoreCase), "engine uses a temporary data folder");
+
+        var window = new FloatingTransfersWindow(engine);
+        window.Show();
+
+        Uri At(string path) => new(server.BaseAddress, path);
+        var slow = engine.AddDownload(At("/slow?size=40000000"), Path.Combine(root, "slow.bin"), singleConnection: true);
+        engine.AddDownload(At("/status/403"), Path.Combine(root, "refused.bin"), singleConnection: true);
+        engine.AddDownload(At("/file?size=1000000"), Path.Combine(root, "quick.bin"), singleConnection: true);
+
+        async Task<bool> Until(Func<bool> condition)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
+                await Task.Delay(100);
+            return condition();
+        }
+        FloatingRowModel? Row(string name) => Find<ListBox>(window, "TransferList").Items.Cast<FloatingRowModel>().FirstOrDefault(r => r.Name == name);
+
+        Check(await Until(() => Row("quick.bin")?.IsDone == true), "a real download finishes and shows as done");
+        Check(await Until(() => Row("refused.bin")?.Row.Problem?.Title == "Link expired"), "a real HTTP 403 shows Link expired");
+        Check(await Until(() => Row("slow.bin")?.Row.History.Max() > 0), "a real download reports speed");
+        Select(window, "slow.bin");
+        await Task.Delay(1500);
+        await Save(window, directory, "live-1-running");
+
+        await Task.Delay(200);
+        Click(Tool(window, "slow.bin", "Pause"));
+        Check(await Until(() => engine.Coordinator!.Get(slow.Id).State == DownloadState.Paused), "pause reaches the engine");
+        window.Refresh();
+        await Task.Delay(100);
+        var label = Row("slow.bin")!.PrimaryLabel;
+        Click(Tool(window, "slow.bin", label));
+        // This server ignores ranges, so the engine rightly refuses to continue the partial file.
+        Check(await Until(() => Row("slow.bin")?.PrimaryLabel == "Restart"), $"'{label}' reaches the engine, which asks for a restart");
+        Select(window, "slow.bin");
+        await Task.Delay(200);
+        Check(Find<Border>(window, "Reason").IsVisible && Find<Button>(window, "ReasonRetry").IsVisible, "the panel offers the restart");
+        await Save(window, directory, "live-2-restart");
+        Click(Find<Button>(window, "ReasonRetry"));
+        Check(await Until(() => engine.Coordinator!.Get(slow.Id).State is DownloadState.Starting or DownloadState.Downloading), "Restart downloads it again");
+
+        Select(window, "refused.bin");
+        await Task.Delay(100);
+        await Save(window, directory, "live-3-refused");
+        Click(Tool(window, "refused.bin", "Remove"));
+        Check(await Until(() => engine.Coordinator!.GetTasks().All(t => t.Filename != "refused.bin")), "remove reaches the engine after the undo window");
+
+        window.AllowClose = true;
+        window.Close();
+    });
+
+    public static int Demo() => RunUi(async () =>
+    {
+        var source = new SampleSource();
+        var window = new FloatingTransfersWindow(source) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        var closed = new TaskCompletionSource();
+        // The close button hides the window; in the demo that ends the run.
+        window.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty && !window.IsVisible)
+                closed.TrySetResult();
+        };
+        window.Show();
+        await closed.Task;
+    });
+}
