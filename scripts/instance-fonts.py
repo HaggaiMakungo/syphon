@@ -2,6 +2,7 @@
 
 Avalonia ignores variable-font weight axes, so bold and semibold need real faces.
 Run from the repository root after the source fonts change.
+Zalando reserves its name under the OFL, so that copy must not be called Zalando.
 """
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
@@ -11,7 +12,7 @@ TARGET = "src/Syphon.App/Assets/Fonts/Static/"
 FACES = [
     ("chivo.ttf", "Syphon Chivo", "Regular", 400),
     ("chivo.ttf", "Syphon Chivo", "Bold", 700),
-    ("zalandosansexpanded.ttf", "Syphon Zalando", "SemiBold", 600),
+    ("zalandosansexpanded.ttf", "Syphon Display", "SemiBold", 600),
 ]
 
 for filename, family, style, weight in FACES:
