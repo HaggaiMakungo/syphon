@@ -374,6 +374,104 @@ internal static class WindowHarness
         window.Close();
     });
 
+    // Walks the Spotify review "Use" flow with every YouTube call faked: search, inspect and download.
+    public static int SpotifyUseFlow(string directory, string link) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var root = Path.Combine(Path.GetTempPath(), "Syphon.App.SpotifyUse", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("SYPHON_DATA_DIR", Path.Combine(root, "data"));
+
+        // A real 3 second tone, so the post-processing and tagging steps have valid audio to work on.
+        var fixture = Path.Combine(root, "fixture.mp3");
+        var ffmpeg = Syphon.Engine.MediaTools.FindTool("ffmpeg");
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ffmpeg, $"-v error -f lavfi -i sine=frequency=440:duration=3 -y \"{fixture}\"") { UseShellExecute = false }))
+            await p!.WaitForExitAsync();
+        Check(File.Exists(fixture), "fixture audio created");
+
+        var calls = new List<string>();
+        Syphon.Engine.YoutubeTools.TestRunner = async (args, progress, token) =>
+        {
+            if (args.Contains("--flat-playlist"))
+            {
+                calls.Add("search");
+                return """{"entries":[{"id":"AAAAAAAAAAA","title":"Fixture - Exact length upload","channel":"Fixture Records","duration":293},{"id":"BBBBBBBBBBB","title":"Fixture - Live version","channel":"Fixture Live","duration":256}]}""";
+            }
+            if (args.Contains("--print"))
+            {
+                calls.Add("inspect");
+                return """{"id":"AAAAAAAAAAA","title":"Fixture - Exact length upload","live_status":"not_live","availability":"public","duration":293,"formats":[{"format_id":"140","vcodec":"none","acodec":"mp4a.40.2","ext":"m4a","filesize":4096},{"format_id":"18","vcodec":"avc1.42001E","acodec":"mp4a.40.2","ext":"mp4","height":360,"width":640,"filesize":8192}]}""";
+            }
+            calls.Add("download");
+            var template = args[Array.IndexOf(args, "--output") + 1].Replace("%%", "%");
+            var target = template.Replace("%(ext)s", "mp3");
+            File.Copy(fixture, target, overwrite: true);
+            progress?.Invoke(new FileInfo(target).Length);
+            await Task.CompletedTask;
+            return "";
+        };
+        try
+        {
+            await using var engine = new EngineHost();
+            await engine.InitializeAsync();
+            Check(engine.DataDirectory.StartsWith(root, StringComparison.OrdinalIgnoreCase), "engine uses a temporary data folder");
+
+            var album = await Syphon.Engine.MusicMatching.ReadAlbumAsync(link, CancellationToken.None);
+            var matches = new List<Syphon.Engine.MusicMatch>();
+            for (var i = 0; i < 3; i++)
+                matches.Add(await Syphon.Engine.MusicMatching.InspectReviewedVersionAsync(album, album.Tracks[i].Title, "https://www.youtube.com/watch?v=AAAAAAAAAAA", CancellationToken.None));
+            var unmatched = album.Tracks.Skip(3).Select(t => t.Title).ToArray();
+            var queued = engine.QueueSpotifyCollection(album, matches, unmatched, link, Path.Combine(root, "music"), "mp3", false);
+            var collectionId = queued[0].SpotifyCollection!.Id;
+            Console.WriteLine($"queued {queued.Count} matched, {unmatched.Length} to review");
+
+            var window = new Syphon.App.Windows.MainWindow(engine);
+            window.Show();
+            window.Width = 800; window.Height = 540;
+            var review = new Syphon.App.Windows.SpotifyReviewDialog(engine, collectionId);
+            review.Show();
+
+            Avalonia.Controls.Button? use = null;
+            for (var i = 0; i < 60 && use is null; i++)
+            {
+                await Task.Delay(250);
+                use = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(review).OfType<Button>().FirstOrDefault(b => b.Content as string == "Use");
+            }
+            Check(use is not null, "candidate rows with a Use button appear");
+            await Task.Delay(4000); // album metadata re-renders the rows; take the final ones
+            use = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(review).OfType<Button>().First(b => b.Content as string == "Use");
+            await Save(review, directory, "use-1-candidates");
+
+            var before = review.FindControl<TextBlock>("RemainingBadgeText")!.Text;
+            use!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            for (var i = 0; i < 40; i++)
+            {
+                await Task.Delay(250);
+                if (review.FindControl<TextBlock>("RemainingBadgeText")!.Text != before) break;
+            }
+            var after = review.FindControl<TextBlock>("RemainingBadgeText")!.Text;
+            Console.WriteLine($"remaining before={before} after={after}; error='{review.FindControl<TextBlock>("ErrorText")?.Text}'");
+            Check(after != before, "approving a candidate removes the track from the review queue");
+            await Save(review, directory, "use-2-after-use");
+
+            // Let the approved track finish downloading, then report every task.
+            for (var i = 0; i < 40; i++)
+            {
+                await Task.Delay(500);
+                if (engine.Coordinator!.GetTasks().Any(t => t.State == DownloadState.Completed)) break;
+            }
+            foreach (var t in engine.Coordinator!.GetTasks())
+                Console.WriteLine($"task {t.SpotifyTrack?.Title}: {t.State} {t.Message}");
+            Console.WriteLine("calls: " + string.Join(",", calls));
+            Check(engine.Coordinator.GetTasks().Any(t => t.State == DownloadState.Completed), "approved track downloaded");
+            review.Close();
+            await Task.Delay(800);
+            await Save(window, directory, "use-3-downloads");
+            window.Close();
+        }
+        finally { Syphon.Engine.YoutubeTools.TestRunner = null; }
+    });
+
     public static int Demo() => RunUi(async () =>
     {
         var source = new SampleSource();
