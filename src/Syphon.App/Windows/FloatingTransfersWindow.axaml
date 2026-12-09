@@ -12,7 +12,7 @@
         FontFamily="avares://Syphon/Assets/Fonts/Static#Syphon Chivo">
   <Window.Resources>
     <!-- fixed weights: see scripts/instance-fonts.py -->
-    <FontFamily x:Key="FloatingHeading">avares://Syphon/Assets/Fonts/Static#Syphon Zalando</FontFamily>
+    <FontFamily x:Key="FloatingHeading">avares://Syphon/Assets/Fonts/Static#Syphon Display</FontFamily>
     <SolidColorBrush x:Key="Muted" Color="#b4afb9" />
     <SolidColorBrush x:Key="Lavender" Color="#8f85f0" />
     <SolidColorBrush x:Key="LavenderSoft" Color="#bcadff" />
