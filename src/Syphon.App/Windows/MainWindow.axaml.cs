@@ -185,8 +185,9 @@ public partial class MainWindow : Window
             return;
 
         var maximized = WindowState == WindowState.Maximized;
-        RootSurface.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(20);
+        RootSurface.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(26);
         RootSurface.BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
+        RootSurface.Padding = maximized ? new Thickness(0) : new Thickness(10);
         MaximizeRestoreIcon.Data = maximized ? RestoreGeometry : MaximizeGeometry;
     }
 

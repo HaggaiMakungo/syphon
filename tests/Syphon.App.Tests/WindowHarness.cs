@@ -240,6 +240,44 @@ internal static class WindowHarness
         window.Close();
     });
 
+    public static int MainWindowShots(string directory) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var root = Path.Combine(Path.GetTempPath(), "Syphon.App.Main", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("SYPHON_DATA_DIR", Path.Combine(root, "data"));
+        await using var server = await FixtureServer.StartAsync();
+        await using var engine = new EngineHost();
+        await engine.InitializeAsync();
+        Check(engine.DataDirectory.StartsWith(root, StringComparison.OrdinalIgnoreCase), "engine uses a temporary data folder");
+
+        var window = new Syphon.App.Windows.MainWindow(engine);
+        window.Show();
+        window.Width = int.TryParse(Environment.GetEnvironmentVariable("SYPHON_SHOT_W"), out var w) ? w : 800;
+        window.Height = int.TryParse(Environment.GetEnvironmentVariable("SYPHON_SHOT_H"), out var h) ? h : 540;
+        await Task.Delay(400);
+        await Save(window, directory, "main-0-empty");
+
+        Uri At(string path) => new(server.BaseAddress, path);
+        engine.AddDownload(At("/slow?size=40000000"), Path.Combine(root, "ancient_hymnal.iso"), singleConnection: true);
+        engine.AddDownload(At("/slow?size=20000000"), Path.Combine(root, "design-kit-v4.fig"), singleConnection: true);
+        engine.AddDownload(At("/status/403"), Path.Combine(root, "field-recordings-2026.zip"), singleConnection: true);
+        engine.AddDownload(At("/file?size=1000000"), Path.Combine(root, "quick.bin"), singleConnection: true);
+        await Task.Delay(2500);
+        window.NotifyEngineReady();
+        await Task.Delay(600);
+        await Save(window, directory, "main-1-downloads");
+
+        Click(Find<Button>(window, "NavSettings"));
+        await Task.Delay(300);
+        await Save(window, directory, "main-2-settings");
+        Click(Find<Button>(window, "NavHelp"));
+        await Task.Delay(300);
+        await Save(window, directory, "main-3-help");
+
+        window.ForceQuit();
+    });
+
     public static int Demo() => RunUi(async () =>
     {
         var source = new SampleSource();

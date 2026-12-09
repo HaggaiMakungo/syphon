@@ -3,8 +3,8 @@
         xmlns:win="using:Syphon.App.Windows"
         xmlns:ctrl="using:Syphon.App.Controls">
   <Styles.Resources>
-    <FontFamily x:Key="BodyFont">avares://Syphon/Assets/Fonts#Chivo</FontFamily>
-    <FontFamily x:Key="HeadingFont">avares://Syphon/Assets/Fonts#Zalando Sans Expanded</FontFamily>
+    <FontFamily x:Key="BodyFont">avares://Syphon/Assets/Fonts/Static#Syphon Chivo</FontFamily>
+    <FontFamily x:Key="HeadingFont">avares://Syphon/Assets/Fonts/Static#Syphon Display</FontFamily>
 
     <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0%,0%" EndPoint="0%,100%">
       <GradientStop Offset="0" Color="#29292c" />
@@ -71,6 +71,31 @@
       <GradientStop Offset="0.85" Color="#45000000" />
       <GradientStop Offset="1" Color="#18ffffff" />
     </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="Well" Color="#171719" />
+    <SolidColorBrush x:Key="Muted" Color="#b4afb9" />
+    <SolidColorBrush x:Key="Lavender" Color="#8f85f0" />
+    <SolidColorBrush x:Key="LavenderSoft" Color="#bcadff" />
+    <SolidColorBrush x:Key="OnAccent" Color="#100d23" />
+    <SolidColorBrush x:Key="Warn" Color="#f2a0b4" />
+    <LinearGradientBrush x:Key="CrownFrameBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#202022" />
+      <GradientStop Offset="1" Color="#29292c" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SolidCardBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#29292d" />
+      <GradientStop Offset="1" Color="#252528" />
+    </LinearGradientBrush>
+    <!-- 1px diagonal threads every 4px -->
+    <DrawingBrush x:Key="Weave" TileMode="Tile" SourceRect="0,0,5.66,5.66" DestinationRect="0,0,5.66,5.66">
+      <DrawingBrush.Drawing>
+        <GeometryDrawing Geometry="M0,5.66 L5.66,0 M-1,1 L1,-1 M4.66,6.66 L6.66,4.66">
+          <GeometryDrawing.Pen>
+            <Pen Brush="#09ffffff" Thickness="1" />
+          </GeometryDrawing.Pen>
+        </GeometryDrawing>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
   </Styles.Resources>
 
   <Style Selector="Window">
@@ -395,6 +420,96 @@
   <Style Selector="ToggleSwitch.weave:checked /template/ Border#SwitchKnobBounds">
     <Setter Property="Background" Value="{StaticResource AccentLavenderBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource AccentLavenderSoftBrush}" />
+  </Style>
+
+
+  <!-- Crown frame: the main window's outer frame -->
+  <Style Selector="Border.crown-frame">
+    <Setter Property="CornerRadius" Value="26" />
+    <Setter Property="Padding" Value="10" />
+    <Setter Property="Background" Value="{StaticResource CrownFrameBrush}" />
+    <Setter Property="BorderBrush" Value="#1cffffff" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
+  </Style>
+
+  <!-- Recessed woven page well -->
+  <Style Selector="Border.page-well">
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{StaticResource Well}" />
+    <Setter Property="BoxShadow" Value="inset 0 1 4 0 #aa000000, 0 1 0 0 #10ffffff" />
+    <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
+  </Style>
+
+  <!-- Solid matte card that sits on the page well -->
+  <Style Selector="Border.solid-card">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{StaticResource SolidCardBrush}" />
+    <Setter Property="BoxShadow" Value="inset 0 1 0 0 #12ffffff, 0 3 9 0 #70000000" />
+    <Setter Property="Padding" Value="14,12" />
+  </Style>
+
+  <!-- Crown tabs: the page switcher -->
+  <Style Selector="Border.crown-switcher">
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="Background" Value="{StaticResource Well}" />
+    <Setter Property="BoxShadow" Value="inset 0 1 3 0 #aa000000" />
+  </Style>
+  <Style Selector="Button.crown-tab">
+    <Setter Property="Padding" Value="14,5" />
+    <Setter Property="CornerRadius" Value="99" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.crown-tab:pointerover">
+    <Setter Property="Foreground" Value="#ffffff" />
+  </Style>
+  <Style Selector="Button.crown-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14ffffff" />
+  </Style>
+  <Style Selector="Button.crown-tab.selected, Button.crown-tab.selected:pointerover">
+    <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Button.crown-tab.selected /template/ ContentPresenter#PART_ContentPresenter, Button.crown-tab.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Lavender}" />
+  </Style>
+  <Style Selector="Button.crown-tab:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#ffffff" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+
+  <!-- Window buttons -->
+  <Style Selector="Button.crown-icon">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="#dfdbe4" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.crown-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#12ffffff" />
+  </Style>
+  <Style Selector="Button.crown-icon.close /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="{StaticResource Well}" />
+    <Setter Property="BoxShadow" Value="inset 0 1 4 0 #cc000000, 0 1 0 0 #10ffffff" />
+  </Style>
+  <Style Selector="Button.crown-icon.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#2a1f2a" />
+  </Style>
+  <Style Selector="Button.crown-icon:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#ffffff" />
+    <Setter Property="BorderThickness" Value="2" />
   </Style>
 
   <!-- Frameless DialogWindow Chrome Template -->
