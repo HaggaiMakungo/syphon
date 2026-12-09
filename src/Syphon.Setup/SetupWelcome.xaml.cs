@@ -1,16 +1,14 @@
-using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 namespace Syphon.Setup;
 
 public partial class SetupWelcome : UserControl
 {
-    public SetupWelcome() { InitializeComponent(); }
-    internal Button ContinueAction => ContinueButton;
-    internal Button CloseAction => CloseButton;
-    private void DragChrome(object sender, MouseButtonEventArgs e)
+    public SetupWelcome()
     {
-        if (e.ChangedButton == MouseButton.Left && e.OriginalSource is not Button)
-            Window.GetWindow(this)?.DragMove();
+        InitializeComponent();
+        Rail.Set(["Welcome", "Location", "Install", "Browser", "Finish"], 0);
     }
+    internal Button ContinueAction => ContinueButton;
+    internal Button CloseAction => Header.CloseButton;
+    internal Button CancelAction => CancelButton;
 }

@@ -1,16 +1,16 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 
 namespace Syphon.Setup;
 
 public partial class SetupUninstallView : UserControl
 {
-    public SetupUninstallView() => InitializeComponent();
-
-    private void DragChrome(object sender, MouseButtonEventArgs e)
+    public SetupUninstallView()
     {
-        if (e.ChangedButton == MouseButton.Left)
-            Window.GetWindow(this)?.DragMove();
+        InitializeComponent();
+        Rail.Set(["Confirm", "Removing", "Done"], 0);
+        IsVisibleChanged += (_, _) => Rail.Set(["Confirm", "Removing", "Done"], Result.Visibility == Visibility.Visible ? 2 : 0);
     }
+
+    internal Button CloseButton => Header.CloseButton;
 }

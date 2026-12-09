@@ -6,7 +6,22 @@ namespace Syphon.Setup;
 
 public partial class SetupLocation : UserControl
 {
-    public SetupLocation() => InitializeComponent();
+    private const double RingLength = Math.PI * 48 / 6; // circle diameter 48 at stroke 6, in stroke-width units
+
+    public SetupLocation()
+    {
+        InitializeComponent();
+        ProgressValue.ValueChanged += (_, _) => UpdateRing();
+        UpdateRing();
+    }
+
+    internal Button CloseAction => Header.CloseButton;
+
+    private void UpdateRing()
+    {
+        var fraction = Math.Clamp(ProgressValue.Value / 100, 0, 1);
+        Ring.StrokeDashArray = new DoubleCollection { fraction * RingLength, RingLength + 1 };
+    }
 
     internal void ShowStage(int step, bool removing, bool cancelled, bool maintenance, string heading, string finishNote)
     {
@@ -15,22 +30,20 @@ public partial class SetupLocation : UserControl
         BrowserBody.Visibility = step == 3 ? Visibility.Visible : Visibility.Collapsed;
         FinishBody.Visibility = step == 4 ? Visibility.Visible : Visibility.Collapsed;
         CancelledBody.Visibility = cancelled ? Visibility.Visible : Visibility.Collapsed;
-        StageRail.Visibility = cancelled || removing ? Visibility.Collapsed : Visibility.Visible;
         StageActions.Visibility = cancelled ? Visibility.Collapsed : Visibility.Visible;
+        CancelledActions.Visibility = cancelled ? Visibility.Visible : Visibility.Collapsed;
         BackAction.Visibility = step == 1 ? Visibility.Visible : Visibility.Collapsed;
-        InstallAction.Visibility = step == 2 ? Visibility.Collapsed : Visibility.Visible;
         CancelAction.Visibility = step == 4 ? Visibility.Collapsed : Visibility.Visible;
+        OpenApp.Visibility = step == 4 && !removing ? Visibility.Visible : Visibility.Collapsed;
+        InstallAction.Visibility = step == 2 ? Visibility.Collapsed : Visibility.Visible;
+        InstallAction.Style = (Style)FindResource(step == 4 && !removing ? "PillGhost" : "PillPrimary");
         ProgressTitle.Text = heading;
         LocationTitle.Text = maintenance ? heading : "Installation location";
         FinishTitle.Text = maintenance ? heading : "Installation complete";
         FinishDescription.Text = finishNote;
-        StageItems.Visibility = removing ? Visibility.Collapsed : Visibility.Visible;
-        for (var index = 0; index < StageItems.Children.Count; index++)
-        {
-            var item = (Border)StageItems.Children[index];
-            item.Background = index == step ? new SolidColorBrush(Color.FromRgb(41, 39, 47)) : Brushes.Transparent;
-            ((TextBlock)item.Child).Foreground = index == step
-                ? new SolidColorBrush(Color.FromRgb(196, 184, 255)) : new SolidColorBrush(Color.FromRgb(238, 234, 242));
-        }
+        if (removing)
+            Rail.Set(["Confirm", "Removing", "Done"], 1);
+        else
+            Rail.Set(maintenance ? ["Manage", "Review", "Update", "Browser", "Finish"] : ["Welcome", "Location", "Install", "Browser", "Finish"], step);
     }
 }
