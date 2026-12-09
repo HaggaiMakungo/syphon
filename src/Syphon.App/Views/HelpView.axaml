@@ -1,120 +1,138 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ctrl="using:Syphon.App.Controls"
              x:Class="Syphon.App.Views.HelpView">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.section">
+      <Setter Property="Margin" Value="2,6,0,-4" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#8d8793" />
+    </Style>
+    <Style Selector="Border.keycap">
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Background" Value="#34323a" />
+      <Setter Property="BoxShadow" Value="0 2 0 0 #ff131315, inset 0 1 0 0 #18ffffff" />
+      <Setter Property="Padding" Value="9,3" />
+    </Style>
+    <Style Selector="Border.keycap TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Border.chip-info">
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="Background" Value="#0effffff" />
+      <Setter Property="Padding" Value="10,4" />
+    </Style>
+    <Style Selector="Border.chip-info TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="#d6d0de" />
+    </Style>
+    <Style Selector="Border.node">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="Background" Value="{StaticResource Lavender}" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border.node TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{StaticResource OnAccent}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
-    <ctrl:EngravedText Grid.Row="0"
-                       Text="Help"
-                       Margin="0,0,0,12"
-                       FontFamily="{StaticResource HeadingFont}"
-                       FontSize="22"
-                       FontWeight="SemiBold" />
+    <TextBlock Grid.Row="0"
+               Text="Help"
+               Margin="2,0,0,12"
+               FontFamily="{StaticResource HeadingFont}"
+               FontSize="17" />
 
-    <ScrollViewer Grid.Row="1"
+    <ScrollViewer x:Name="PageScroll"
+                  Grid.Row="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
                   Padding="0,0,8,0">
       <StackPanel Spacing="10">
-        <!-- Quick Start -->
-        <Border Classes="weave-card">
-          <StackPanel Spacing="8">
-            <TextBlock Text="Quick start"
-                       FontSize="13"
-                       FontWeight="Bold"
-                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
-            <TextBlock Text="• Click + Add download (or press Ctrl+N) to queue a direct file or supported video page link."
-                       FontSize="12.5"
-                       Foreground="#c4bdce"
-                       TextWrapping="Wrap" />
-            <TextBlock Text="• Pause, resume, or inspect completed transfers anytime from the row action pill or ⋯ menu."
-                       FontSize="12.5"
-                       Foreground="#c4bdce"
-                       TextWrapping="Wrap" />
-            <TextBlock Text="• Drag the ⠿ Drag file handle inside the Download complete dialog directly into Explorer or another app."
-                       FontSize="12.5"
-                       Foreground="#c4bdce"
-                       TextWrapping="Wrap" />
-          </StackPanel>
+        <TextBlock Classes="section" Text="Quick start" />
+        <Border Classes="solid-card">
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+            <!-- The thread -->
+            <Border Grid.Column="0" Grid.RowSpan="3" Width="0" Margin="10,12,0,12" HorizontalAlignment="Left"
+                    BorderBrush="#30ffffff" BorderThickness="1,0,0,0" />
+            <Border Grid.Column="0" Grid.Row="0" Classes="node"><TextBlock Text="1" /></Border>
+            <Border Grid.Column="0" Grid.Row="1" Classes="node" Margin="0,14,0,0"><TextBlock Text="2" /></Border>
+            <Border Grid.Column="0" Grid.Row="2" Classes="node" Margin="0,14,0,0"><TextBlock Text="3" /></Border>
+
+            <StackPanel Grid.Column="1" Grid.Row="0" Margin="12,0,0,0" Spacing="2">
+              <TextBlock Text="Add a link" FontWeight="Bold" FontSize="13" />
+              <TextBlock Text="Paste a direct file or supported video page link into the bar at the bottom, or press Ctrl+N."
+                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Grid.Row="1" Margin="12,14,0,0" Spacing="2">
+              <TextBlock Text="Pause, resume or inspect" FontWeight="Bold" FontSize="13" />
+              <TextBlock Text="Use the action button on a download, or its ⋯ menu, any time, including after it finishes."
+                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Grid.Row="2" Margin="12,14,0,0" Spacing="2">
+              <TextBlock Text="Drag the file out" FontWeight="Bold" FontSize="13" />
+              <TextBlock Text="Drag the ⠿ Drag file handle in the Download complete dialog into Explorer or another app."
+                         FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
         </Border>
 
-        <!-- Keyboard Shortcuts -->
-        <Border Classes="weave-card">
-          <StackPanel Spacing="8">
-            <TextBlock Text="Keyboard shortcuts"
-                       FontSize="13"
-                       FontWeight="Bold"
-                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="New download" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
-                  <TextBlock Text="Ctrl" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
-                </Border>
-                <TextBlock Text="+" FontSize="11" Foreground="#c4bdce" VerticalAlignment="Center" />
-                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
-                  <TextBlock Text="N" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
-                </Border>
+        <TextBlock Classes="section" Text="Keyboard shortcuts" />
+        <Border Classes="solid-card">
+          <WrapPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,22,6">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Classes="keycap"><TextBlock Text="Ctrl" /></Border>
+                <Border Classes="keycap"><TextBlock Text="N" /></Border>
               </StackPanel>
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="Search downloads" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
-                  <TextBlock Text="Ctrl" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
-                </Border>
-                <TextBlock Text="+" FontSize="11" Foreground="#c4bdce" VerticalAlignment="Center" />
-                <Border CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
-                  <TextBlock Text="F" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
-                </Border>
+              <TextBlock Text="New download" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,22,6">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Classes="keycap"><TextBlock Text="Ctrl" /></Border>
+                <Border Classes="keycap"><TextBlock Text="F" /></Border>
               </StackPanel>
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="Close active dialog" FontSize="12.5" Foreground="#c4bdce" VerticalAlignment="Center" />
-              <Border Grid.Column="1" CornerRadius="4" Background="#302c38" BorderBrush="#1bffffff" BorderThickness="1" Padding="6,2">
-                <TextBlock Text="Esc" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" />
-              </Border>
-            </Grid>
-          </StackPanel>
+              <TextBlock Text="Search downloads" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+              <Border Classes="keycap"><TextBlock Text="Esc" /></Border>
+              <TextBlock Text="Close dialog" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+            </StackPanel>
+          </WrapPanel>
         </Border>
 
-        <!-- Engine & Storage -->
-        <Border Classes="weave-card">
-          <StackPanel Spacing="8">
-            <TextBlock Text="Engine &amp; storage"
-                       FontSize="13"
-                       FontWeight="Bold"
-                       Foreground="{StaticResource AccentLavenderSoftBrush}" />
-            <TextBlock Text="HTTP/3 &amp; HTTP/2 transport · Dynamic work-stealing segmentation (up to 16 connections) · Automatic Repr-Digest / Digest SHA-256 verification · Resumable concurrent media fragments."
-                       FontSize="12.5"
-                       Foreground="#c4bdce"
-                       TextWrapping="Wrap" />
+        <TextBlock Classes="section" Text="Engine &amp; storage" />
+        <Border Classes="solid-card">
+          <StackPanel Spacing="10">
+            <WrapPanel>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="HTTP/3 &amp; HTTP/2" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Work-stealing segments · up to 16 connections" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="SHA-256 verification" /></Border>
+              <Border Classes="chip-info" Margin="0,0,6,6"><TextBlock Text="Resumable media fragments" /></Border>
+            </WrapPanel>
 
-            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+            <Grid ColumnDefinitions="*,Auto">
               <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
-                <TextBlock Text="Data directory"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Data directory" FontSize="13" FontWeight="Bold" />
                 <TextBlock x:Name="DataDirectoryText"
-                           FontSize="11.5"
-                           Foreground="{StaticResource TextMutedBrush}"
+                           FontSize="11"
+                           FontFamily="Consolas"
+                           Foreground="{StaticResource Muted}"
                            TextTrimming="CharacterEllipsis" />
               </StackPanel>
-              <Button Grid.Column="1"
-                      Classes="weave weave-matte"
-                      Height="32"
-                      FontSize="12"
-                      Content="Open data folder"
-                      Click="OnOpenDataFolderClicked" />
+              <Button Grid.Column="1" Classes="pill" Content="Open data folder" Click="OnOpenDataFolderClicked" />
             </Grid>
 
             <TextBlock x:Name="ErrorText"
                        IsVisible="False"
                        FontSize="12"
-                       Foreground="{StaticResource StatusRoseBrush}"
+                       Foreground="{StaticResource Warn}"
                        TextWrapping="Wrap" />
           </StackPanel>
         </Border>
