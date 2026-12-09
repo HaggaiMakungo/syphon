@@ -51,7 +51,7 @@
     <ScrollViewer x:Name="PageScroll" Grid.Row="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
-                  Padding="0,0,8,0">
+                  Padding="0,0,14,0">
       <StackPanel Spacing="10">
         <!-- Downloads & Behavior Card -->
         <TextBlock Classes="section" Text="Downloads &amp; behavior" />

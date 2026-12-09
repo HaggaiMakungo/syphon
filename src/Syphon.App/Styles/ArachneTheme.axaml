@@ -96,6 +96,30 @@
         </GeometryDrawing>
       </DrawingBrush.Drawing>
     </DrawingBrush>
+    <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+      <Setter Property="AllowAutoHide" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Track x:Name="PART_Track"
+                   Orientation="{TemplateBinding Orientation}"
+                   Minimum="{TemplateBinding Minimum}"
+                   Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}"
+                   ViewportSize="{TemplateBinding ViewportSize}">
+              <Track.DecreaseButton>
+                <RepeatButton x:Name="PART_PageUpButton" Classes="scroll-page" Focusable="False" Opacity="0" />
+              </Track.DecreaseButton>
+              <Track.IncreaseButton>
+                <RepeatButton x:Name="PART_PageDownButton" Classes="scroll-page" Focusable="False" Opacity="0" />
+              </Track.IncreaseButton>
+              <Thumb Classes="slim" />
+            </Track>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
   </Styles.Resources>
 
   <Style Selector="Window">
@@ -534,6 +558,25 @@
     <Setter Property="BorderThickness" Value="2" />
   </Style>
 
+
+  <!-- Slim lavender scrollbar: our own template, so it never overlays the content -->
+  <Style Selector="ScrollBar:vertical">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Margin" Value="2,0,0,0" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal">
+    <Setter Property="Height" Value="10" />
+  </Style>
+  <Style Selector="Thumb.slim">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="Bar" Background="#6b6390" CornerRadius="4" Margin="3" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Thumb.slim:pointerover /template/ Border#Bar">
+    <Setter Property="Background" Value="#8f85f0" />
+  </Style>
 
   <!-- Pill buttons and filter chips -->
   <Style Selector="Button.pill">
