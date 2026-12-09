@@ -10,15 +10,15 @@ internal sealed class BrowserSetupWindow : Window
  internal BrowserSetupWindow(string root)
  {
   Title = "Browser setup";
-  Width = Math.Min(502, SystemParameters.WorkArea.Width - 32);
-  Height = Math.Min(460, SystemParameters.WorkArea.Height - 32);
+  Width = Math.Min(520, SystemParameters.WorkArea.Width - 32);
+  Height = Math.Min(440, SystemParameters.WorkArea.Height - 32);
   WindowStartupLocation = WindowStartupLocation.CenterOwner;
   ResizeMode = ResizeMode.NoResize;
   WindowStyle = WindowStyle.None;
   AllowsTransparency = true;
   Background = Brushes.Transparent;
-  FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Chivo Cleanup");
-  FontSize = 14;
+  FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Chivo");
+  FontSize = 13;
   Foreground = Brush("#EEEAF2");
 
   var layout = new DockPanel();
@@ -39,32 +39,19 @@ internal sealed class BrowserSetupWindow : Window
    CornerRadius = new CornerRadius(26), BorderThickness = new Thickness(1),
    BorderBrush = Brush("#14FFFFFF"), Background = Gradient("#2C2C30", "#222225"), Child = surface
   };
-  var chrome = new DockPanel { Height = 56, Margin = new Thickness(16, 0, 16, 0) };
-  var close = Action("Close", 34, 32, 8, woven: true);
-  close.Background = Brushes.Transparent;
-  close.BorderThickness = new Thickness(0);
-  close.Padding = new Thickness(0);
-  close.VerticalAlignment = VerticalAlignment.Center;
-  System.Windows.Automation.AutomationProperties.SetName(close, "Close");
-  var glyph = new Canvas { Width = 20, Height = 20 };
-  glyph.Children.Add(new System.Windows.Shapes.Path
-  {
-   Data = Geometry.Parse("M3.75,3.75 L16.25,16.25 M16.25,3.75 L3.75,16.25"),
-   Stroke = Foreground, StrokeThickness = 1.875
-  });
-  close.Content = glyph;
+  var chrome = new DockPanel { Height = 36, Margin = new Thickness(16, 8, 8, 6) };
+  var close = SetupHeader.CreateCloseButton("Close");
   close.Click += (_, _) => Close();
   DockPanel.SetDock(close, Dock.Right);
   chrome.Children.Add(close);
 
   var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-  brand.Children.Add(new Image
-  {
-   Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Syphon.Setup;component/Brand/cleanup-reference.png")),
-   Width = 26, Height = 24
-  });
-  var caption = Text("Browser setup", "#EEEAF2");
-  caption.FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Chivo Cleanup Header");
+  brand.Children.Add(SetupHeader.CreateLogo());
+  var caption = Text("Browser setup", "#EEEAF2", 12.5);
+  caption.FontWeight = FontWeights.Bold;
+  caption.LineHeight = double.NaN;
+  caption.VerticalAlignment = VerticalAlignment.Center;
+  caption.FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Chivo");
   caption.Margin = new Thickness(9, 0, 0, 0);
   brand.Children.Add(caption);
   chrome.Children.Add(brand);
@@ -72,83 +59,101 @@ internal sealed class BrowserSetupWindow : Window
   DockPanel.SetDock(chrome, Dock.Top);
   layout.Children.Add(chrome);
 
-  var panel = new StackPanel { Margin = new Thickness(20, 12, 20, 0) };
-  layout.Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-  var heading = Text("Choose your browser", "#EEEAF2");
-  heading.FontWeight = FontWeights.Bold;
-  panel.Children.Add(heading);
-
-  var browsers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-  panel.Children.Add(new SetupWovenWell
+  var folder = Path.Combine(root, "extensions");
+  var status = new TextBlock { Foreground = Brush("#B4AFB9"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 2, 2, 0), Visibility = Visibility.Collapsed };
+  System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
+  void Report(string message) { status.Text = message; status.Visibility = Visibility.Visible; }
+  void Copy(string value, string confirmation)
   {
-   CornerRadius = new CornerRadius(18), Padding = new Thickness(5),
-   Margin = new Thickness(0, 8, 0, 12), Child = browsers
-  });
-  var chromeButton = Action("Chrome", double.NaN, 39, 8);
-  var edgeButton = Action("Edge", double.NaN, 39, 8);
-  chromeButton.FontSize = edgeButton.FontSize = 14;
-  chromeButton.Margin = new Thickness(0, 0, 2.5, 0);
-  edgeButton.Margin = new Thickness(2.5, 0, 0, 0);
-  browsers.Children.Add(chromeButton);
-  browsers.Children.Add(edgeButton);
-  var address = Text("", "#C2BAFF", 13);
-  address.FontFamily = new FontFamily("Consolas");
-  var status = Text("", "#C5BDCE", 12);
-  status.Visibility = Visibility.Collapsed;
+   try { Clipboard.SetText(value); Report(confirmation); }
+   catch (System.Runtime.InteropServices.ExternalException) { Report("The clipboard is busy. Try again."); }
+  }
+
+  // Dock: Back to Setup
+  var dock = new Border { Height = 48, CornerRadius = new CornerRadius(24), Background = Brush("#0B0B0D"), Padding = new Thickness(6), Margin = new Thickness(8, 6, 8, 8) };
+  var back = new Button { Style = (Style)Application.Current.FindResource("PillPrimary"), Content = "Back to Setup", Padding = new Thickness(22, 0, 22, 0), HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
+  back.Click += (_, _) => Close();
+  dock.Child = back;
+  DockPanel.SetDock(dock, Dock.Bottom);
+  layout.Children.Add(dock);
+
+  var panel = new StackPanel();
+  var well = new SetupWovenWell { CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 12, 8, 4), Margin = new Thickness(8, 0, 8, 0), Child = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
+  layout.Children.Add(well);
+  panel.Children.Add(new TextBlock { Style = (Style)Application.Current.FindResource("CrownHeading"), Text = "Connect your browser", Margin = new Thickness(0, 0, 8, 8) });
+
+  // Chrome | Edge switch
+  var switchGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+  panel.Children.Add(new Border { CornerRadius = new CornerRadius(16), Background = Brush("#0B0B0D"), Padding = new Thickness(3), Margin = new Thickness(0, 0, 8, 8), Child = switchGrid });
+  Button Segment(string label)
+  {
+   var segment = new Button { Style = (Style)Application.Current.FindResource("Pill"), Content = label, Height = 26, FontSize = 11.5 };
+   switchGrid.Children.Add(segment);
+   return segment;
+  }
+  var chromeButton = Segment("Chrome");
+  var edgeButton = Segment("Edge");
+  var address = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 11.5, Foreground = Brush("#C2BAFF"), VerticalAlignment = VerticalAlignment.Center };
   var selectedEdge = false;
   void SelectBrowser(bool edge)
   {
    selectedEdge = edge;
    address.Text = edge ? "edge://extensions" : "chrome://extensions";
-   chromeButton.Style = (Style)Application.Current.FindResource(edge ? "PillGhost" : "PillPrimary");
-   edgeButton.Style = (Style)Application.Current.FindResource(edge ? "PillPrimary" : "PillGhost");
+   foreach (var (button, on) in new[] { (chromeButton, !edge), (edgeButton, edge) })
+   {
+    button.Background = on ? Brush("#338F85F0") : Brushes.Transparent;
+    button.Foreground = on ? Brush("#E4DEFC") : Brush("#B4AFB9");
+   }
   }
   SelectBrowser(false);
   chromeButton.Click += (_, _) => SelectBrowser(false);
   edgeButton.Click += (_, _) => SelectBrowser(true);
 
-  void Report(string message)
+  // Step cards
+  StackPanel Step(string number, string title, string? detail)
   {
-   status.Text = message;
-   status.Visibility = Visibility.Visible;
-  }
-
-  StackPanel Step(string number, string instruction, bool divider = true, double fontSize = 14)
-  {
-   var row = new DockPanel { Margin = new Thickness(12, 0, 0, 0) };
-   var marker = Text(number + ".", "#C5BDCE");
-   marker.Width = 16;
-   marker.VerticalAlignment = VerticalAlignment.Top;
-   marker.Margin = new Thickness(0, 8, 0, 0);
-   DockPanel.SetDock(marker, Dock.Left);
-   row.Children.Add(marker);
-   var content = new StackPanel();
-   var copy = Text(instruction, "#C5BDCE", fontSize);
-   TextOptions.SetTextFormattingMode(copy, TextFormattingMode.Display);
-   content.Children.Add(copy);
-   row.Children.Add(new Border
-   {
-    Child = content, Padding = new Thickness(8), BorderBrush = Brush("#24FFFFFF"),
-    BorderThickness = divider ? new Thickness(0, 0, 0, 1) : new Thickness(0)
-   });
-   panel.Children.Add(row);
+   var card = new Border { CornerRadius = new CornerRadius(14), Background = (Brush)Application.Current.FindResource("CrownCard"), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 8, 7) };
+   var grid = new Grid();
+   grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+   grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+   var badge = new Grid { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 11, 0) };
+   badge.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Brush("#338F85F0") });
+   badge.Children.Add(new TextBlock { Text = number, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brush("#D9D3FF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+   grid.Children.Add(badge);
+   var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+   content.Children.Add(new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = Brush("#EEEAF2"), TextWrapping = TextWrapping.Wrap });
+   if (detail is not null) content.Children.Add(new TextBlock { Text = detail, FontSize = 10.5, LineHeight = 15, Foreground = Brush("#B4AFB9"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) });
+   Grid.SetColumn(content, 1);
+   grid.Children.Add(content);
+   card.Child = grid;
+   panel.Children.Add(card);
    return content;
   }
+  Button Small(string label)
+  {
+   var button = new Button { Style = (Style)Application.Current.FindResource("PillSmall"), Content = label };
+   return button;
+  }
 
-  var first = Step("1", "Open the extensions page in your browser.");
-  var addressRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-  var copyAddress = Action("Copy address");
+  var first = Step("1", "Open the extensions page", null);
+  var addressRow = new Border { CornerRadius = new CornerRadius(10), Background = Brush("#0B0B0D"), Padding = new Thickness(10, 4, 4, 4), Margin = new Thickness(0, 7, 0, 0) };
+  var addressGrid = new Grid();
+  addressGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+  addressGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+  var copyAddress = Small("Copy address");
+  copyAddress.Height = 24; copyAddress.FontSize = 10.5;
   copyAddress.Click += (_, _) => Copy(address.Text, "Address copied.");
-  DockPanel.SetDock(copyAddress, Dock.Right);
-  addressRow.Children.Add(copyAddress);
-  addressRow.Children.Add(address);
+  Grid.SetColumn(copyAddress, 1);
+  addressGrid.Children.Add(address);
+  addressGrid.Children.Add(copyAddress);
+  addressRow.Child = addressGrid;
   first.Children.Add(addressRow);
-  Step("2", "Turn on Developer mode.");
-  var third = Step("3", "Choose Load unpacked and select the Syphon extension folder.", false, 13);
+
+  Step("2", "Turn on Developer mode", "Use the switch at the top right of the page.");
+  var third = Step("3", "Choose Load unpacked", "Select the Syphon extension folder.");
   var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
   third.Children.Add(actions);
-  var folder = Path.Combine(root, "extensions");
-  var openFolder = Action("Open extension folder");
+  var openFolder = Small("Open extension folder");
   openFolder.Margin = new Thickness(0, 0, 6, 0);
   openFolder.Click += (_, _) =>
   {
@@ -159,21 +164,15 @@ internal sealed class BrowserSetupWindow : Window
    }
    catch (Exception ex) { Report(ex.Message); }
   };
-  var copyFolder = Action("Copy folder path");
+  var copyFolder = Small("Copy folder path");
   copyFolder.Click += (_, _) => Copy(folder, "Folder path copied.");
   actions.Children.Add(openFolder);
   actions.Children.Add(copyFolder);
 
-  void Copy(string value, string confirmation)
-  {
-   try { Clipboard.SetText(value); Report(confirmation); }
-   catch (System.Runtime.InteropServices.ExternalException) { Report("The clipboard is busy. Try again."); }
-  }
-
   var distribution = BrowserDistribution.Load(root);
   if (distribution.ChromeExtensionId is not null || distribution.EdgeExtensionId is not null)
   {
-   var store = Action("Open browser store listing");
+   var store = Small("Open browser store listing");
    store.HorizontalAlignment = HorizontalAlignment.Left;
    store.Click += (_, _) =>
    {
@@ -185,17 +184,8 @@ internal sealed class BrowserSetupWindow : Window
    panel.Children.Add(store);
   }
   panel.Children.Add(status);
-  var back = Action("Back to Setup", double.NaN, 34, 8);
-  back.Style = (Style)Application.Current.FindResource("PillPrimary");
-  back.IsCancel = true;
-  back.HorizontalAlignment = HorizontalAlignment.Right;
-  back.Click += (_, _) => Close();
-  panel.Children.Add(new Border
-  {
-   Child = back, Margin = new Thickness(0, 19, 0, 0), Padding = new Thickness(0, 10, 0, 12),
-   BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(0)
-  });
  }
+
 
  private static Button Action(string label, double width = double.NaN, double height = 34, int radius = 2, bool woven = false)
  {

@@ -8,6 +8,7 @@ public partial class SetupCleanupView : UserControl
     public SetupCleanupView() { InitializeComponent(); Rail.Set(["Review", "Clean up", "Finish"], 0); }
     internal Button CleanupButton => CleanupAction;
     internal Button ContinueAction => ContinueButton;
+    internal Button SkipButton => SkipAction;
     internal Button CloseAction => Header.CloseButton;
     internal Button CancelAction => CancelButton;
     internal void ShowEntries(IEnumerable<CleanupRegistration> entries)
@@ -23,7 +24,7 @@ public partial class SetupCleanupView : UserControl
         Receipt.Visibility = Visibility.Visible;
         Rail.Set(["Review", "Clean up", "Finish"], 2);
         Failure.Visibility = Visibility.Collapsed;
-        RemovedCount.Text = $"{count} broken {(count == 1 ? "record" : "records")} removed";
+        RemovedCount.Text = $"Cleaned {count} broken setup {(count == 1 ? "entry" : "entries")}. No folders or personal files were deleted. Other installations and development connections were left intact.";
         ContinueButton.Focus();
     }
     internal void ShowError(string message)
