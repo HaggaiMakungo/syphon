@@ -310,7 +310,7 @@ async fn behaving(total: u64, change: impl FnOnce(&mut Behavior)) -> Server {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_busy_server_waits_without_holding_a_slot_then_completes() {
     let d = temp("retry");
-    let slow = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: Duration::from_millis(1500), retry_maximum_delay: Duration::from_secs(2), segmentation_threshold: MB, ..options() };
+    let slow = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: Duration::from_secs(5), retry_maximum_delay: Duration::from_secs(6), segmentation_threshold: MB, ..options() };
     let c = Coordinator::open(&d.join("store"), slow).await.unwrap();
     // Segmented, so one range past byte 0 meets the 503.
     let busy = behaving(3 * MB, |b| b.fail_503 = 1).await;
@@ -364,6 +364,8 @@ async fn an_untrusted_secure_connection_is_not_retried() {
             let _ = stream.write_all(b"HTTP/1.1 400 Bad Request
 
 ");
+            // Closing with unread bytes would reset the connection instead.
+            while stream.read(&mut [0; 1024]).is_ok_and(|n| n > 0) {}
         }
     });
     let id = c.add(&url, &d.join("a.bin"), false).unwrap().id;
