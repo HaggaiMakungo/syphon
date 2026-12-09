@@ -339,31 +339,30 @@
     <Setter Property="Background" Value="#141318" />
   </Style>
   <Style Selector="ComboBox.weave /template/ Border#PopupBorder">
-    <Setter Property="Background" Value="#141318" />
-    <Setter Property="BorderBrush" Value="#18ffffff" />
+    <Setter Property="Background" Value="#252528" />
+    <Setter Property="BorderBrush" Value="#1cffffff" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BoxShadow" Value="0 8 20 0 #b0000000" />
     <Setter Property="Padding" Value="4" />
     <Setter Property="ctrl:RoundedClip.Enabled" Value="True" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="10,6" />
     <Setter Property="Margin" Value="0,1" />
-    <Setter Property="Foreground" Value="#b0a8be" />
+    <Setter Property="Foreground" Value="#e8e4ee" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="3,0,0,0" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#14ffffff" />
     <Setter Property="Foreground" Value="#eeeaf2" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#248f85f0" />
-    <Setter Property="BorderBrush" Value="#8f85f0" />
-    <Setter Property="Foreground" Value="#eeeaf2" />
+    <Setter Property="Background" Value="#338f85f0" />
+    <Setter Property="Foreground" Value="#e4defc" />
   </Style>
   <Style Selector="ComboBox.weave ComboBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#328f85f0" />
@@ -373,16 +372,16 @@
 
   <!-- Etched Dark Context Menus -->
   <Style Selector="MenuFlyoutPresenter">
-    <Setter Property="Background" Value="#141318" />
-    <Setter Property="BorderBrush" Value="#18ffffff" />
+    <Setter Property="Background" Value="#252528" />
+    <Setter Property="BorderBrush" Value="#1cffffff" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Padding" Value="4" />
   </Style>
   <Style Selector="MenuFlyoutPresenter MenuItem">
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Foreground" Value="#dad4e6" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Foreground" Value="#e8e4ee" />
+    <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="MenuFlyoutPresenter MenuItem:pointerover /template/ Border#PART_LayoutRoot">
     <Setter Property="Background" Value="#16ffffff" />
@@ -578,6 +577,8 @@
   <Style Selector="Button.chip">
     <Setter Property="Height" Value="26" />
     <Setter Property="Padding" Value="11,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="CornerRadius" Value="99" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />

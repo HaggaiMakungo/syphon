@@ -200,6 +200,12 @@ public partial class AddDownloadDialog : DialogWindow
         InspectButton.Content = "Inspect qualities";
     }
 
+    private void OnAdvancedToggleClicked(object? sender, RoutedEventArgs e)
+    {
+        AdvancedBody.IsVisible = !AdvancedBody.IsVisible;
+        AdvancedChevron.RenderTransform = AdvancedBody.IsVisible ? new Avalonia.Media.RotateTransform(180) : null;
+    }
+
     private void OnSampleLinkClicked(object? sender, RoutedEventArgs e) =>
         UrlBox.Text = "https://proof.ovh.net/files/1Mb.dat";
 

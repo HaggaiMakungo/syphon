@@ -190,28 +190,30 @@
       </Border>
 
       <!-- Direct File Advanced Options -->
-      <Expander x:Name="AdvancedExpander"
-                Header="Advanced options"
-                Classes="advanced"
-                IsExpanded="False"
-                Foreground="{StaticResource TextMutedBrush}"
-                FontSize="12.5">
-        <StackPanel Spacing="10" Margin="0,8,0,0">
-          <CheckBox x:Name="SingleConnectionCheck"
-                    Content="Use a single connection (disable segmented transfer)"
-                    FontSize="12.5"
-                    Foreground="{StaticResource TextPrimaryBrush}" />
-          <StackPanel Spacing="4">
-            <TextBlock Text="Expected SHA-256 checksum (optional)"
-                       FontSize="12"
-                       FontWeight="SemiBold"
-                       Foreground="{StaticResource TextPrimaryBrush}" />
-            <Border Classes="field" Height="31" Padding="12,0">
-              <TextBox x:Name="ExpectedSha256Box" Watermark="64-character SHA-256 hex digest" />
-            </Border>
+      <Border x:Name="AdvancedExpander" Classes="solid-card" Padding="14,4">
+        <StackPanel>
+          <Button x:Name="AdvancedHeader" Background="Transparent" BorderThickness="0" Padding="0,8" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Stretch" Cursor="Hand" Click="OnAdvancedToggleClicked">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Advanced options" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" />
+              <Path x:Name="AdvancedChevron" Grid.Column="1" Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource Muted}"
+                    StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 2,4 L 6,8 L 10,4" />
+            </Grid>
+          </Button>
+          <StackPanel x:Name="AdvancedBody" Spacing="10" Margin="0,2,0,10" IsVisible="False">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Use a single connection (disable segmented transfer)" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
+              <ToggleSwitch x:Name="SingleConnectionCheck" Grid.Column="1" Classes="weave" />
+            </Grid>
+            <StackPanel Spacing="6">
+              <TextBlock Text="Expected SHA-256 checksum (optional)" FontSize="11" FontWeight="Bold" Foreground="#8d8793" />
+              <Border Classes="field" Height="31" Padding="12,0">
+                <TextBox x:Name="ExpectedSha256Box" Watermark="64-character SHA-256 hex digest" />
+              </Border>
+            </StackPanel>
           </StackPanel>
         </StackPanel>
-      </Expander>
+      </Border>
 
       <TextBlock x:Name="ErrorText"
                  IsVisible="False"
