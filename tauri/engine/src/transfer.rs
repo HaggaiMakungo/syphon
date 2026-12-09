@@ -6,6 +6,7 @@ use crate::{
     backoff, check_status, client, encoding_ok, net_error, parse_content_range, plan_segments, probe, send, strong_etag, validate_url, Attempt, Block,
     DownloadError, Failure, Options, Probe, Segment,
 };
+use base64::Engine as _;
 use futures_util::StreamExt;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub struct Checkpoint {
     pub committed: u64,
     pub blocks: Vec<Block>,
     pub segments: Vec<Segment>,
+    /// SHA-256 the server declared for the whole file, as lower-case hex.
+    pub server_sha256: Option<String>,
 }
 
 pub trait Sink: Send + Sync {
@@ -179,6 +182,20 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// `TryParseSha256DigestHeader`: `Repr-Digest`, then the older `Digest`.
+pub(crate) fn declared_sha256(response: &Response) -> Option<String> {
+    ["repr-digest", "digest"].iter().flat_map(|name| response.headers().get_all(*name)).filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).find_map(|entry| {
+        let (algorithm, value) = entry.trim().split_once('=')?;
+        if !algorithm.trim().eq_ignore_ascii_case("sha-256") {
+            return None;
+        }
+        let value = value.trim();
+        let value = value.strip_prefix(':').and_then(|v| v.strip_suffix(':')).unwrap_or(value);
+        let bytes = base64::engine::general_purpose::STANDARD.decode(value).ok()?;
+        (bytes.len() == 32).then(|| hex::encode(bytes))
+    })
+}
+
 fn cancelled() -> DownloadError {
     DownloadError::new(Failure::Cancelled, "Cancelled. Unfinished data is retained.")
 }
@@ -222,7 +239,7 @@ pub async fn transfer(url: &str, part: &Path, from: Checkpoint, opts: &Options, 
             p = probe(&client, url, opts) => p?,
         };
         match probed {
-            Probe::Ranged { total, etag, effective_url } if opts.connections > 1 && total >= opts.segmentation_threshold => {
+            Probe::Ranged { total, etag, effective_url, digest } if opts.connections > 1 && total >= opts.segmentation_threshold => {
                 let segments = plan_segments(total, (opts.connections as u64).min(total))
                     .into_iter()
                     .enumerate()
@@ -232,7 +249,7 @@ pub async fn transfer(url: &str, part: &Path, from: Checkpoint, opts: &Options, 
                 for segment in &segments {
                     let _ = std::fs::remove_file(segment_path(part, segment.index));
                 }
-                tracker.update(|c| *c = Checkpoint { etag: Some(etag), effective_url: Some(effective_url), total: Some(total), segments, ..Checkpoint::default() })?;
+                tracker.update(|c| *c = Checkpoint { etag: Some(etag), effective_url: Some(effective_url), total: Some(total), segments, server_sha256: digest, ..Checkpoint::default() })?;
                 segmented(&client, part, &tracker, opts, &cancel).await?;
             }
             Probe::Ranged { .. } => single(&client, url, part, &tracker, None, opts, &cancel).await?,
@@ -310,8 +327,8 @@ async fn single_attempt(client: &Client, url: &str, part: &Path, tracker: &Track
         let total = response.content_length();
         // Whatever was at the part path predates this attempt.
         std::fs::File::create(part)?;
-        let (etag, effective) = (strong_etag(&response), response.url().to_string());
-        tracker.update(|c| *c = Checkpoint { etag, effective_url: Some(effective), total, ..Checkpoint::default() })?;
+        let (etag, effective, server_sha256) = (strong_etag(&response), response.url().to_string(), declared_sha256(&response));
+        tracker.update(|c| *c = Checkpoint { etag, effective_url: Some(effective), total, server_sha256, ..Checkpoint::default() })?;
         tracker.received.store(0, Ordering::Relaxed);
         total
     };

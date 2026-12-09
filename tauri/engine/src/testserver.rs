@@ -18,10 +18,14 @@ pub struct Behavior {
     /// Answer the first N ranged requests past byte 0 with 503.
     pub fail_503: u64,
     pub retry_after: Option<u64>,
+    /// Sent as the `Repr-Digest` header.
+    pub repr_digest: Option<String>,
+    /// Pause between 64 KiB body chunks, to keep a transfer in flight.
+    pub chunk_delay: Option<std::time::Duration>,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None }
     }
 }
 
@@ -132,6 +136,9 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     if status == 206 {
         headers.push_str(&format!("Content-Range: bytes {from}-{to}/{}\r\n", b.total));
     }
+    if let Some(digest) = &b.repr_digest {
+        headers.push_str(&format!("Repr-Digest: {digest}\r\n"));
+    }
     headers.push_str("\r\n");
     stream.write_all(headers.as_bytes()).await?;
 
@@ -161,6 +168,9 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
         stream.write_all(&buf[..chunk as usize]).await?;
         served.fetch_add(chunk, Ordering::Relaxed);
         sent += chunk;
+        if let Some(delay) = b.chunk_delay {
+            tokio::time::sleep(delay).await;
+        }
     }
     stream.flush().await?;
     stream.shutdown().await?;

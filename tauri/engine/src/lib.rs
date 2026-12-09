@@ -104,7 +104,7 @@ pub struct Outcome {
 }
 
 enum Probe {
-    Ranged { total: u64, etag: String, effective_url: String },
+    Ranged { total: u64, etag: String, effective_url: String, digest: Option<String> },
     Stream(Response),
 }
 
@@ -244,7 +244,8 @@ async fn probe(client: &Client, url: &str, opts: &Options) -> Result<Probe, Down
                     let length = resp.content_length();
                     match (range, etag) {
                         (Some((0, 0, total)), Some(etag)) if encoding_ok(&resp) && length == Some(1) && total > 0 => {
-                            Ok(Probe::Ranged { total, etag, effective_url: resp.url().to_string() })
+                            let digest = transfer::declared_sha256(&resp);
+                            Ok(Probe::Ranged { total, etag, effective_url: resp.url().to_string(), digest })
                         }
                         // Ranges without a strong validator cannot be trusted for resume: fetch plainly.
                         _ => Ok(Probe::Stream(send(client, url, None, None, opts).await?)),

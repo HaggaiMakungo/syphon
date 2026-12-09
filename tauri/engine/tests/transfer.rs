@@ -185,3 +185,23 @@ async fn sink_error_stops_the_transfer() {
 fn joined_len(part: &Path) -> u64 {
     std::fs::read_dir(part.parent().unwrap()).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum()
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_servers_sha256_header_is_captured() {
+    // base64 of 32 bytes of 0xAB, in the structured-field form and the legacy one.
+    let encoded = "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s=";
+    let expected = "ab".repeat(32);
+    for (name, header, connections, wanted) in [
+        ("digest-segments", format!("sha-512=:AAAA:, sha-256=:{encoded}:"), 4usize, Some(expected.clone())),
+        ("digest-single", format!("SHA-256={encoded}"), 1, Some(expected.clone())),
+        ("digest-short", "sha-256=:AAAA:".to_string(), 1, None),
+    ] {
+        let mut behavior = Behavior::new(2 * MB);
+        behavior.repr_digest = Some(header);
+        let server = start(behavior, 0).await;
+        let part = part(name);
+        let sink = Arc::new(Recorder::new(&part));
+        let done = run(&server.url(), &part, Checkpoint::default(), &Options { connections, ..fast() }, &sink).await.unwrap();
+        assert_eq!(done.server_sha256, wanted, "{name}");
+    }
+}
