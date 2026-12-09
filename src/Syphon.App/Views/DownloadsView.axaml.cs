@@ -84,8 +84,16 @@ public partial class DownloadsView : UserControl
     {
         viewModel?.Refresh();
         var hero = viewModel?.Hero;
-        HeroGraph.Show(hero?.History ?? [], 0.1, hero is { IsRunning: false });
+        HeroGraph.Show(hero?.History ?? [], hero is { IsRunning: true });
     }
+
+    private void OnTwistClicked(object? sender, RoutedEventArgs e)
+    {
+        if (ItemFromSender(sender) is { } item)
+            item.IsExpanded = !item.IsExpanded;
+    }
+
+    private void OnPasteHintClicked(object? sender, RoutedEventArgs e) => LinkBox.Focus();
 
     private void OnChipClicked(object? sender, RoutedEventArgs e)
     {
@@ -116,7 +124,7 @@ public partial class DownloadsView : UserControl
         // The page title gives way when the window is at its smallest.
         TitleText.IsVisible = finalSize.Width >= 600;
         Classes.Set("compact", finalSize.Width < 600);
-        HeroCard.Height = finalSize.Height < 330 ? 112 : 150;
+        HeroCard.Height = finalSize.Height < 330 ? 132 : 168;
         return base.ArrangeOverride(finalSize);
     }
 

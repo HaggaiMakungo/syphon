@@ -59,13 +59,10 @@ public partial class BrowserConnectionDialog : DialogWindow
         var address = selectedEdge ? "edge://extensions" : "chrome://extensions";
 
         StepsTitle.Text = $"{browser} setup";
-        Step1Text.Text = $"1. Open {address} in your browser.";
         AddressText.Text = address;
 
-        ChromeButton.Classes.Set("weave-primary", !selectedEdge);
-        ChromeButton.Classes.Set("weave-matte", selectedEdge);
-        EdgeButton.Classes.Set("weave-primary", selectedEdge);
-        EdgeButton.Classes.Set("weave-matte", !selectedEdge);
+        ChromeButton.Classes.Set("selected", !selectedEdge);
+        EdgeButton.Classes.Set("selected", selectedEdge);
     }
 
     private void OnChromeClicked(object? sender, RoutedEventArgs e)

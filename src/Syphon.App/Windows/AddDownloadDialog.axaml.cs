@@ -200,6 +200,9 @@ public partial class AddDownloadDialog : DialogWindow
         InspectButton.Content = "Inspect qualities";
     }
 
+    private void OnSampleLinkClicked(object? sender, RoutedEventArgs e) =>
+        UrlBox.Text = "https://proof.ovh.net/files/1Mb.dat";
+
     private void OnUrlTextChanged(object? sender, TextChangedEventArgs e)
     {
         var raw = UrlBox.Text?.Trim() ?? "";
@@ -216,6 +219,7 @@ public partial class AddDownloadDialog : DialogWindow
         FilenameContainer.IsVisible = validUri && !isCollectionMode;
         // The rest of the form unfolds once there is a link to work with.
         FolderContainer.IsVisible = validUri;
+        SampleHint.IsVisible = !validUri;
         DownloadNowButton.IsEnabled = validUri;
         AddPausedButton.IsEnabled = validUri;
 

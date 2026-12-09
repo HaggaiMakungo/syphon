@@ -55,34 +55,22 @@
       <StackPanel Spacing="10">
         <!-- Downloads & Behavior Card -->
         <TextBlock Classes="section" Text="Downloads &amp; behavior" />
-        <Border Classes="solid-card">
-          <StackPanel Spacing="12">
+        <Border Classes="solid-card" Padding="14,2">
+          <StackPanel Spacing="0">
 
-            <StackPanel Spacing="4">
-              <TextBlock Text="Default save folder"
-                         FontSize="13"
-                         FontWeight="Bold"
-                         Foreground="{StaticResource TextPrimaryBrush}" />
-              <TextBlock x:Name="SaveFolderText"
-                         FontSize="11"
-                         FontFamily="Consolas"
-                         Foreground="{StaticResource Muted}"
-                         TextTrimming="CharacterEllipsis" />
-              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                <Button Classes="pill"
-                        Content="Choose folder…"
-                        Click="OnChooseFolderClicked" />
-                <Button x:Name="ResetFolderButton"
-                        Classes="pill"
-                        Content="Use default folder"
-                        Click="OnResetFolderClicked" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
+                <TextBlock Text="Default save folder" FontSize="13" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock x:Name="SaveFolderText" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
               </StackPanel>
-            </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="ResetFolderButton" Classes="pill" Content="Use default" Click="OnResetFolderClicked" />
+                <Button Classes="pill" Content="Choose folder…" Click="OnChooseFolderClicked" />
+              </StackPanel>
+            </Grid>
 
-            <Border Height="1" Background="#10ffffff" />
-
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Show completion dialog"
                            FontSize="13"
                            FontWeight="Bold"
@@ -99,8 +87,8 @@
                             IsCheckedChanged="OnToggleChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Minimize to the system tray"
                            FontSize="13"
                            FontWeight="Bold"
@@ -117,8 +105,8 @@
                             IsCheckedChanged="OnToggleChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Use a single connection by default"
                            FontSize="13"
                            FontWeight="Bold"
@@ -135,13 +123,13 @@
                             IsCheckedChanged="OnToggleChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Duplicate downloads"
                            FontSize="13"
                            FontWeight="Bold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="Choose what happens when a link or filename already exists"
+                <TextBlock Text="What happens when a link or filename already exists"
                            FontSize="11"
                            Foreground="{StaticResource Muted}"
                            TextWrapping="Wrap" />
@@ -149,7 +137,7 @@
               <ComboBox x:Name="DuplicateActionBox"
                         Grid.Column="1"
                         Classes="weave"
-                        Width="220"
+                        Width="171"
                         VerticalAlignment="Center"
                         SelectionChanged="OnDuplicateActionChanged" />
             </Grid>
@@ -158,16 +146,16 @@
 
         <!-- Transfer Performance Card -->
         <TextBlock Classes="section" Text="Transfer performance" />
-        <Border Classes="solid-card">
-          <StackPanel Spacing="12">
+        <Border Classes="solid-card" Padding="14,2">
+          <StackPanel Spacing="0">
 
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Connections per file"
                            FontSize="13"
                            FontWeight="Bold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="Dynamic work-stealing splits large files across parallel streams"
+                <TextBlock Text="Splits large files across parallel streams"
                            FontSize="11"
                            Foreground="{StaticResource Muted}"
                            TextWrapping="Wrap" />
@@ -179,13 +167,13 @@
                        SelectionChanged="OnPerformanceSelectionChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Concurrent downloads"
                            FontSize="13"
                            FontWeight="Bold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="Maximum active transfers running at the same time"
+                <TextBlock Text="Most transfers running at the same time"
                            FontSize="11"
                            Foreground="{StaticResource Muted}"
                            TextWrapping="Wrap" />
@@ -197,8 +185,8 @@
                        SelectionChanged="OnPerformanceSelectionChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,Auto,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+            <Border Height="1" Background="#10ffffff" /><Grid ColumnDefinitions="*,Auto,Auto" Margin="0,10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="1">
                 <TextBlock Text="Global speed limit (KB/s)"
                            FontSize="13"
                            FontWeight="Bold"

@@ -6,16 +6,28 @@
                     Width="540">
   <local:DialogWindow.BodyContent>
     <StackPanel Spacing="12">
-      <StackPanel Spacing="6">
-        <TextBlock Text="Download link"
-                   FontSize="12"
-                   FontWeight="SemiBold"
-                   Foreground="{StaticResource TextPrimaryBrush}" />
-        <TextBox x:Name="UrlBox"
-                 Classes="weave"
-                 Watermark="https://example.com/file.iso, video, playlist, or Spotify link"
-                 TextChanged="OnUrlTextChanged" />
-      </StackPanel>
+      <Border Classes="solid-card" Padding="14,12">
+        <StackPanel Spacing="10">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Download link" FontSize="11" FontWeight="Bold" Foreground="#8d8793" />
+            <Border Classes="field" Height="31" Padding="12,0,5,0">
+              <Grid ColumnDefinitions="Auto,*">
+                <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0"
+                      Stroke="{StaticResource Muted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                      Data="M 9,15 L 15,9 M 10,6 L 12,4 A 4,4 0 0 1 18,10 L 16,12 M 14,18 L 12,20 A 4,4 0 0 1 6,14 L 8,12" />
+                <TextBox x:Name="UrlBox"
+                         Grid.Column="1"
+                         Watermark="https://example.com/file.iso, video, playlist, or Spotify link"
+                         TextChanged="OnUrlTextChanged" />
+              </Grid>
+            </Border>
+          </StackPanel>
+          <StackPanel x:Name="SampleHint" Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Direct file, video, playlist or Spotify link" FontSize="12" VerticalAlignment="Center" />
+            <Button Classes="pill" Content="Try a sample link" Click="OnSampleLinkClicked" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
 
       <!-- Video / Media Options (shown when URL is a supported video page) -->
       <Border x:Name="MediaOptionsPanel"
@@ -157,36 +169,30 @@
         </Grid>
       </Border>
 
-      <StackPanel x:Name="FolderContainer" Spacing="6" IsVisible="False">
-        <TextBlock Text="Save to folder"
-                   FontSize="12"
-                   FontWeight="SemiBold"
-                   Foreground="{StaticResource TextPrimaryBrush}" />
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBox x:Name="FolderBox"
-                   Grid.Column="0"
-                   Margin="0,0,8,0"
-                   Classes="weave" />
-          <Button Grid.Column="1"
-                  Classes="weave weave-matte"
-                  Content="Browse…"
-                  Click="OnBrowseClicked" />
-        </Grid>
-      </StackPanel>
-
-      <StackPanel x:Name="FilenameContainer" Spacing="6">
-        <TextBlock Text="Filename (optional)"
-                   FontSize="12"
-                   FontWeight="SemiBold"
-                   Foreground="{StaticResource TextPrimaryBrush}" />
-        <TextBox x:Name="FilenameBox"
-                 Classes="weave"
-                 Watermark="Auto-detected from URL or video title" />
-      </StackPanel>
+      <Border x:Name="FolderContainer" Classes="solid-card" Padding="14,12" IsVisible="False">
+        <StackPanel Spacing="12">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Save to folder" FontSize="11" FontWeight="Bold" Foreground="#8d8793" />
+            <Grid ColumnDefinitions="*,Auto">
+              <Border Classes="field" Height="31" Padding="12,0">
+                <TextBox x:Name="FolderBox" />
+              </Border>
+              <Button Grid.Column="1" Classes="pill" Margin="8,0,0,0" Content="Browse…" Click="OnBrowseClicked" />
+            </Grid>
+          </StackPanel>
+          <StackPanel x:Name="FilenameContainer" Spacing="6">
+            <TextBlock Text="Filename (optional)" FontSize="11" FontWeight="Bold" Foreground="#8d8793" />
+            <Border Classes="field" Height="31" Padding="12,0">
+              <TextBox x:Name="FilenameBox" Watermark="Auto-detected from URL or video title" />
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </Border>
 
       <!-- Direct File Advanced Options -->
       <Expander x:Name="AdvancedExpander"
                 Header="Advanced options"
+                Classes="advanced"
                 IsExpanded="False"
                 Foreground="{StaticResource TextMutedBrush}"
                 FontSize="12.5">
@@ -200,9 +206,9 @@
                        FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{StaticResource TextPrimaryBrush}" />
-            <TextBox x:Name="ExpectedSha256Box"
-                     Classes="weave"
-                     Watermark="64-character SHA-256 hex digest" />
+            <Border Classes="field" Height="31" Padding="12,0">
+              <TextBox x:Name="ExpectedSha256Box" Watermark="64-character SHA-256 hex digest" />
+            </Border>
           </StackPanel>
         </StackPanel>
       </Expander>

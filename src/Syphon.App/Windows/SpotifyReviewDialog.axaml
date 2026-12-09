@@ -4,216 +4,97 @@
                   xmlns:ctrl="using:Syphon.App.Controls"
                   x:Class="Syphon.App.Windows.SpotifyReviewDialog"
                   Title="Review Spotify tracks"
-                  Width="780">
+                  Width="640">
   <win:DialogWindow.BodyContent>
-    <Grid ColumnDefinitions="228,*" Height="430">
-      <!-- Left Queue: Silk Weave Well with Etched Split-Accent Track Rows -->
-      <Border Grid.Column="0"
-              Classes="solid-card"
-              CornerRadius="12"
-              Padding="10"
-              Margin="0,0,14,0">
-        <Grid RowDefinitions="Auto,*">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,0,2,8">
-            <TextBlock Grid.Column="0"
-                       Text="TRACKS TO REVIEW"
-                       FontSize="10.5"
-                       FontWeight="Bold"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       VerticalAlignment="Center" />
-            <Border Grid.Column="1"
-                    Background="#288f85f0"
-                    BorderBrush="#55c2baff"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="7,2">
-              <TextBlock x:Name="RemainingBadgeText"
-                         Text="0"
-                         FontSize="11"
-                         FontWeight="SemiBold"
-                         Foreground="{StaticResource AccentLavenderSoftBrush}" />
-            </Border>
-          </Grid>
+    <Grid ColumnDefinitions="200,*" Height="360">
+      <!-- Left: queue -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*" Margin="0,0,14,0">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="2,0,0,8">
+          <TextBlock Text="TRACKS TO REVIEW" FontSize="10.5" FontWeight="Bold" Foreground="#8d8793" VerticalAlignment="Center" />
+          <Border Background="#248f85f0" CornerRadius="99" Padding="7,1">
+            <TextBlock x:Name="RemainingBadgeText" Text="0" FontSize="10.5" FontWeight="Bold" Foreground="#cfc8ff" />
+          </Border>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="TrackQueueList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="win:ReviewQueueEntry">
+                <Button Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,4"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Cursor="Hand"
+                        Click="OnQueueTrackClicked">
+                  <Border CornerRadius="12" Padding="10,8" Background="{Binding RowBackground}"
+                          BorderThickness="1" BorderBrush="{Binding RowBorder}"
+                          BoxShadow="inset 0 1 0 0 #12ffffff, 0 3 9 0 #70000000">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Ellipse Width="14" Height="14" Stroke="#8d8793" StrokeThickness="1.4" Margin="0,0,8,0" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
 
-          <ScrollViewer Grid.Row="1"
-                        HorizontalScrollBarVisibility="Disabled"
-                        VerticalScrollBarVisibility="Auto">
-            <ItemsControl x:Name="TrackQueueList">
+      <!-- Right: candidates -->
+      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="2,0,0,8">
+          <TextBlock Text="CANDIDATES FOR" FontSize="10.5" FontWeight="Bold" Foreground="#8d8793" VerticalAlignment="Center" />
+          <Border Background="#248f85f0" CornerRadius="99" Padding="7,1">
+            <TextBlock x:Name="TrackTitleText" Text="Select a track" FontSize="10.5" FontWeight="Bold" Foreground="#cfc8ff" />
+          </Border>
+          <TextBlock x:Name="TrackMetaText" Text="" FontSize="10.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+          <Border Classes="field" Height="31" Padding="12,0">
+            <TextBox x:Name="SearchQueryBox" Watermark="Search YouTube for a matching audio upload…" KeyDown="OnSearchBoxKeyDown" />
+          </Border>
+          <Button x:Name="SearchButton" Grid.Column="1" Classes="pill" Margin="8,0,0,0" Content="Search" Click="OnSearchClicked" />
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,0,0,8" MinHeight="0">
+          <TextBlock x:Name="CandidateStatusText" Text="Searching YouTube candidates…" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="16" IsVisible="False" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="CandidateList">
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="win:ReviewQueueEntry">
-                  <Button Background="Transparent"
-                          BorderThickness="0"
-                          Padding="0"
-                          Margin="0,0,0,6"
-                          HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Stretch"
-                          Cursor="Hand"
-                          Click="OnQueueTrackClicked">
-                    <Border Classes="solid-card"
-                            CornerRadius="9"
-                            Background="{Binding RowBackground}">
-                      <Grid>
-                        <Border Background="{StaticResource ShadedTextureBrush}"
-                                IsHitTestVisible="False" />
-                        <Border Width="3"
-                                HorizontalAlignment="Left"
-                                Margin="5,8,0,8"
-                                CornerRadius="2"
-                                Background="{Binding AccentBrush}"
-                                Opacity="{Binding AccentOpacity}"
-                                IsHitTestVisible="False" />
-                        <StackPanel Margin="14,8,10,8" Spacing="2">
-                          <TextBlock Text="{Binding Title}"
-                                     FontSize="12.5"
-                                     FontWeight="SemiBold"
-                                     Foreground="{StaticResource TextPrimaryBrush}"
-                                     TextTrimming="CharacterEllipsis" />
-                          <TextBlock Text="{Binding Subtitle}"
-                                     FontSize="11"
-                                     Foreground="{StaticResource TextMutedBrush}"
-                                     TextTrimming="CharacterEllipsis" />
+                <DataTemplate x:DataType="win:YoutubeCandidateRow">
+                  <Border Classes="solid-card" CornerRadius="12" Padding="12,10" Margin="0,0,0,4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxWidth="230" />
+                          <Border IsVisible="{Binding IsBest}" Background="#2a8fd9a8" CornerRadius="99" Padding="7,1" VerticalAlignment="Center">
+                            <TextBlock Text="Best match" FontSize="9.5" FontWeight="Bold" Foreground="#8fd9a8" />
+                          </Border>
                         </StackPanel>
-                      </Grid>
-                    </Border>
-                  </Button>
+                        <TextBlock Text="{Binding Detail}" FontSize="10.5" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                        <Border Height="4" CornerRadius="2" Background="#0e0e10" ClipToBounds="True" Margin="0,2,0,0" IsVisible="{Binding HasDelta}">
+                          <ctrl:WovenMeter Height="4" Fraction="{Binding Closeness}" Tone="{Binding CloseTone}" />
+                        </Border>
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="pill primary" Content="Use" VerticalAlignment="Center" Click="OnUseCandidateClicked" />
+                    </Grid>
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
         </Grid>
-      </Border>
 
-      <!-- Right Workbench: Carved Title, Auto-Populated YouTube Search, Manual Fallback -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto">
-        <!-- Track Header -->
-        <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,10">
-          <ctrl:EngravedText x:Name="TrackTitleText"
-                             Text="Select a track"
-                             FontFamily="{StaticResource HeadingFont}"
-                             FontSize="17.5"
-                             FontWeight="SemiBold" />
-          <TextBlock x:Name="TrackMetaText"
-                     Text=""
-                     FontSize="12"
-                     Foreground="{StaticResource TextMutedBrush}"
-                     TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-
-        <!-- Search Query Bar -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
-          <TextBox x:Name="SearchQueryBox"
-                   Grid.Column="0"
-                   Classes="weave"
-                   Watermark="Search YouTube for a matching audio upload…"
-                   Margin="0,0,8,0"
-                   KeyDown="OnSearchBoxKeyDown" />
-          <Button x:Name="SearchButton"
-                  Grid.Column="1"
-                  Classes="weave"
-                  Content="Search"
-                  Padding="14,0"
-                  Click="OnSearchClicked" />
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+          <Border Classes="field" Height="31" Padding="12,0">
+            <TextBox x:Name="ManualUrlBox" Watermark="Or paste a direct YouTube watch URL" KeyDown="OnManualUrlKeyDown" />
+          </Border>
+          <Button x:Name="VerifyUseButton" Grid.Column="1" Classes="pill" Margin="8,0,0,0" Content="Verify &amp; Use" Click="OnVerifyManualClicked" />
         </Grid>
 
-        <!-- Auto-Populated Candidate List -->
-        <Border Grid.Row="2"
-                Classes="solid-card"
-                CornerRadius="12"
-                Padding="8"
-                MinHeight="0"
-                Margin="0,0,0,10">
-          <Grid>
-            <TextBlock x:Name="CandidateStatusText"
-                       Text="Searching YouTube candidates…"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       FontSize="12.5"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       TextWrapping="Wrap"
-                       Margin="16"
-                       IsVisible="False" />
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="CandidateList">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="win:YoutubeCandidateRow">
-                    <Border Classes="solid-card" CornerRadius="9" Margin="0,0,0,6">
-                      <Grid>
-                        <Border Background="{StaticResource ShadedTextureBrush}"
-                                IsHitTestVisible="False" />
-                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="12,9,10,9">
-                          <StackPanel Grid.Column="0"
-                                      VerticalAlignment="Center"
-                                      Spacing="2"
-                                      Margin="0,0,10,0">
-                            <TextBlock Text="{Binding Title}"
-                                       FontSize="12.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimaryBrush}"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding ChannelAndDuration}"
-                                       FontSize="11"
-                                       Foreground="{StaticResource TextMutedBrush}"
-                                       TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-
-                          <Border Grid.Column="1"
-                                  IsVisible="{Binding HasDelta}"
-                                  Background="#18171c"
-                                  BorderBrush="#22ffffff"
-                                  BorderThickness="1"
-                                  CornerRadius="6"
-                                  Padding="7,3"
-                                  Margin="0,0,8,0"
-                                  VerticalAlignment="Center">
-                            <TextBlock Text="{Binding DeltaText}"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{Binding DeltaBrush}" />
-                          </Border>
-
-                          <Button Grid.Column="2"
-                                  Classes="weave weave-primary"
-                                  Height="28"
-                                  Padding="12,0"
-                                  CornerRadius="7"
-                                  FontSize="12"
-                                  Content="Use"
-                                  VerticalAlignment="Center"
-                                  Click="OnUseCandidateClicked" />
-                        </Grid>
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </Grid>
-        </Border>
-
-        <!-- Manual URL Fallback -->
-        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-          <TextBox x:Name="ManualUrlBox"
-                   Grid.Column="0"
-                   Classes="weave"
-                   Watermark="Or paste a direct YouTube watch URL (https://www.youtube.com/watch?v=…)"
-                   Margin="0,0,8,0"
-                   KeyDown="OnManualUrlKeyDown" />
-          <Button x:Name="VerifyUseButton"
-                  Grid.Column="1"
-                  Classes="weave"
-                  Content="Verify &amp; Use"
-                  Padding="14,0"
-                  Click="OnVerifyManualClicked" />
-        </Grid>
-
-        <!-- Inline Error / Action Feedback -->
-        <TextBlock x:Name="ErrorText"
-                   Grid.Row="4"
-                   IsVisible="False"
-                   FontSize="12"
-                   Foreground="{StaticResource StatusRoseBrush}"
-                   TextWrapping="Wrap" />
+        <TextBlock x:Name="ErrorText" Grid.Row="4" IsVisible="False" FontSize="12" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" />
       </Grid>
     </Grid>
   </win:DialogWindow.BodyContent>
@@ -222,7 +103,7 @@
     <Grid ColumnDefinitions="Auto,*,Auto">
       <Button x:Name="SkipButton"
               Grid.Column="0"
-              Classes="weave"
+              Classes="weave" BorderThickness="0"
               Content="Skip track"
               Click="OnSkipTrackClicked" />
       <Button Grid.Column="2"
