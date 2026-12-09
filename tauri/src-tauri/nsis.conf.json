@@ -1,0 +1,2 @@
+{ "bundle": { "targets": ["nsis"], "resources": { "payload/sidecar": "sidecar", "payload/tools": "tools" },
+  "windows": { "nsis": { "installMode": "currentUser", "compression": "lzma" } } } }
