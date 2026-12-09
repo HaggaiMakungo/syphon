@@ -560,6 +560,9 @@
 
 
   <!-- Slim lavender scrollbar: our own template, so it never overlays the content -->
+  <Style Selector="ScrollBar:vertical /template/ Track">
+    <Setter Property="IsDirectionReversed" Value="True" />
+  </Style>
   <Style Selector="ScrollBar:vertical">
     <Setter Property="Width" Value="10" />
     <Setter Property="Margin" Value="2,0,0,0" />
