@@ -58,7 +58,7 @@
                   Grid.Row="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
-                  Padding="0,0,8,0">
+                  Padding="0,0,14,0">
       <StackPanel Spacing="10">
         <TextBlock Classes="section" Text="Quick start" />
         <Grid>
