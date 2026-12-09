@@ -430,3 +430,45 @@ async fn finished_files_are_marked_unless_turned_off() {
         assert_eq!(mark.is_ok_and(|m| m.contains("ZoneId=3")), enabled);
     }
 }
+
+fn part_files(dir: &Path) -> usize {
+    fs::read_dir(dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".syphon-part")).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_split_download_keeps_one_part_file() {
+    let d = temp("onefile");
+    let c = open(&d).await;
+    let server = serve(20 * MB, 20).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    c.resume(id).unwrap();
+    until(&c, id, "2 MiB", |t| t.committed >= 2 * MB).await;
+    assert_eq!(part_files(&d), 1);
+    c.pause(id, false).await;
+    let paused = c.get(id).unwrap();
+    assert!(paused.single_file && paused.segments.len() == 4);
+    c.resume(id).unwrap();
+    let done = finish(&c, id).await;
+    assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(20 * MB))), "{}", done.message);
+    assert_eq!(part_files(&d), 0);
+    c.restart(id, None).unwrap_err();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_split_download_from_the_current_app_still_finishes() {
+    let d = temp("legacy");
+    let total = 12 * MB;
+    let server = serve(total, 0).await;
+    let id = saved(&d, "a.bin", State::Paused, |t| {
+        t.url = server.url();
+        t.effective_url = Some(server.url());
+        t.etag = Some("\"v1\"".into());
+        t.total = Some(total);
+        t.segments = (0..4).map(|i| Segment { index: i, start: u64::from(i) * 3 * MB, length: 3 * MB, committed: 0, blocks: Vec::new() }).collect();
+    });
+    let c = open(&d).await;
+    c.resume(id).unwrap();
+    let done = finish(&c, id).await;
+    assert_eq!((done.state, done.single_file, done.sha256), (State::Completed, false, Some(expected_sha256(total))), "{}", done.message);
+    assert_eq!(part_files(&d), 0);
+}

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use syphon_engine::testserver::{expected_sha256, start, Behavior};
-use syphon_engine::{transfer, Block, Checkpoint, DownloadError, Failure, Options, Sink};
+use syphon_engine::{transfer, Block, Checkpoint, DownloadError, Failure, Options, Segment, Sink};
 use tokio_util::sync::CancellationToken;
 
 const MB: u64 = 1024 * 1024;
@@ -24,9 +24,10 @@ fn segment_path(part: &Path, index: u32) -> PathBuf {
     PathBuf::from(format!("{}.{index}", part.display()))
 }
 
-/// Every committed byte must already be in the file, covered by blocks whose hashes match.
-fn assert_backed(path: &Path, committed: u64, blocks: &[Block]) {
-    let bytes = std::fs::read(path).unwrap_or_default();
+/// Every committed byte must already be in the file from `start`, covered by blocks whose hashes match.
+fn assert_backed(path: &Path, start: u64, committed: u64, blocks: &[Block]) {
+    let all = std::fs::read(path).unwrap_or_default();
+    let bytes = if committed == 0 { &[][..] } else { &all[start as usize..] };
     assert!(bytes.len() as u64 >= committed, "{path:?}: {} on disk, {committed} committed", bytes.len());
     let mut position = 0u64;
     for b in blocks {
@@ -37,6 +38,12 @@ fn assert_backed(path: &Path, committed: u64, blocks: &[Block]) {
         position = end;
     }
     assert_eq!(position, committed);
+}
+
+impl Recorder {
+    fn last(&self) -> Checkpoint {
+        self.last.lock().unwrap().clone()
+    }
 }
 
 struct Recorder {
@@ -60,11 +67,15 @@ impl Sink for Recorder {
             return Err(std::io::Error::other("database unavailable"));
         }
         if c.segments.is_empty() {
-            assert_backed(&self.part, c.committed, &c.blocks);
+            assert_backed(&self.part, 0, c.committed, &c.blocks);
         } else {
             assert_eq!(c.committed, c.segments.iter().map(|s| s.committed).sum::<u64>());
             for s in &c.segments {
-                assert_backed(&segment_path(&self.part, s.index), s.committed, &s.blocks);
+                if c.single_file {
+                    assert_backed(&self.part, s.start, s.committed, &s.blocks);
+                } else {
+                    assert_backed(&segment_path(&self.part, s.index), 0, s.committed, &s.blocks);
+                }
             }
         }
         *self.last.lock().unwrap() = c.clone();
@@ -86,6 +97,10 @@ fn joined(part: &Path, c: &Checkpoint) -> Vec<u8> {
     }
     let mut ordered = c.segments.clone();
     ordered.sort_by_key(|s| s.start);
+    if c.single_file {
+        let all = std::fs::read(part).unwrap();
+        return ordered.iter().flat_map(|s| all[s.start as usize..(s.start + s.committed) as usize].to_vec()).collect();
+    }
     ordered.iter().flat_map(|s| std::fs::read(segment_path(part, s.index)).unwrap()).collect()
 }
 
@@ -204,4 +219,65 @@ async fn the_servers_sha256_header_is_captured() {
         let done = run(&server.url(), &part, Checkpoint::default(), &Options { connections, ..fast() }, &sink).await.unwrap();
         assert_eq!(done.server_sha256, wanted, "{name}");
     }
+}
+
+/// Segment files left next to `part`.
+fn segment_files(part: &Path) -> usize {
+    (0..64).filter(|i| segment_path(part, *i).exists()).count()
+}
+
+#[cfg(windows)]
+fn is_sparse(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::metadata(path).unwrap().file_attributes() & 0x200 != 0
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn segments_share_one_file_so_no_second_copy_is_made() {
+    let total = 12 * MB + 5;
+    let mut behavior = Behavior::new(total);
+    behavior.chunk_delay = Some(std::time::Duration::from_millis(20));
+    let server = start(behavior, 0).await;
+    let part = part("one-file");
+    let sink = Arc::new(Recorder::new(&part));
+    let cancel = CancellationToken::new();
+    let (url, path, token, recorder) = (server.url(), part.clone(), cancel.clone(), sink.clone());
+    let running = tokio::spawn(async move { transfer(&url, &path, Checkpoint::default(), &fast(), recorder, token).await });
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert_eq!(segment_files(&part), 0, "nothing is written beside the part file");
+    #[cfg(windows)]
+    assert!(is_sparse(&part), "writing at the far end must not zero-fill the gap");
+    cancel.cancel();
+    running.await.unwrap().unwrap_err();
+
+    let saved = sink.last();
+    assert!(saved.single_file && saved.committed > 0 && saved.committed < total, "{}", saved.committed);
+    let done = run(&server.url(), &part, saved, &fast(), &sink).await.unwrap();
+    assert!(done.single_file);
+    assert_eq!((done.committed, segment_files(&part)), (total, 0));
+    assert_eq!(hex::encode(Sha256::digest(std::fs::read(&part).unwrap())), expected_sha256(total));
+    #[cfg(windows)]
+    assert!(!is_sparse(&part), "the finished file is an ordinary file");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_begun_with_separate_segment_files_finishes_that_way() {
+    let total = 12 * MB;
+    let server = start(Behavior::new(total), 0).await;
+    let part = part("old-layout");
+    // As the C# app leaves it: planned, nothing fetched yet.
+    let segments = (0..4u32)
+        .map(|i| Segment { index: i, start: u64::from(i) * 3 * MB, length: 3 * MB, committed: 0, blocks: Vec::new() })
+        .collect();
+    let from = Checkpoint {
+        etag: Some("\"v1\"".into()),
+        effective_url: Some(server.url()),
+        total: Some(total),
+        segments,
+        ..Checkpoint::default()
+    };
+    let sink = Arc::new(Recorder::new(&part));
+    let done = run(&server.url(), &part, from, &fast(), &sink).await.unwrap();
+    assert_eq!((done.single_file, segment_files(&part), part.exists()), (false, 4, false));
+    assert_eq!(hex::encode(Sha256::digest(joined(&part, &done))), expected_sha256(total));
 }

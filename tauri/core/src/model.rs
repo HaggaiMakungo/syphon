@@ -87,6 +87,9 @@ pub struct Task {
     pub blocks: Vec<Block>,
     #[serde(default)]
     pub segments: Vec<Segment>,
+    /// Segments share the part file. Left out when false, so older records are written back unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_file: bool,
     #[serde(default)]
     pub connections: u32,
     #[serde(default)]
@@ -140,6 +143,13 @@ pub struct Task {
     /// Fields this port does not model yet (media, Spotify, size estimates); kept as they were.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl Task {
+    /// Whether finishing will write the file a second time, joining separate segment files.
+    pub fn needs_second_copy(&self) -> bool {
+        !self.single_file && !self.segments.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

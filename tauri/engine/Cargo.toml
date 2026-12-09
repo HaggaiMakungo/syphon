@@ -36,3 +36,6 @@ strip = true
 # Tests hash tens of megabytes; unoptimised SHA-256 takes minutes.
 [profile.dev.package.sha2]
 opt-level = 3
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Ioctl"] }

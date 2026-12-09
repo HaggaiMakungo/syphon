@@ -1,6 +1,7 @@
-//! One checkpointed transfer into files the caller owns: `part` for a single connection,
-//! `part.<index>` for segments. Mirrors the transfer half of the C# `DownloadCoordinator`.
-//! Assembly and publication belong to the caller.
+//! One checkpointed transfer into files the caller owns. Mirrors the transfer half of the C#
+//! `DownloadCoordinator`, except that segments are written into `part` at their own offsets, so
+//! finishing needs no second copy. Downloads begun with `part.<index>` files finish that way.
+//! Verification and publication belong to the caller.
 
 use crate::{
     backoff, check_status, client, encoding_ok, net_error, parse_content_range, plan_segments, probe, send, strong_etag, validate_url, Attempt, Block,
@@ -35,6 +36,8 @@ pub struct Checkpoint {
     pub committed: u64,
     pub blocks: Vec<Block>,
     pub segments: Vec<Segment>,
+    /// Segments live in `part` at `Segment::start`, not in files of their own.
+    pub single_file: bool,
     /// SHA-256 the server declared for the whole file, as lower-case hex.
     pub server_sha256: Option<String>,
 }
@@ -45,7 +48,41 @@ pub trait Sink: Send + Sync {
     fn progress(&self, received: u64, connections: u32);
 }
 
-/// The file a segment is written to.
+/// A sparse file lets a connection write far ahead without Windows filling the gap with zeros.
+/// Best effort: file systems without sparse files still work, only more slowly.
+#[cfg(windows)]
+fn set_sparse(path: &Path, sparse: bool) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Ioctl::{FILE_SET_SPARSE_BUFFER, FSCTL_SET_SPARSE};
+    let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) else { return };
+    let request = FILE_SET_SPARSE_BUFFER { SetSparse: sparse.into() };
+    let mut returned = 0u32;
+    // SAFETY: the handle outlives the call, and both pointers refer to locals of the stated size.
+    unsafe {
+        windows_sys::Win32::System::IO::DeviceIoControl(
+            file.as_raw_handle() as _,
+            FSCTL_SET_SPARSE,
+            std::ptr::from_ref(&request).cast(),
+            std::mem::size_of::<FILE_SET_SPARSE_BUFFER>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+/// Other file systems leave gaps unallocated by themselves.
+#[cfg(not(windows))]
+fn set_sparse(_path: &Path, _sparse: bool) {}
+
+fn create_shared(part: &Path) -> std::io::Result<()> {
+    std::fs::File::create(part)?;
+    set_sparse(part, true);
+    Ok(())
+}
+
+/// The file a segment of an older download is written to.
 pub fn segment_path(part: &Path, index: u32) -> PathBuf {
     PathBuf::from(format!("{}.{index}", part.display()))
 }
@@ -80,7 +117,7 @@ impl Tracker {
     }
 }
 
-/// Appends to one file, closing a hashed block at each checkpoint.
+/// Appends to one file or one segment's stretch of it, closing a hashed block at each checkpoint.
 struct Writer<'a> {
     file: tokio::fs::File,
     tracker: &'a Tracker,
@@ -92,12 +129,19 @@ struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    async fn open(path: &Path, committed: u64, tracker: &'a Tracker, index: Option<u32>, changed: &str) -> Result<Self, Attempt> {
+    /// `start` is the segment's offset in a file shared with other segments; `None` for its own file.
+    async fn open(path: &Path, start: Option<u64>, committed: u64, tracker: &'a Tracker, index: Option<u32>, changed: &str) -> Result<Self, Attempt> {
         let mut file = tokio::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).await?;
-        if file.metadata().await?.len() != committed {
+        let length = file.metadata().await?.len();
+        // A shared file runs on past this segment; its own file must end exactly where progress does.
+        let intact = match start {
+            Some(start) => committed == 0 || length >= start + committed,
+            None => length == committed,
+        };
+        if !intact {
             return Err(DownloadError::new(Failure::ServerChanged, changed).into());
         }
-        file.seek(std::io::SeekFrom::Start(committed)).await?;
+        file.seek(std::io::SeekFrom::Start(start.unwrap_or(0) + committed)).await?;
         Ok(Self { file, tracker, index, written: committed, hasher: Sha256::new(), pending: 0, last: Instant::now() })
     }
 
@@ -246,11 +290,9 @@ pub async fn transfer(url: &str, part: &Path, from: Checkpoint, opts: &Options, 
                     .enumerate()
                     .map(|(index, (start, length))| Segment { index: index as u32, start, length, committed: 0, blocks: Vec::new() })
                     .collect::<Vec<_>>();
-                // Anything already at a segment path predates this plan.
-                for segment in &segments {
-                    let _ = std::fs::remove_file(segment_path(part, segment.index));
-                }
-                tracker.update(|c| *c = Checkpoint { etag: Some(etag), effective_url: Some(effective_url), total: Some(total), segments, server_sha256: digest, ..Checkpoint::default() })?;
+                // Anything already at the part path predates this plan.
+                create_shared(part)?;
+                tracker.update(|c| *c = Checkpoint { etag: Some(etag), effective_url: Some(effective_url), total: Some(total), segments, single_file: true, server_sha256: digest, ..Checkpoint::default() })?;
                 segmented(&client, part, &tracker, opts, &cancel).await?;
             }
             Probe::Ranged { .. } => single(&client, url, part, &tracker, None, opts, &cancel).await?,
@@ -333,7 +375,7 @@ async fn single_attempt(client: &Client, url: &str, part: &Path, tracker: &Track
         tracker.received.store(0, Ordering::Relaxed);
         total
     };
-    let writer = Writer::open(part, offset, tracker, None, "The partial file changed. Restart required.").await?;
+    let writer = Writer::open(part, None, offset, tracker, None, "The partial file changed. Restart required.").await?;
     tracker.connections.store(1, Ordering::Relaxed);
     writer.drain(response, total.map(|t| t - offset), opts, cancel).await?;
     if total.is_none() {
@@ -349,10 +391,14 @@ async fn segmented(client: &Client, part: &Path, tracker: &Arc<Tracker>, opts: &
         return Err(DownloadError::new(Failure::ServerChanged, NO_IDENTITY));
     };
     let identity = Arc::new((effective, etag, total));
+    let shared = saved.single_file;
+    if shared && !part.exists() {
+        create_shared(part)?;
+    }
     let siblings = cancel.child_token();
     let mut workers = tokio::task::JoinSet::new();
     for segment in saved.segments {
-        workers.spawn(run_segment(client.clone(), identity.clone(), segment, part.to_path_buf(), tracker.clone(), opts.clone(), siblings.clone()));
+        workers.spawn(run_segment(client.clone(), identity.clone(), segment, shared, part.to_path_buf(), tracker.clone(), opts.clone(), siblings.clone()));
     }
     let mut first: Option<DownloadError> = None;
     let mut ticks = tokio::time::interval(PROGRESS_EVERY);
@@ -372,18 +418,24 @@ async fn segmented(client: &Client, part: &Path, tracker: &Arc<Tracker>, opts: &
             }
         }
     }
+    if first.is_none() && shared {
+        set_sparse(part, false);
+    }
     first.map_or(Ok(()), Err)
 }
 
-async fn run_segment(client: Client, identity: Arc<(String, String, u64)>, segment: Segment, part: PathBuf, tracker: Arc<Tracker>, opts: Options, cancel: CancellationToken) -> Result<(), DownloadError> {
-    let path = segment_path(&part, segment.index);
+async fn run_segment(client: Client, identity: Arc<(String, String, u64)>, segment: Segment, shared: bool, part: PathBuf, tracker: Arc<Tracker>, opts: Options, cancel: CancellationToken) -> Result<(), DownloadError> {
+    let (path, start) = match shared {
+        true => (part, Some(segment.start)),
+        false => (segment_path(&part, segment.index), None),
+    };
     let mut failures = 0;
     loop {
         let committed = tracker.committed(Some(segment.index));
         if committed >= segment.length {
             return Ok(());
         }
-        let attempt = segment_attempt(&client, &identity, &segment, committed, &path, &tracker, &opts, &cancel).await;
+        let attempt = segment_attempt(&client, &identity, &segment, committed, &path, start, &tracker, &opts, &cancel).await;
         match attempt {
             Ok(()) => {}
             Err(Attempt::Fatal(e)) => return Err(e),
@@ -396,7 +448,7 @@ async fn run_segment(client: Client, identity: Arc<(String, String, u64)>, segme
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn segment_attempt(client: &Client, identity: &(String, String, u64), segment: &Segment, committed: u64, path: &Path, tracker: &Tracker, opts: &Options, cancel: &CancellationToken) -> Result<(), Attempt> {
+async fn segment_attempt(client: &Client, identity: &(String, String, u64), segment: &Segment, committed: u64, path: &Path, start: Option<u64>, tracker: &Tracker, opts: &Options, cancel: &CancellationToken) -> Result<(), Attempt> {
     let (url, etag, total) = identity;
     let from = segment.start + committed;
     let to = segment.start + segment.length - 1;
@@ -415,7 +467,7 @@ async fn segment_attempt(client: &Client, identity: &(String, String, u64), segm
     {
         return Err(DownloadError::new(Failure::ServerChanged, "The server changed the file or returned incompatible ranges. Restart fresh using one connection.").into());
     }
-    let writer = Writer::open(path, committed, tracker, Some(segment.index), "A download part changed. Restart required.").await?;
+    let writer = Writer::open(path, start, committed, tracker, Some(segment.index), "A download part changed. Restart required.").await?;
     tracker.connections.fetch_add(1, Ordering::Relaxed);
     let result = writer.drain(response, Some(to - from + 1), opts, cancel).await;
     tracker.connections.fetch_sub(1, Ordering::Relaxed);

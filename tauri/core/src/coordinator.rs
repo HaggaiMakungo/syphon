@@ -240,7 +240,7 @@ impl TaskSink {
                 (inner.options.disk_space_protection_enabled, inner.tasks.get(&self.id).map(|t| t.part_path.clone()))
             };
             match part {
-                Some(part) if protect => ensure_space(&part, required_space(total, checkpoint.committed, !checkpoint.segments.is_empty())),
+                Some(part) if protect => ensure_space(&part, required_space(total, checkpoint.committed, !checkpoint.single_file && !checkpoint.segments.is_empty())),
                 _ => Ok(()),
             }
         });
@@ -259,6 +259,7 @@ impl Sink for TaskSink {
             t.received = t.received.max(checkpoint.committed);
             t.blocks = checkpoint.blocks.clone();
             t.segments = checkpoint.segments.clone();
+            t.single_file = checkpoint.single_file;
             t.server_sha256 = checkpoint.server_sha256.clone();
             begin_downloading(t);
         });
@@ -452,7 +453,7 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
 
     if task.sha256.is_none() {
         if let (true, Some(total)) = (protect, task.total) {
-            ensure_space(&task.part_path, required_space(total, task.committed, !task.segments.is_empty()))?;
+            ensure_space(&task.part_path, required_space(total, task.committed, task.needs_second_copy()))?;
         }
         let from = Checkpoint {
             etag: task.etag.clone(),
@@ -461,6 +462,7 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             committed: task.committed,
             blocks: task.blocks.clone(),
             segments: task.segments.clone(),
+            single_file: task.single_file,
             server_sha256: task.server_sha256.clone(),
         };
         let options = engine_options(&shared.lock().options, &task);
@@ -477,11 +479,11 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             shared.lock().change(id, |t| {
                 t.state = State::Assembling;
                 t.connections = 0;
-                t.message = "Verifying and joining download parts…".into();
+                t.message = if t.single_file { "Verifying your download…".into() } else { "Verifying and joining download parts…".into() };
             }).map_err(storage)?;
             shared.notify();
             let (joining, token) = (snapshot(shared)?, cancel.clone());
-            if let (true, Some(total)) = (protect, joining.total) {
+            if let (true, true, Some(total)) = (protect, joining.needs_second_copy(), joining.total) {
                 ensure_space(&joining.part_path, total)?;
             }
             blocking(move || assemble(&joining, &token)).await??
@@ -794,6 +796,7 @@ impl Coordinator {
                 (t.committed, t.received, t.total) = (0, 0, None);
                 (t.blocks, t.segments, t.connections) = (Vec::new(), Vec::new(), 0);
                 (t.etag, t.effective_url, t.sha256, t.server_sha256) = (None, None, None, None);
+                t.single_file = false;
                 t.single_connection = single_connection.unwrap_or(t.single_connection);
                 (t.publication_pending, t.restart_required, t.has_timing) = (false, false, true);
                 (t.active_seconds, t.started_at, t.finished_at) = (0.0, None, None);

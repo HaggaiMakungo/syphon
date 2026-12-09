@@ -4,8 +4,8 @@
 use crate::{State, Task};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::path::Path;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use syphon_engine::{publish_new_file, segment_path, Block, DownloadError, Failure, Segment};
 use tokio_util::sync::CancellationToken;
 
@@ -234,7 +234,7 @@ const SEGMENT: Messages = Messages {
 fn recover_segments(task: &mut Task) -> Check {
     validate_coverage(task)?;
     for segment in ordered(&task.segments) {
-        let path = segment_path(&task.part_path, segment.index);
+        let (path, start) = location(task, segment);
         if !path.is_file() {
             if segment.committed != 0 {
                 return Err("A committed download part is missing. Restart required.".into());
@@ -242,11 +242,15 @@ fn recover_segments(task: &mut Task) -> Check {
             continue;
         }
         let mut file = open_part(&path).map_err(text)?;
-        if file.metadata().map_err(text)?.len() < segment.committed {
+        if segment.committed > 0 && file.metadata().map_err(text)?.len() < start + segment.committed {
             return Err("A download part is shorter than its checkpoint. Restart required.".into());
         }
+        file.seek(SeekFrom::Start(start)).map_err(text)?;
         verify_blocks(&mut file, &segment.blocks, segment.committed, &SEGMENT, |_| Ok(()))?;
-        truncate(&file, segment.committed).map_err(text)?;
+        // A shared file runs on into the next segment, so only a segment's own file is trimmed.
+        if !task.single_file {
+            truncate(&file, segment.committed).map_err(text)?;
+        }
     }
     // A crashed assembly is disposable: the committed segment files are the source of truth.
     if let (Some(digest), Some(total)) = (&task.sha256, task.total) {
@@ -262,31 +266,44 @@ fn restart(message: impl Into<String>) -> DownloadError {
     DownloadError::new(Failure::ServerChanged, message)
 }
 
-/// Joins the verified segment files into the part file and returns its SHA-256.
+/// Where a segment's bytes are: at its offset in the part file, or from the start of its own file.
+fn location(task: &Task, segment: &Segment) -> (PathBuf, u64) {
+    match task.single_file {
+        true => (task.part_path.clone(), segment.start),
+        false => (segment_path(&task.part_path, segment.index), 0),
+    }
+}
+
+/// Verifies every segment in order and returns the SHA-256 of the whole file. Segments that have
+/// files of their own are joined into the part file; a shared file is already in place.
 pub fn assemble(task: &Task, cancel: &CancellationToken) -> Result<String, DownloadError> {
     validate_coverage(task).map_err(restart)?;
     if task.segments.iter().any(|s| s.committed != s.length) {
         return Err(restart("Download coverage is incomplete. Restart required."));
     }
     let say = Messages { incomplete: "A part is incomplete. Restart required.", modified: "A part changed during assembly. Restart required.", ..SEGMENT };
-    let mut output = File::create(&task.part_path)?;
+    let mut output = match task.single_file {
+        true => None,
+        false => Some(File::create(&task.part_path)?),
+    };
     let mut hasher = Sha256::new();
     for segment in ordered(&task.segments) {
-        let path = segment_path(&task.part_path, segment.index);
+        let (path, start) = location(task, segment);
         if !path.is_file() {
             return Err(restart("A committed download part is missing. Restart required."));
         }
         let mut input = open_part(&path)?;
-        if input.metadata()?.len() < segment.committed {
+        if input.metadata()?.len() < start + segment.committed {
             return Err(restart("A download part is shorter than its checkpoint. Restart required."));
         }
+        input.seek(SeekFrom::Start(start))?;
         let mut write_error = None;
         let verified = verify_blocks(&mut input, &segment.blocks, segment.committed, &say, |bytes| {
             if cancel.is_cancelled() {
                 return Err(String::new());
             }
             hasher.update(bytes);
-            output.write_all(bytes).map_err(|e| {
+            output.as_mut().map_or(Ok(()), |file| file.write_all(bytes)).map_err(|e| {
                 write_error = Some(e);
                 String::new()
             })
@@ -298,9 +315,19 @@ pub fn assemble(task: &Task, cancel: &CancellationToken) -> Result<String, Downl
             return Err(e.into());
         }
         verified.map_err(restart)?;
-        truncate(&input, segment.committed)?;
+        if !task.single_file {
+            truncate(&input, segment.committed)?;
+        }
     }
-    output.sync_all()?;
+    match &output {
+        Some(file) => file.sync_all()?,
+        // Anything past the end would not be part of the download.
+        None => {
+            let total = task.total.unwrap_or(task.committed);
+            let file = open_part(&task.part_path)?;
+            truncate(&file, total)?;
+        }
+    }
     Ok(hex::encode(hasher.finalize()))
 }
 

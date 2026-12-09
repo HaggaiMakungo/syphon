@@ -290,3 +290,60 @@ fn delete_partials_never_touches_the_destination() {
     assert!(!t.part_path.exists() && !segment_file(&t, 0).exists() && !segment_file(&t, 1).exists());
     assert!(t.destination.exists());
 }
+
+/// The same two segments sharing the part file; the second has `second` bytes committed.
+fn shared(name: &str, second: usize) -> (PathBuf, Task, Vec<u8>) {
+    let (dir, mut t, all) = segmented(name, second);
+    t.single_file = true;
+    for index in 0..2 {
+        fs::remove_file(segment_file(&t, index)).unwrap();
+    }
+    fs::write(&t.part_path, &all[..2500 + second]).unwrap();
+    (dir, t, all)
+}
+
+#[test]
+fn shared_file_segments_are_verified_in_place() {
+    let (_d, t, all) = shared("shared", 1000);
+    // Bytes written after the last checkpoint stay: they are simply fetched again.
+    fs::write(&t.part_path, &all[..4000]).unwrap();
+    let r = recover(t);
+    assert_eq!((r.state, r.received, r.message.as_str()), (State::Paused, 3500, "Download parts verified. Resume when ready."));
+    assert_eq!(fs::metadata(&r.part_path).unwrap().len(), 4000);
+}
+
+#[test]
+fn damaged_shared_file_fails() {
+    let (_d, t, _) = shared("shared-missing", 1000);
+    fs::remove_file(&t.part_path).unwrap();
+    assert_failed(&recover(t), "A committed download part is missing. Restart required.");
+
+    let (_d, t, all) = shared("shared-short", 1000);
+    fs::write(&t.part_path, &all[..3000]).unwrap();
+    assert_failed(&recover(t), "A download part is shorter than its checkpoint. Restart required.");
+
+    let (_d, t, mut all) = shared("shared-modified", 1000);
+    all[2600] ^= 1;
+    fs::write(&t.part_path, &all[..3500]).unwrap();
+    assert_failed(&recover(t), "A download part was modified. Restart required.");
+}
+
+#[test]
+fn a_shared_file_is_verified_without_being_rewritten() {
+    let (_d, t, all) = shared("shared-verify", 2500);
+    let before = fs::metadata(&t.part_path).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    assert_eq!(assemble(&t, &CancellationToken::new()).unwrap(), sha(&all));
+    assert_eq!(fs::metadata(&t.part_path).unwrap().modified().unwrap(), before);
+}
+
+#[test]
+fn only_separate_part_files_need_room_for_a_second_copy() {
+    let (_d, mut t, _) = segmented("copy", 1000);
+    assert!(t.needs_second_copy());
+    t.single_file = true;
+    assert!(!t.needs_second_copy());
+    t.segments.clear();
+    t.single_file = false;
+    assert!(!t.needs_second_copy());
+}

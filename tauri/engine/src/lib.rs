@@ -400,6 +400,12 @@ fn clear(paths: &Paths) {
 
 /// Drops bytes written after the last commit. `None` when the files no longer cover the checkpoint.
 fn trimmed(checkpoint: Checkpoint, part: &Path) -> Option<Checkpoint> {
+    if checkpoint.single_file {
+        // Segments share the file, so there is no tail to trim: it only has to reach each one's progress.
+        let length = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+        let covered = checkpoint.segments.iter().all(|s| s.committed == 0 || length >= s.start + s.committed);
+        return covered.then_some(checkpoint);
+    }
     let files: Vec<(PathBuf, u64)> = if checkpoint.segments.is_empty() {
         vec![(part.to_path_buf(), checkpoint.committed)]
     } else {
@@ -450,7 +456,7 @@ pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: Can
         }
     };
     let total = done.total.unwrap_or(done.committed);
-    let (segments, part) = (done.segments.clone(), paths.part.clone());
+    let (segments, part) = (if done.single_file { Vec::new() } else { done.segments.clone() }, paths.part.clone());
     let digest = tokio::task::spawn_blocking(move || if segments.is_empty() { hash_file(&part) } else { assemble(&segments, &part, total) })
         .await
         .map_err(|e| DownloadError::new(Failure::FileSystem, e.to_string()))??;
