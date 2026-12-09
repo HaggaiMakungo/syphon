@@ -201,17 +201,18 @@ fn cancelled() -> DownloadError {
 }
 
 fn transient(message: &str) -> Attempt {
-    Attempt::Transient { message: message.into(), retry_after: None }
+    let failure = if message.contains("stopped sending") { Failure::Timeout } else { Failure::Network };
+    Attempt::Transient { failure, message: message.into(), retry_after: None }
 }
 
 /// Waits before the next attempt, or gives up. Progress made by the failed attempt resets the count.
-async fn wait_to_retry(failures: &mut u32, progressed: bool, message: String, retry_after: Option<Duration>, opts: &Options, cancel: &CancellationToken) -> Result<(), DownloadError> {
+async fn wait_to_retry(failures: &mut u32, progressed: bool, failure: Failure, message: String, retry_after: Option<Duration>, opts: &Options, cancel: &CancellationToken) -> Result<(), DownloadError> {
     if progressed {
         *failures = 0;
     }
     *failures += 1;
     if *failures > opts.max_retries {
-        return Err(DownloadError::new(Failure::Network, format!("The network transfer failed: {message}. Unfinished data has been retained.")));
+        return Err(crate::gave_up(failure, format!("The network transfer failed: {message}. Unfinished data has been retained."), retry_after));
     }
     tokio::select! {
         _ = cancel.cancelled() => Err(cancelled()),
@@ -270,9 +271,9 @@ async fn single(client: &Client, url: &str, part: &Path, tracker: &Tracker, mut 
         match attempt {
             Ok(()) => return Ok(()),
             Err(Attempt::Fatal(e)) => return Err(e),
-            Err(Attempt::Transient { message, retry_after }) => {
+            Err(Attempt::Transient { failure, message, retry_after }) => {
                 let progressed = tracker.committed(None) > committed;
-                wait_to_retry(&mut failures, progressed, message, retry_after, opts, cancel).await?;
+                wait_to_retry(&mut failures, progressed, failure, message, retry_after, opts, cancel).await?;
             }
         }
     }
@@ -386,9 +387,9 @@ async fn run_segment(client: Client, identity: Arc<(String, String, u64)>, segme
         match attempt {
             Ok(()) => {}
             Err(Attempt::Fatal(e)) => return Err(e),
-            Err(Attempt::Transient { message, retry_after }) => {
+            Err(Attempt::Transient { failure, message, retry_after }) => {
                 let progressed = tracker.committed(Some(segment.index)) > committed;
-                wait_to_retry(&mut failures, progressed, message, retry_after, &opts, &cancel).await?;
+                wait_to_retry(&mut failures, progressed, failure, message, retry_after, &opts, &cancel).await?;
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Owns task transitions, queue admission, durable checkpoints and publication, as `DownloadCoordinator.cs`.
 //! One lock guards the tasks and the database; it is never held across an `.await`.
 
+use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay};
 use crate::recovery::{assemble, delete_partials, publish, recover};
 use crate::{State, Store, StoreError, Task, TransferOptions};
 use serde_json::Value;
@@ -83,7 +84,8 @@ fn engine_options(options: &TransferOptions, task: &Task) -> Options {
     Options {
         connections: if task.single_connection { 1 } else { options.maximum_connections_per_file as usize },
         segmentation_threshold: options.segmentation_threshold,
-        max_retries: options.maximum_retries,
+        // The coordinator is the only retrier: a wait must not hold a download slot.
+        max_retries: 0,
         connect_timeout: options.connect_timeout,
         header_timeout: options.header_timeout,
         body_idle_timeout: options.body_idle_timeout,
@@ -148,13 +150,10 @@ impl Inner {
         task.connections = 0;
         task.bytes_per_second = 0.0;
         task.restart_required |= error.failure == Failure::ServerChanged;
-        task.diagnostic = Some(error.message.clone());
-        task.message = error.message.clone();
-        task.failure_code = Some(match error.failure {
-            Failure::HttpStatus(code) => format!("http-{code}"),
-            Failure::Network => "network".into(),
-            _ => "unknown".into(),
-        });
+        task.diagnostic = Some(diagnostic(error));
+        let (code, message) = classify(error);
+        task.failure_code = Some(code);
+        task.message = message;
         if let Err(reason) = self.set(task.clone()) {
             // The last saved checkpoint stays authoritative while storage itself is failing.
             task.message = UNSAVED.into();
@@ -202,12 +201,22 @@ impl Shared {
     }
 }
 
+fn diagnostic(error: &DownloadError) -> String {
+    match error.failure {
+        Failure::HttpStatus(code) => format!("HTTP {code}"),
+        Failure::Network | Failure::Timeout | Failure::SecureConnection => format!("Network: {}", error.message),
+        _ => error.message.clone(),
+    }
+}
+
 /// Persists the engine's checkpoints into the task record.
 struct TaskSink {
     shared: Arc<Shared>,
     id: Uuid,
     started: Instant,
     base: u64,
+    /// Set once the size is known to fit, or the reason it does not.
+    space: Mutex<Option<Result<(), DownloadError>>>,
 }
 
 fn begin_downloading(task: &mut Task) {
@@ -220,8 +229,28 @@ fn begin_downloading(task: &mut Task) {
     }
 }
 
+impl TaskSink {
+    /// The size is first known here, before the file is filled.
+    fn check_space(&self, checkpoint: &Checkpoint) -> std::io::Result<()> {
+        let Some(total) = checkpoint.total else { return Ok(()) };
+        let mut space = self.space.lock().unwrap_or_else(|e| e.into_inner());
+        let result = space.get_or_insert_with(|| {
+            let (protect, part) = {
+                let inner = self.shared.lock();
+                (inner.options.disk_space_protection_enabled, inner.tasks.get(&self.id).map(|t| t.part_path.clone()))
+            };
+            match part {
+                Some(part) if protect => ensure_space(&part, required_space(total, checkpoint.committed, !checkpoint.segments.is_empty())),
+                _ => Ok(()),
+            }
+        });
+        result.clone().map_err(|e| std::io::Error::other(e.message))
+    }
+}
+
 impl Sink for TaskSink {
     fn commit(&self, checkpoint: &Checkpoint) -> std::io::Result<()> {
+        self.check_space(checkpoint)?;
         let saved = self.shared.lock().change(self.id, |t| {
             t.etag = checkpoint.etag.clone();
             t.effective_url = checkpoint.effective_url.clone();
@@ -281,18 +310,88 @@ impl Drop for Finish {
     }
 }
 
+/// Records the wait and gives up the slot, or says why there will be no retry.
+fn schedule_retry(shared: &Shared, id: Uuid, error: &DownloadError) -> Result<Duration, DownloadError> {
+    let mut inner = shared.lock();
+    let storage = |reason: String| DownloadError::new(Failure::FileSystem, reason);
+    let task = inner.tasks.get(&id).ok_or_else(|| storage(GONE.into()))?;
+    if task.committed > 0 && task.sha256.is_none() && (task.etag.is_none() || task.total.is_none()) {
+        return Err(DownloadError::new(Failure::ServerChanged, "The connection was interrupted and this server cannot safely resume. Restart required."));
+    }
+    let (made, maximum) = (task.retry_count, inner.options.maximum_retries);
+    if made >= maximum {
+        return Err(error.clone());
+    }
+    let attempt = made + 1;
+    let delay = retry_delay(attempt, error.retry_after, &inner.options);
+    let retry_at = (chrono::Utc::now() + delay).to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
+    inner
+        .change(id, |t| {
+            t.state = State::RetryWaiting;
+            t.retry_count = attempt;
+            t.retry_at = Some(retry_at);
+            t.bytes_per_second = 0.0;
+            t.connections = 0;
+            t.received = t.committed;
+            t.message = format!("Connection interrupted or server busy. Retry {attempt} of {maximum} scheduled.");
+            t.diagnostic = Some(diagnostic(error));
+        })
+        .map_err(storage)?;
+    inner.active.remove(&id);
+    inner.pump();
+    Ok(delay)
+}
+
+/// Rejoins the back of the queue after a wait.
+fn requeue(shared: &Shared, id: Uuid, cancel: &CancellationToken) -> Result<oneshot::Receiver<()>, DownloadError> {
+    let mut inner = shared.lock();
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
+    let order = inner.next_queue_order();
+    inner
+        .change(id, |t| {
+            t.state = State::Queued;
+            t.retry_at = None;
+            t.queue_order = order;
+            t.message = "Waiting for a download slot\u{2026}".into();
+        })
+        .map_err(|reason| DownloadError::new(Failure::FileSystem, reason))?;
+    let (permit, granted) = oneshot::channel();
+    inner.workers.get_mut(&id).ok_or_else(cancelled)?.permit = Some(permit);
+    inner.pending.push(id);
+    inner.pump();
+    Ok(granted)
+}
+
+/// Attempts until the download finishes, is stopped, or fails for good.
+async fn attempts(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken, mut permit: oneshot::Receiver<()>) -> Result<(), DownloadError> {
+    loop {
+        let admitted = tokio::select! {
+            _ = cancel.cancelled() => false,
+            granted = permit => granted.is_ok(),
+        };
+        if !admitted {
+            return if cancel.is_cancelled() { Err(cancelled()) } else { Ok(()) };
+        }
+        let error = match attempt(shared, id, cancel).await {
+            Err(error) if error.transient && !cancel.is_cancelled() => error,
+            finished => return finished,
+        };
+        let delay = schedule_retry(shared, id, &error)?;
+        shared.notify();
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(cancelled()),
+            _ = tokio::time::sleep(delay) => {}
+        }
+        permit = requeue(shared, id, cancel)?;
+        shared.notify();
+    }
+}
+
 async fn run(shared: Arc<Shared>, id: Uuid, cancel: CancellationToken, permit: oneshot::Receiver<()>, done: CancellationToken) {
     let _finish = Finish { shared: shared.clone(), id, done };
-    let admitted = tokio::select! {
-        _ = cancel.cancelled() => false,
-        granted = permit => granted.is_ok(),
-    };
-    let outcome = match admitted {
-        true => attempt(&shared, id, &cancel).await,
-        false if cancel.is_cancelled() => Err(cancelled()),
-        false => return,
-    };
-    let Err(error) = outcome else { return };
+    let Err(error) = attempts(&shared, id, &cancel, permit).await else { return };
     let mut inner = shared.lock();
     if !cancel.is_cancelled() {
         inner.fail(id, &error);
@@ -327,7 +426,11 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     let snapshot = |shared: &Shared| shared.lock().tasks.get(&id).cloned().ok_or_else(|| storage(GONE.into()));
 
     let before = snapshot(shared)?;
-    let recovered = blocking(move || recover(before)).await?;
+    let (marking, protect) = {
+        let options = &shared.lock().options;
+        (options.mark_of_the_web_enabled, options.disk_space_protection_enabled)
+    };
+    let recovered = blocking(move || recover_marked(before, marking)).await?;
     {
         let mut inner = shared.lock();
         if recovered.state == State::Completed {
@@ -348,6 +451,9 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     }
 
     if task.sha256.is_none() {
+        if let (true, Some(total)) = (protect, task.total) {
+            ensure_space(&task.part_path, required_space(total, task.committed, !task.segments.is_empty()))?;
+        }
         let from = Checkpoint {
             etag: task.etag.clone(),
             effective_url: task.effective_url.clone(),
@@ -358,8 +464,12 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             server_sha256: task.server_sha256.clone(),
         };
         let options = engine_options(&shared.lock().options, &task);
-        let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed });
-        let done = transfer(&task.url, &task.part_path, from, &options, sink, cancel.clone()).await?;
+        let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed, space: Mutex::new(None) });
+        let outcome = transfer(&task.url, &task.part_path, from, &options, sink.clone(), cancel.clone()).await;
+        if let Some(Err(full)) = sink.space.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            return Err(full);
+        }
+        let done = outcome?;
         let digest = if done.segments.is_empty() {
             let part = task.part_path.clone();
             blocking(move || hash_file(&part)).await??
@@ -371,6 +481,9 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             }).map_err(storage)?;
             shared.notify();
             let (joining, token) = (snapshot(shared)?, cancel.clone());
+            if let (true, Some(total)) = (protect, joining.total) {
+                ensure_space(&joining.part_path, total)?;
+            }
             blocking(move || assemble(&joining, &token)).await??
         };
         shared.lock().change(id, |t| {
@@ -397,6 +510,9 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         })
     })
     .await??;
+    if marking {
+        mark_of_the_web(&task.destination, &task.url, None);
+    }
     shared.lock().change(id, |t| {
         t.state = State::Completed;
         t.publication_pending = false;
@@ -425,6 +541,16 @@ fn hash_file(path: &Path) -> Result<String, DownloadError> {
         }
         hasher.update(&buffer[..count]);
     }
+}
+
+/// `recover`, re-marking a file whose publication a crash interrupted.
+fn recover_marked(task: Task, marking: bool) -> Task {
+    let pending = task.publication_pending;
+    let recovered = recover(task);
+    if marking && pending && recovered.state == State::Completed {
+        mark_of_the_web(&recovered.destination, &recovered.url, None);
+    }
+    recovered
 }
 
 fn open_store(directory: &Path) -> Result<Store, StoreError> {
@@ -458,7 +584,7 @@ fn load(directory: &Path, options: TransferOptions) -> Result<Inner, StoreError>
     };
     let mut position = 0;
     for record in saved {
-        let mut task = recover(record);
+        let mut task = recover_marked(record, inner.options.mark_of_the_web_enabled);
         if task.queue_order == 0 {
             task.queue_order = position + 1;
         }
@@ -566,6 +692,33 @@ impl Coordinator {
         drop(inner);
         self.shared.notify();
         Ok(())
+    }
+
+    /// Retries a failed download only; a completed, paused or cancelled one is left alone.
+    pub fn retry_failed(&self, id: Uuid) -> Result<bool, String> {
+        let restart = {
+            let inner = self.shared.lock();
+            let task = inner.tasks.get(&id).ok_or(GONE)?;
+            if task.state != State::Failed {
+                return Ok(false);
+            }
+            if let Some(why) = needs_new_link(task) {
+                return Err(why.into());
+            }
+            if unsupported(task) {
+                return Err(NEEDS_CURRENT_APP.into());
+            }
+            if inner.workers.contains_key(&id) || inner.removing.contains(&id) {
+                return Err("This item is still finishing an operation. Try again shortly.".into());
+            }
+            task.restart_required
+        };
+        if restart {
+            self.restart(id, None)?;
+        } else {
+            self.resume(id)?;
+        }
+        Ok(true)
     }
 
     /// Returns once progress is saved.

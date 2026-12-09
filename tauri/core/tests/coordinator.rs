@@ -300,3 +300,131 @@ async fn close_pauses_active_work_and_releases_the_store() {
     let again = open(&d).await;
     assert_eq!(again.get(id).unwrap().state, State::Paused);
 }
+
+async fn behaving(total: u64, change: impl FnOnce(&mut Behavior)) -> Server {
+    let mut behavior = Behavior::new(total);
+    change(&mut behavior);
+    start(behavior, 0).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_busy_server_waits_without_holding_a_slot_then_completes() {
+    let d = temp("retry");
+    let slow = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: Duration::from_millis(1500), retry_maximum_delay: Duration::from_secs(2), segmentation_threshold: MB, ..options() };
+    let c = Coordinator::open(&d.join("store"), slow).await.unwrap();
+    // Segmented, so one range past byte 0 meets the 503.
+    let busy = behaving(3 * MB, |b| b.fail_503 = 1).await;
+    let other = serve(MB, 0).await;
+    let first = add(&c, &busy, &d.join("a.bin"));
+    c.resume(first).unwrap();
+    let waiting = until(&c, first, "a retry", |t| t.state == State::RetryWaiting).await;
+    assert_eq!(waiting.message, "Connection interrupted or server busy. Retry 1 of 5 scheduled.");
+    assert!(waiting.retry_at.is_some() && waiting.retry_count == 1);
+    let second = add(&c, &other, &d.join("b.bin"));
+    c.resume(second).unwrap();
+    assert_eq!(finish(&c, second).await.state, State::Completed);
+    assert_eq!(c.get(first).unwrap().state, State::RetryWaiting, "the second finished while the first waited");
+    let done = finish(&c, first).await;
+    assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(3 * MB))), "{}", done.message);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn retries_run_out_and_a_waiting_download_can_be_paused() {
+    let d = temp("exhaust");
+    let c = Coordinator::open(&d.join("store"), TransferOptions { maximum_retries: 2, ..options() }).await.unwrap();
+    // Nothing listens here, so every attempt is a network failure.
+    let id = c.add("http://127.0.0.1:9/a.bin", &d.join("a.bin"), false).unwrap().id;
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.retry_count, t.failure_code.as_deref()), (State::Failed, 2, Some("network")), "{t:?}");
+    assert_eq!(t.message, "The connection is still unavailable after retrying. Resume to try again.");
+    assert!(t.diagnostic.as_deref().unwrap().starts_with("Network: "));
+    c.close().await;
+
+    let long = TransferOptions { retry_base_delay: Duration::from_secs(60), retry_maximum_delay: Duration::from_secs(60), ..options() };
+    let c = Coordinator::open(&d.join("store"), long).await.unwrap();
+    c.resume(id).unwrap();
+    until(&c, id, "a retry", |t| t.state == State::RetryWaiting).await;
+    c.pause(id, false).await;
+    let paused = c.get(id).unwrap();
+    assert_eq!((paused.state, paused.retry_at), (State::Paused, None));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_untrusted_secure_connection_is_not_retried() {
+    let d = temp("tls");
+    let c = open(&d).await;
+    // Answers a TLS hello with plain text.
+    let plain = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/a.bin", plain.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in plain.incoming().flatten() {
+            use std::io::{Read, Write};
+            let _ = stream.read(&mut [0; 1024]);
+            let _ = stream.write_all(b"HTTP/1.1 400 Bad Request
+
+");
+        }
+    });
+    let id = c.add(&url, &d.join("a.bin"), false).unwrap().id;
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.retry_count, t.failure_code.as_deref()), (State::Failed, 0, Some("tls")), "{t:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_link_asks_for_a_fresh_one_instead_of_retrying() {
+    let d = temp("forbidden");
+    let c = open(&d).await;
+    let server = behaving(MB, |b| b.status = Some(403)).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    assert!(!c.retry_failed(id).unwrap(), "only failed downloads are retried");
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.retry_count, t.failure_code.as_deref()), (State::Failed, 0, Some("http-403")), "{t:?}");
+    assert_eq!(t.message, "This link needs permission or may have expired. Get a fresh download link.");
+    assert_eq!(t.diagnostic.as_deref(), Some("HTTP 403"));
+    assert_eq!(
+        c.retry_failed(id).unwrap_err(),
+        "The source needs permission or the saved link has expired. Open the original page, sign in if needed, then send a fresh link with Syphon This. Enable browser sign-in in the extension when the site requires it."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn retry_failed_resumes_a_download_the_server_dropped() {
+    let d = temp("again");
+    let c = Coordinator::open(&d.join("store"), TransferOptions { maximum_retries: 0, segmentation_threshold: MB, ..options() }).await.unwrap();
+    let server = behaving(3 * MB, |b| b.fail_503 = 1).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    c.resume(id).unwrap();
+    assert_eq!(finish(&c, id).await.state, State::Failed);
+    assert!(c.retry_failed(id).unwrap());
+    assert_eq!(finish(&c, id).await.state, State::Completed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_too_big_for_the_drive_stops_before_filling_it() {
+    let d = temp("space");
+    let c = open(&d).await;
+    let server = serve(1 << 55, 0).await;
+    let id = add(&c, &server, &d.join("a.bin"));
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.failure_code.as_deref()), (State::Failed, Some("disk-full")), "{t:?}");
+    assert!(t.message.starts_with("Not enough disk space."), "{}", t.message);
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_files_are_marked_unless_turned_off() {
+    for (name, enabled) in [("marked", true), ("unmarked", false)] {
+        let d = temp(name);
+        let c = Coordinator::open(&d.join("store"), TransferOptions { mark_of_the_web_enabled: enabled, ..options() }).await.unwrap();
+        let server = serve(MB, 0).await;
+        let id = add(&c, &server, &d.join("a.bin"));
+        c.resume(id).unwrap();
+        assert_eq!(finish(&c, id).await.state, State::Completed);
+        let mark = fs::read_to_string(format!("{}:Zone.Identifier", d.join("a.bin").display()));
+        assert_eq!(mark.is_ok_and(|m| m.contains("ZoneId=3")), enabled);
+    }
+}

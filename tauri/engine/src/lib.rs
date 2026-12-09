@@ -30,6 +30,8 @@ pub enum Failure {
     Timeout,
     IncompleteResponse,
     Network,
+    /// The certificate or the TLS handshake could not be trusted.
+    SecureConnection,
     FileSystem,
     /// The server changed the file or returned incompatible ranges: restart fresh.
     ServerChanged,
@@ -40,11 +42,15 @@ pub enum Failure {
 pub struct DownloadError {
     pub failure: Failure,
     pub message: String,
+    /// Trying again later may succeed.
+    pub transient: bool,
+    /// The wait the server asked for.
+    pub retry_after: Option<Duration>,
 }
 
 impl DownloadError {
     pub fn new(failure: Failure, message: impl Into<String>) -> Self {
-        Self { failure, message: message.into() }
+        Self { failure, message: message.into(), transient: false, retry_after: None }
     }
 }
 impl std::fmt::Display for DownloadError {
@@ -109,7 +115,7 @@ enum Probe {
 }
 
 enum Attempt {
-    Transient { message: String, retry_after: Option<Duration> },
+    Transient { failure: Failure, message: String, retry_after: Option<Duration> },
     Fatal(DownloadError),
 }
 impl From<DownloadError> for Attempt {
@@ -172,7 +178,17 @@ fn client(opts: &Options) -> Result<Client, DownloadError> {
 }
 
 fn net_error(e: &reqwest::Error) -> Attempt {
-    Attempt::Transient { message: e.to_string(), retry_after: None }
+    // A certificate or handshake failure does not get better by waiting.
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(error) = source {
+        let detail = format!("{error:?}");
+        if ["InvalidCertificate", "InvalidMessage", "AlertReceived"].iter().any(|marker| detail.contains(marker)) {
+            return DownloadError::new(Failure::SecureConnection, format!("A secure connection could not be established: {error}")).into();
+        }
+        source = error.source();
+    }
+    let failure = if e.is_timeout() { Failure::Timeout } else { Failure::Network };
+    Attempt::Transient { failure, message: e.to_string(), retry_after: None }
 }
 
 fn encoding_ok(resp: &Response) -> bool {
@@ -204,7 +220,7 @@ async fn send(client: &Client, url: &str, range: Option<(u64, u64)>, if_range: O
         }
     }
     match tokio::time::timeout(opts.header_timeout, request.send()).await {
-        Err(_) => Err(Attempt::Transient { message: "The server is taking too long to respond.".into(), retry_after: None }),
+        Err(_) => Err(Attempt::Transient { failure: Failure::Timeout, message: "The server is taking too long to respond.".into(), retry_after: None }),
         Ok(Err(e)) => Err(net_error(&e)),
         Ok(Ok(r)) => Ok(r),
     }
@@ -221,9 +237,9 @@ fn check_status(resp: &Response, opts: &Options) -> Result<(), Attempt> {
             .and_then(|s| s.trim().parse::<u64>().ok())
             .map(Duration::from_secs);
         if delay.is_some_and(|d| d > opts.max_server_retry_delay) {
-            return Err(DownloadError::new(Failure::HttpStatus(code), "The server asked for a longer wait than automatic retries allow. Resume later.").into());
+            return Err(DownloadError::new(Failure::UnexpectedResponse, "The server asked for a longer wait than automatic retries allow. Resume later.").into());
         }
-        return Err(Attempt::Transient { message: format!("HTTP {code}"), retry_after: delay });
+        return Err(Attempt::Transient { failure: Failure::HttpStatus(code), message: format!("HTTP {code}"), retry_after: delay });
     }
     if code >= 400 && code != 416 {
         return Err(DownloadError::new(Failure::HttpStatus(code), format!("The server returned HTTP {code}.")).into());
@@ -261,15 +277,20 @@ async fn probe(client: &Client, url: &str, opts: &Options) -> Result<Probe, Down
         match result {
             Ok(p) => return Ok(p),
             Err(Attempt::Fatal(e)) => return Err(e),
-            Err(Attempt::Transient { message, retry_after }) => {
+            Err(Attempt::Transient { failure, message, retry_after }) => {
                 failures += 1;
                 if failures > opts.max_retries {
-                    return Err(DownloadError::new(Failure::Network, format!("The network transfer failed: {message}")));
+                    return Err(gave_up(failure, format!("The network transfer failed: {message}"), retry_after));
                 }
                 tokio::time::sleep(backoff(opts, failures, retry_after)).await;
             }
         }
     }
+}
+
+/// A transient failure that outlasted this transfer's retries.
+fn gave_up(failure: Failure, message: String, retry_after: Option<Duration>) -> DownloadError {
+    DownloadError { transient: true, retry_after, ..DownloadError::new(failure, message) }
 }
 
 fn backoff(opts: &Options, failures: u32, retry_after: Option<Duration>) -> Duration {

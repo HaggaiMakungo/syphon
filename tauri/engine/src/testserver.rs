@@ -22,10 +22,12 @@ pub struct Behavior {
     pub repr_digest: Option<String>,
     /// Pause between 64 KiB body chunks, to keep a transfer in flight.
     pub chunk_delay: Option<std::time::Duration>,
+    /// Answer every request with this status and no body.
+    pub status: Option<u16>,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None }
     }
 }
 
@@ -106,6 +108,11 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     });
     let etag = b.etag.as_ref().map(|t| if b.etag_changes { format!("{}", t.replace('"', &format!("\"r{n}-"))) } else { t.clone() });
     let etag_line = etag.map(|t| format!("ETag: {t}\r\n")).unwrap_or_default();
+
+    if let Some(code) = b.status {
+        stream.write_all(format!("HTTP/1.1 {code} Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+        return Ok(());
+    }
 
     let (status, from, to) = match parsed {
         Some((a, z)) if b.ranges => {
