@@ -310,6 +310,70 @@ internal static class WindowHarness
         await Shot(new Syphon.App.Windows.CompletionDialog(engine, new StoredDownload { Url = "https://example.com/a.iso", Destination = Path.Combine(root, "ancient_hymnal.iso"), PartPath = "x.part", Total = 38_150_000, Received = 38_150_000, State = DownloadState.Completed }), "dlg-complete");
     });
 
+    public static int SpotifyShots(string directory, string link) => RunUi(async () =>
+    {
+        Directory.CreateDirectory(directory);
+        var root = Path.Combine(Path.GetTempPath(), "Syphon.App.Spotify", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("SYPHON_DATA_DIR", Path.Combine(root, "data"));
+        await using var engine = new EngineHost();
+        await engine.InitializeAsync();
+
+        var dialog = new Syphon.App.Windows.AddDownloadDialog(engine, link);
+        dialog.Show();
+        await Task.Delay(600);
+        await Save(dialog, directory, "spotify-1-detected");
+        var load = dialog.FindControl<Button>("LoadCollectionButton");
+        Console.WriteLine($"load button: {(load is null ? "missing" : load.IsEnabled ? "enabled" : "disabled")}");
+        load?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        for (var i = 0; i < 40; i++)
+        {
+            await Task.Delay(500);
+            if (load is { IsEnabled: true }) break;
+        }
+        await Task.Delay(500);
+        Console.WriteLine($"status: {dialog.FindControl<TextBlock>("CollectionStatusText")?.Text}");
+        Console.WriteLine($"error: {dialog.FindControl<TextBlock>("ErrorText")?.Text}");
+        await Save(dialog, directory, "spotify-2-loaded");
+        dialog.Close();
+
+        // Match a few tracks (read-only searches), queue them paused into the temp folder, leave the rest unmatched for review.
+        var album = await Syphon.Engine.MusicMatching.ReadAlbumAsync(link, CancellationToken.None);
+        var matches = new List<Syphon.Engine.MusicMatch>();
+        var unmatched = new List<string>();
+        for (var i = 0; i < album.Tracks.Length; i++)
+        {
+            if (i >= 4) { unmatched.Add(album.Tracks[i].Title); continue; }
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                var m = await Syphon.Engine.MusicMatching.FindAlbumTrackAsync(album, album.Tracks[i].Url, cts.Token);
+                Console.WriteLine($"match {i + 1} {album.Tracks[i].Title}: {(m is null ? "none" : m.Video.ToString())}");
+                if (m is not null) matches.Add(m); else unmatched.Add(album.Tracks[i].Title);
+            }
+            catch (Exception ex) { Console.WriteLine($"match {i + 1} failed: {ex.GetType().Name} {ex.Message}"); unmatched.Add(album.Tracks[i].Title); }
+        }
+        if (matches.Count == 0) { Console.WriteLine("no matches; stopping"); return; }
+        var queued = engine.QueueSpotifyCollection(album, matches, unmatched.ToArray(), link, Path.Combine(root, "music"), "mp3", false);
+        var collectionId = queued[0].SpotifyCollection!.Id;
+
+        var window = new Syphon.App.Windows.MainWindow(engine);
+        window.Show();
+        window.Width = 800; window.Height = 540;
+        await Task.Delay(800);
+        await Save(window, directory, "spotify-3-downloads");
+        var review = new Syphon.App.Windows.SpotifyReviewDialog(engine, collectionId);
+        review.Show();
+        await Task.Delay(25000);
+        if (review.FindControl<ItemsControl>("CandidateList")?.ItemsSource is System.Collections.IEnumerable rows)
+            foreach (var r in rows) Console.WriteLine(r);
+        var snap = engine.GetSpotifyReviewSnapshot(collectionId);
+        foreach (var it in snap!.Items.Take(3)) Console.WriteLine(it);
+        await Save(review, directory, "spotify-4-review");
+        review.Close();
+        window.Close();
+    });
+
     public static int Demo() => RunUi(async () =>
     {
         var source = new SampleSource();

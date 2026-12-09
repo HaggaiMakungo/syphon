@@ -57,6 +57,7 @@ public partial class SpotifyReviewDialog : DialogWindow
     private readonly Guid collectionId;
     private readonly Dictionary<string, YoutubeTools.MusicSearchCandidate[]> searchCache = new(StringComparer.OrdinalIgnoreCase);
     private List<SpotifyReviewItem> items = [];
+    private YoutubeTools.MusicSearchCandidate[]? shownCandidates;
     private SpotifyReviewItem? selectedItem;
     private MusicMatching.Album? loadedAlbum;
     private CancellationTokenSource? searchCts;
@@ -104,6 +105,8 @@ public partial class SpotifyReviewDialog : DialogWindow
             EnrichItemsFromAlbum(album);
             RenderQueue();
             UpdateSelectedHeader();
+            if (selectedItem is not null && shownCandidates is { Length: > 0 })
+                DisplayCandidates(shownCandidates, selectedItem);
         }
         catch { /* Fallback metadata from stored collection remains usable */ }
     }
@@ -202,6 +205,7 @@ public partial class SpotifyReviewDialog : DialogWindow
         if (!string.IsNullOrWhiteSpace(selectedItem.FailureReason))
             parts.Add(selectedItem.FailureReason);
         TrackMetaText.Text = string.Join(" · ", parts);
+        ToolTip.SetTip(TrackMetaText, TrackMetaText.Text);
     }
 
     private async Task RunSearchAsync(string query, SpotifyReviewItem forItem)
@@ -260,6 +264,10 @@ public partial class SpotifyReviewDialog : DialogWindow
 
     private void DisplayCandidates(YoutubeTools.MusicSearchCandidate[] candidates, SpotifyReviewItem target)
     {
+        // The album metadata (track length) can arrive after the search was started; prefer the enriched copy.
+        if (selectedItem is not null && ReferenceKey(selectedItem) == ReferenceKey(target))
+            target = selectedItem;
+        shownCandidates = candidates;
         if (candidates.Length == 0)
         {
             CandidateList.ItemsSource = null;
