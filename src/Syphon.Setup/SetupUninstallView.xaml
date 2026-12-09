@@ -1,116 +1,49 @@
-<UserControl x:Class="Syphon.Setup.SetupUninstallView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo Cleanup" TextOptions.TextFormattingMode="Ideal" FontSize="14" Foreground="#EEEAF2">
-<UserControl.Resources>
- <LinearGradientBrush x:Key="Well" MappingMode="Absolute" SpreadMethod="Repeat"
-                      StartPoint="1.4,0" EndPoint="4.228427,2.828427">
-  <GradientStop Color="#171719" Offset="0"/>
-  <GradientStop Color="#171719" Offset=".76"/>
-  <GradientStop Color="#1E1E20" Offset=".76"/>
-  <GradientStop Color="#1E1E20" Offset="1"/>
- </LinearGradientBrush>
- <Style x:Key="InsetEdge" TargetType="Border">
-  <Setter Property="IsHitTestVisible" Value="False"/>
-  <Setter Property="BorderThickness" Value="1"/>
- </Style>
- 
-</UserControl.Resources>
-<Border CornerRadius="24">
-
-<Grid>
- <Grid.RowDefinitions><RowDefinition Height="59"/><RowDefinition Height="*"/></Grid.RowDefinitions>
- <weave:SetupSurface Grid.RowSpan="2" CornerRadius="24" BorderThickness="1" IsHitTestVisible="False" Background="{StaticResource SetupShell}">
-  <weave:SetupSurface.BorderBrush>
-   <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="0,3">
-    <GradientStop Color="#29FFFFFF"/><GradientStop Color="#10FFFFFF" Offset=".4"/><GradientStop Color="#00FFFFFF" Offset="1"/>
-   </LinearGradientBrush>
-  </weave:SetupSurface.BorderBrush>
- </weave:SetupSurface>
- <Grid Margin="16,12,16,0" Height="35" VerticalAlignment="Top" MouseLeftButtonDown="DragChrome">
- <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Image Source="Brand/cleanup-reference.png" Width="26" Height="24" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="Syphon Setup" Margin="9,0,0,0" VerticalAlignment="Center"/></StackPanel>
- <Grid Width="35" Height="35" HorizontalAlignment="Right">
-  <Border CornerRadius="10" Background="{StaticResource Well}"/>
-  <Border Style="{StaticResource InsetEdge}" CornerRadius="10">
-   <Border.BorderBrush>
-    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-     <GradientStop Color="#65000000"/><GradientStop Color="#2D000000" Offset="1"/>
-    </LinearGradientBrush>
-   </Border.BorderBrush>
-  </Border>
-  <Border Style="{StaticResource InsetEdge}" CornerRadius="9" BorderBrush="#49000000" Margin="1"/>
-  <Border Style="{StaticResource InsetEdge}" CornerRadius="8" BorderBrush="#2B000000" Margin="2"/>
-  <Button Style="{StaticResource SetupCloseButton}" Margin="3" x:Name="CloseButton" Background="Transparent" AutomationProperties.Name="Close setup">
-    <Button.Template>
-     <ControlTemplate TargetType="Button">
-      <Border x:Name="CloseSurface" Background="Transparent" CornerRadius="7">
-       <Canvas Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Path Data="M3.75,3.75 L16.25,16.25 M16.25,3.75 L3.75,16.25"
-              Stroke="#EEEAF2" StrokeThickness="1.875"/>
-       </Canvas>
-      </Border>
-      <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CloseSurface" Property="Background" Value="#12FFFFFF"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CloseSurface" Property="Background" Value="#24FFFFFF"/></Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate>
-    </Button.Template>
-   </Button>
- </Grid>
- </Grid>
-
- <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+<UserControl x:Class="Syphon.Setup.SetupUninstallView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:weave="clr-namespace:Syphon.Setup" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontFamily="/Syphon.Setup;component/Fonts/#Chivo" FontSize="13" Foreground="#EEEAF2">
+ <weave:SetupSurface Height="440" CornerRadius="26" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="8" Background="{StaticResource SetupShell}">
   <Grid>
-  <StackPanel x:Name="Confirmation" Margin="18,12,18,26">
-   <TextBlock Text="Uninstall Syphon?" FontFamily="/Syphon.Setup;component/Fonts/#Zalando Sans Expanded" FontSize="18" LineHeight="22" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" Margin="0,0,0,12"/>
-   <TextBlock x:Name="RemovalTarget" Foreground="#C5BDCE" Margin="0,0,0,12"/>
-   <Grid>
-   <Border Background="{StaticResource Well}" CornerRadius="12" Padding="5">
-    <StackPanel>
-     <StackPanel Margin="12,10,12,18">
-      <TextBlock Text="What gets removed" FontWeight="Bold" LineHeight="17" LineStackingStrategy="BlockLineHeight" Margin="0,0,0,5"/>
-      <TextBlock Text="Syphon, bundled media tools, shortcuts, and its browser connection." Foreground="#C5BDCE" TextWrapping="Wrap" LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
-     </StackPanel>
-     <Border BorderBrush="#22FFFFFF" BorderThickness="0,1,0,0" Padding="12,10,12,10">
-      <StackPanel>
-       <TextBlock Text="What stays" FontWeight="Bold" LineHeight="17" LineStackingStrategy="BlockLineHeight" Margin="0,0,0,5"/>
-       <TextBlock Text="Downloaded files, history, and personal settings. Remove the browser extension separately in Chrome or Edge." Foreground="#C5BDCE" TextWrapping="Wrap" LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <weave:SetupHeader x:Name="Header"/>
+   <Grid Grid.Row="1">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition Width="6"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <weave:SetupRail x:Name="Rail"/>
+    <weave:SetupWovenWell Grid.Column="2" CornerRadius="18" Padding="18">
+     <Grid>
+      <ScrollViewer x:Name="Confirmation" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <StackPanel>
+        <TextBlock Style="{StaticResource CrownHeading}" Text="Uninstall Syphon?"/>
+        <Grid Margin="0,12,0,0">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Border CornerRadius="14" Background="{StaticResource CrownCard}" Padding="12,11"><StackPanel><TextBlock Text="WHAT GETS REMOVED" FontSize="10.5" FontWeight="Bold" Foreground="#8D8793" Margin="0,0,0,5"/><TextBlock Style="{StaticResource CrownBody}" FontSize="11" LineHeight="16" Text="Syphon, bundled media tools, shortcuts, and its browser connection."/></StackPanel></Border>
+         <Border Grid.Column="2" CornerRadius="14" Background="{StaticResource CrownCard}" Padding="12,11"><StackPanel><TextBlock Text="WHAT STAYS" FontSize="10.5" FontWeight="Bold" Foreground="#8D8793" Margin="0,0,0,5"/><TextBlock Style="{StaticResource CrownBody}" FontSize="11" LineHeight="16" Text="Downloaded files, history, and personal settings. Remove the browser extension separately in Chrome or Edge."/></StackPanel></Border>
+        </Grid>
+        <TextBlock Text="INSTALLATION" FontSize="10.5" FontWeight="Bold" Foreground="#8D8793" Margin="2,14,0,5"/>
+        <Border CornerRadius="10" Background="#0B0B0D" Padding="10,8"><TextBlock x:Name="RemovalTarget" FontFamily="Consolas" FontSize="11" Foreground="#D7D1E6" TextWrapping="Wrap"/></Border>
+        <Border CornerRadius="14" Background="#14D9708B" Padding="12,10" Margin="0,12,0,0"><TextBlock Text="Close Syphon and finish or pause active downloads first." Foreground="#F2C7D2" FontSize="11.5" TextWrapping="Wrap"/></Border>
+        <TextBlock x:Name="Failure" Foreground="#F2A0B4" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" Margin="0,8,0,0"/>
+       </StackPanel>
+      </ScrollViewer>
+      <StackPanel x:Name="Result" Visibility="Collapsed">
+       <Border CornerRadius="16" Background="#1F2A26" Padding="14">
+        <StackPanel>
+         <TextBlock Text="Syphon has been removed" FontFamily="/Syphon.Setup;component/Fonts/#Zalando Sans Expanded" FontWeight="SemiBold" FontSize="15" Foreground="#8FD9A8"/>
+         <TextBlock Text="Application and shortcuts removed" FontWeight="Bold" FontSize="12" Margin="0,8,0,0"/>
+         <TextBlock Style="{StaticResource CrownBody}" Text="Your downloads and history were kept. You can remove the extension separately in your browser." Margin="0,4,0,0"/>
+        </StackPanel>
+       </Border>
       </StackPanel>
-     </Border>
-    </StackPanel>
-   </Border>
-   <Border Style="{StaticResource InsetEdge}" CornerRadius="12" BorderBrush="#65000000"/>
-   <Border Style="{StaticResource InsetEdge}" CornerRadius="11" BorderBrush="#49000000" Margin="1"/>
-   <Border Style="{StaticResource InsetEdge}" CornerRadius="10" BorderBrush="#2B000000" Margin="2"/>
+     </Grid>
+    </weave:SetupWovenWell>
    </Grid>
-   <TextBlock Text="Close Syphon and finish or pause active downloads first." Margin="0,14,0,0" TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight"/>
-   <TextBlock x:Name="Failure" Foreground="#EEB3BE" TextWrapping="Wrap" Visibility="Collapsed"
-              AutomationProperties.LiveSetting="Assertive" Margin="0,8,0,0"/>
-   <DockPanel Margin="0,16,0,0" LastChildFill="False">
-    <Button x:Name="CancelAction" Content="Cancel" Width="70" Height="35" Background="Transparent">
-     <Button.Template>
-      <ControlTemplate TargetType="Button">
-       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </ControlTemplate>
-     </Button.Template>
-    </Button>
-    <Button x:Name="CloseRunningApp" Content="Close Syphon" Margin="8,0,8,0" Width="105" Height="35"/>
-    <Button x:Name="RemoveAction" DockPanel.Dock="Right" Content="Uninstall Syphon" Width="135" Height="35" Foreground="#F1CCD5">
-     
-    </Button>
-   </DockPanel>
-  </StackPanel>
-  <StackPanel x:Name="Result" Visibility="Collapsed" Margin="18,12,18,0" MinHeight="229">
-   <TextBlock Text="Syphon has been removed" FontSize="18" FontWeight="Bold" Margin="0,0,0,14"/>
-   <weave:SetupWovenWell CornerRadius="12" Padding="14,13">
-    <StackPanel>
-     <TextBlock Text="Application and shortcuts removed" FontWeight="Bold"/>
-     <TextBlock Text="Your downloads and history were kept. You can remove the extension separately in your browser."
-                Foreground="#C5BDCE" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
-    </StackPanel>
-   </weave:SetupWovenWell>
-   <Button x:Name="FinishAction" Content="Close Setup" HorizontalAlignment="Right"
-           Width="100" Height="35" Margin="0,14,0,0">
-    
-   </Button>
-  </StackPanel>
+   <Border Grid.Row="2" Margin="0,6,0,0" Height="48" CornerRadius="24" Background="#0B0B0D" Padding="6">
+    <Grid>
+     <Button x:Name="CancelAction" Style="{StaticResource PillGhost}" Content="Cancel" HorizontalAlignment="Left" Visibility="{Binding Visibility, ElementName=Confirmation}"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding Visibility, ElementName=Confirmation}">
+      <Button x:Name="CloseRunningApp" Style="{StaticResource Pill}" Content="Close Syphon" Margin="0,0,6,0"/>
+      <Button x:Name="RemoveAction" Style="{StaticResource PillDanger}" Content="Uninstall Syphon"/>
+     </StackPanel>
+     <Button x:Name="FinishAction" Style="{StaticResource PillPrimary}" Content="Close Setup" HorizontalAlignment="Right" MinWidth="130" Visibility="{Binding Visibility, ElementName=Result}"/>
+    </Grid>
+   </Border>
   </Grid>
- </ScrollViewer>
-</Grid></Border></UserControl>
+ </weave:SetupSurface>
+</UserControl>

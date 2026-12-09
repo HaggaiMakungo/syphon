@@ -37,6 +37,7 @@ public partial class SetupWindow
             welcomeShell = new SetupWelcome();
             welcomeShell.ContinueAction.Click += (_, _) => Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             welcomeShell.CloseAction.Click += CancelClick;
+            welcomeShell.CancelAction.Click += CancelClick;
             host.Children.Add(welcomeShell);
         }
         if (maintenanceShell is null && showMaintenance)
@@ -51,6 +52,7 @@ public partial class SetupWindow
             maintenanceShell.UninstallButton.Click += MaintenanceUninstallClick;
             maintenanceShell.ContinueAction.Click += (_, _) => Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             maintenanceShell.CloseAction.Click += CancelClick;
+            maintenanceShell.CancelAction.Click += CancelClick;
             ((Grid)Content).Children.Add(maintenanceShell);
         }
         if (cleanupShell is null && showCleanup)
@@ -59,6 +61,7 @@ public partial class SetupWindow
             cleanupShell.ShowEntries(maintenance.FindCleanup());
             cleanupShell.CleanupButton.Click += CleanupClick;
             cleanupShell.CloseAction.Click += CancelClick;
+            cleanupShell.CancelAction.Click += CancelClick;
             cleanupShell.ContinueAction.Click += (_, _) => {
                 cleanupReceipt = false;
                 CleanupButton.Tag = 0;
@@ -155,9 +158,9 @@ public partial class SetupWindow
         if (maintenanceShell is not null) maintenanceShell.Visibility = showMaintenance ? Visibility.Visible : Visibility.Collapsed;
         if (cleanupShell is not null) cleanupShell.Visibility = showCleanup ? Visibility.Visible : Visibility.Collapsed;
         MinWidth = showWelcome || showMaintenance || showCleanup || showUninstall || showLocation ? 360 : 590;
-        Width = System.Math.Min(showWelcome || showMaintenance || showCleanup || showLocation || (showUninstall && step == 0) ? 460 : 650, SystemParameters.WorkArea.Width - 32);
+        Width = System.Math.Min(showWelcome || showMaintenance || showCleanup || showLocation || showUninstall ? 520 : 650, SystemParameters.WorkArea.Width - 32);
         SizeToContent = showWelcome ? SizeToContent.Manual : SizeToContent.Height;
-        if (showWelcome) Height = 390;
+        if (showWelcome) Height = 440;
     }
 
     private void CancelUninstallConfirmation(object sender, RoutedEventArgs e)
