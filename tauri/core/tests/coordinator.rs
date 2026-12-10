@@ -525,12 +525,19 @@ async fn a_server_that_allows_two_connections_still_completes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_browser_download_still_waiting_for_its_server_name_is_left_to_the_current_app() {
+async fn a_download_still_waiting_for_its_server_name_takes_it_on_resume() {
     let d = temp("server-name");
     fs::write(d.join("get.php"), b"mine").unwrap();
-    let id = saved(&d, "get.php", State::Paused, |t| t.resolve_filename_from_response = true);
+    let server = serve_as(MB, "attachment; filename=real.bin").await;
+    let url = server.url();
+    let id = saved(&d, "get.php", State::Paused, |t| {
+        t.url = url;
+        t.resolve_filename_from_response = true;
+    });
     let c = open(&d).await;
-    assert_eq!(c.resume(id).unwrap_err(), NEEDS_CURRENT);
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("real.bin")), "{t:?}");
     assert_eq!(fs::read(d.join("get.php")).unwrap(), b"mine");
 }
 
@@ -553,4 +560,100 @@ async fn a_fully_received_file_without_its_hash_is_finished_not_fetched_again() 
     assert_eq!((t.state, t.message.as_str()), (State::Completed, "Download complete."), "{t:?}");
     assert_eq!(fs::read(d.join("a.bin")).unwrap(), bytes);
     assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing is fetched again");
+}
+
+async fn serve_as(total: u64, disposition: &str) -> Server {
+    let mut behavior = Behavior::new(total);
+    behavior.disposition = Some(disposition.into());
+    start(behavior, 0).await
+}
+
+async fn fetch(c: &Coordinator, url: &str, folder: &Path) -> Task {
+    let id = c.add_link(url, folder, None).unwrap().id;
+    c.resume(id).unwrap();
+    finish(c, id).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_is_saved_under_the_name_the_server_gives() {
+    for (name, total) in [("one", MB), ("split", 20 * MB)] {
+        let d = temp(name);
+        let c = open(&d).await;
+        let server = serve_as(total, "attachment; filename=\"report.pdf\"").await;
+        let url = format!("http://{}/get?id=1", server.addr);
+        let added = c.add_link(&url, &d, None).unwrap();
+        assert_eq!(added.destination, d.join("get"));
+        c.resume(added.id).unwrap();
+        let first = finish(&c, added.id).await;
+        assert_eq!((first.state, &first.destination), (State::Completed, &d.join("report.pdf")), "{first:?}");
+        assert!(!first.resolve_filename_from_response);
+        assert_eq!(first.part_path, added.part_path);
+        let second = fetch(&c, &url, &d).await;
+        assert_eq!(second.destination, d.join("report (2).pdf"), "{second:?}");
+        assert_eq!(second.sha256, first.sha256);
+        assert_eq!(fs::metadata(d.join("report.pdf")).unwrap().len(), total);
+        c.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hostile_server_name_stays_in_the_folder() {
+    let d = temp("hostile");
+    let folder = d.join("in");
+    fs::create_dir_all(&folder).unwrap();
+    let c = open(&d).await;
+    for (given, expected) in [("..\\..\\evil.exe", "evil.exe"), ("CON", "_CON"), ("C:\\x:y?.txt", "x_y_.txt")] {
+        let server = serve_as(MB, &format!("attachment; filename=\"{given}\"")).await;
+        let t = fetch(&c, &server.url(), &folder).await;
+        assert_eq!((t.state, &t.destination), (State::Completed, &folder.join(expected)), "{t:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_a_header_the_final_link_names_the_file() {
+    let d = temp("final-leaf");
+    let c = open(&d).await;
+    let target = serve(MB, 0).await;
+    let mut behavior = Behavior::new(0);
+    behavior.redirect = Some(target.url());
+    let site = start(behavior, 0).await;
+    let t = fetch(&c, &format!("http://{}/get", site.addr), &d).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("file.bin")), "{t:?}");
+    // Neither gives a name: the one from the first link stays.
+    let bare = format!("http://{}/", target.addr);
+    let t = fetch(&c, &bare, &d).await;
+    assert_eq!(t.destination, d.join("download.bin"), "{t:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_link_twice_at_once_makes_two_numbered_files() {
+    let d = temp("twice");
+    let c = open(&d).await;
+    let mut behavior = Behavior::new(4 * MB);
+    behavior.chunk_delay = Some(Duration::from_millis(10));
+    let server = start(behavior, 0).await;
+    let ids: Vec<Uuid> = (0..2).map(|_| c.add_link(&server.url(), &d, None).unwrap().id).collect();
+    for id in &ids {
+        c.resume(*id).unwrap();
+    }
+    let mut names = Vec::new();
+    for id in ids {
+        let t = finish(&c, id).await;
+        assert_eq!(t.state, State::Completed, "{t:?}");
+        names.push(t.destination);
+    }
+    assert_ne!(names[0], names[1]);
+    assert!(names.iter().all(|n| n.exists()), "{names:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chosen_name_is_kept() {
+    let d = temp("chosen");
+    let c = open(&d).await;
+    let server = serve_as(MB, "attachment; filename=other.bin").await;
+    let id = c.add_link(&server.url(), &d, Some("..\\given.bin")).unwrap().id;
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("given.bin")), "{t:?}");
+    assert_eq!(c.add_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ", &d, None).unwrap_err(), NEEDS_CURRENT);
 }

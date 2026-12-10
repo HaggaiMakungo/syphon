@@ -49,8 +49,7 @@ impl Engine {
             Some("list") => self.rows(),
             Some("add") => {
                 let url = message["url"].as_str().and_then(|u| Url::parse(u.trim()).ok()).ok_or("Paste a full link.")?;
-                let destination = free_path(&self.downloads, &name_for(&url, message["name"].as_str()));
-                let id = coordinator.add(url.as_str(), &destination, false)?.id;
+                let id = coordinator.add_link(url.as_str(), &self.downloads, message["name"].as_str())?.id;
                 coordinator.resume(id)?;
                 coordinator.get(id).as_ref().map(row).unwrap_or_default()
             }
@@ -92,49 +91,6 @@ fn row(task: &Task) -> Value {
         "failure": task.failure_code,
         "destination": task.destination,
     })
-}
-
-/// A filename from the given name or the link's last segment, never a path.
-fn name_for(url: &Url, given: Option<&str>) -> String {
-    let text = match given.filter(|g| !g.trim().is_empty()) {
-        Some(given) => given.to_string(),
-        None => percent_decode(url.path().trim_end_matches('/').rsplit('/').next().unwrap_or_default()),
-    };
-    // Decoding can bring separators back, so split after it.
-    let tail = text.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String = tail.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
-    let name = name.trim().trim_end_matches(['.', ' ']);
-    if name.is_empty() { "download.bin".into() } else { name.into() }
-}
-
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let escaped = (bytes[i] == b'%')
-            .then(|| text.get(i + 1..i + 3))
-            .flatten()
-            .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        decoded.push(escaped.unwrap_or(bytes[i]));
-        i += if escaped.is_some() { 3 } else { 1 };
-    }
-    String::from_utf8_lossy(&decoded).into_owned()
-}
-
-/// `name`, or `name (2)` and so on while a file is already there.
-fn free_path(folder: &Path, name: &str) -> PathBuf {
-    let given = Path::new(name);
-    let stem = given.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let extension = given.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let mut path = folder.join(name);
-    let mut n = 2;
-    while path.exists() {
-        path = folder.join(format!("{stem} ({n}){extension}"));
-        n += 1;
-    }
-    path
 }
 
 #[cfg(test)]
@@ -204,22 +160,6 @@ mod tests {
         assert_eq!(e.rows().as_array().unwrap().len(), 1);
         assert!(dir.join("downloads").join("file.bin").exists());
         e.close().await;
-    }
-
-    #[test]
-    fn a_link_cannot_name_a_file_outside_the_downloads_folder() {
-        let name = |url: &str| name_for(&reqwest_url(url), None);
-        assert_eq!(name("http://h/a%20b.zip"), "a b.zip");
-        assert_eq!(name("http://h/..%5C..%5Cevil.exe"), "evil.exe");
-        assert_eq!(name("http://h/..%2F..%2Fevil.exe"), "evil.exe");
-        assert_eq!(name("http://h/c%3Aevil%3F.txt"), "c_evil_.txt");
-        assert_eq!(name("http://h/"), "download.bin");
-        assert_eq!(name("http://h/%2E%2E%5C"), "download.bin");
-        assert_eq!(name_for(&reqwest_url("http://h/x"), Some(r"..\given.bin")), "given.bin");
-    }
-
-    fn reqwest_url(url: &str) -> Url {
-        Url::parse(url).unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread")]

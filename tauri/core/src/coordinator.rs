@@ -1,16 +1,17 @@
 //! Owns task transitions, queue admission, durable checkpoints and publication, as `DownloadCoordinator.cs`.
 //! One lock guards the tasks and the database; it is never held across an `.await`.
 
+use crate::names::{free_destination, leaf_filename, response_filename, url_filename};
 use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay};
 use crate::recovery::{assemble, delete_partials, publish, recover_until};
 use crate::{QueueSchedule, State, Store, StoreError, Task, TransferOptions};
 use chrono::Timelike;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, Sink};
+use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, ResponseInfo, Sink};
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -84,10 +85,9 @@ fn in_flight(state: State) -> bool {
     matches!(state, State::Starting | State::Downloading | State::Pausing | State::Assembling | State::Publishing)
 }
 
-/// Records only the current C# app can carry on with. A browser download still waiting to learn its
-/// name from the server is one: resuming it here would save it under a provisional name.
+/// Records only the current C# app can carry on with.
 fn unsupported(task: &Task) -> bool {
-    task.media_format.is_some() || task.requires_browser_context || task.resolve_filename_from_response
+    task.media_format.is_some() || task.requires_browser_context
 }
 
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
@@ -102,6 +102,15 @@ fn is_video_page(url: &str) -> bool {
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
     let path = parsed.path().to_ascii_lowercase();
     SITES.iter().chain(&MORE).any(|site| host == *site || host.ends_with(&format!(".{site}"))) && path.len() > 1 && !FILES.iter().any(|ext| path.ends_with(ext))
+}
+
+/// A queued record for `destination`, which has a folder and a filename.
+fn new_task(url: &reqwest::Url, destination: &Path) -> Result<Task, String> {
+    let id = Uuid::new_v4();
+    let name = destination.file_name().and_then(|n| n.to_str()).ok_or("Choose a destination filename.")?;
+    let part_path = destination.with_file_name(format!(".{name}.{}.syphon-part", id.simple()));
+    serde_json::from_value(serde_json::json!({ "Id": id, "Url": url.as_str(), "Destination": destination, "PartPath": part_path }))
+        .map_err(|e| e.to_string())
 }
 
 fn engine_options(options: &TransferOptions, task: &Task, limiter: Arc<Limiter>) -> Options {
@@ -179,6 +188,11 @@ impl Inner {
         }
         self.tasks.insert(task.id, task);
         Ok(())
+    }
+
+    /// Where every other download saves to.
+    fn destinations_besides(&self, id: Uuid) -> Vec<PathBuf> {
+        self.tasks.values().filter(|t| t.id != id).map(|t| t.destination.clone()).collect()
     }
 
     fn change(&mut self, id: Uuid, edit: impl FnOnce(&mut Task)) -> Result<(), String> {
@@ -306,6 +320,26 @@ impl TaskSink {
 }
 
 impl Sink for TaskSink {
+    /// A download still waiting for its server name takes it here, saved before any byte is written.
+    fn response(&self, info: &ResponseInfo) -> Result<(), DownloadError> {
+        let mut inner = self.shared.lock();
+        let Some(task) = inner.tasks.get(&self.id).filter(|t| t.resolve_filename_from_response) else { return Ok(()) };
+        let refused = |reason: String| DownloadError::new(Failure::FileSystem, reason);
+        let current = task.destination.file_name().and_then(|n| n.to_str()).unwrap_or("download.bin");
+        let name = response_filename(&info.url, info.disposition.as_deref()).unwrap_or_else(|| current.to_string());
+        let folder = task.destination.parent().ok_or_else(|| refused("Choose a destination filename.".into()))?;
+        let destination = free_destination(folder, &name, &inner.destinations_besides(self.id)).map_err(refused)?;
+        inner
+            .change(self.id, |t| {
+                t.destination = destination;
+                t.resolve_filename_from_response = false;
+            })
+            .map_err(refused)?;
+        drop(inner);
+        self.shared.notify();
+        Ok(())
+    }
+
     fn commit(&self, checkpoint: &Checkpoint) -> std::io::Result<()> {
         self.check_space(checkpoint)?;
         let saved = self.shared.lock().change(self.id, |t| {
@@ -510,7 +544,8 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     if task.restart_required {
         return Err(DownloadError::new(Failure::ServerChanged, task.message));
     }
-    if task.destination.exists() {
+    // A name still to come from the server is made unique when it arrives.
+    if !task.resolve_filename_from_response && task.destination.exists() {
         return Err(DownloadError::new(Failure::DestinationExists, "The destination already exists. Choose a different filename."));
     }
 
@@ -562,6 +597,8 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         return Err(cancelled());
     }
     let (ready, journal, stop) = (snapshot(shared)?, shared.clone(), cancel.clone());
+    // Not the one from before the transfer, which may have named the file.
+    let destination = ready.destination.clone();
     blocking(move || {
         publish(&ready, &stop, || {
             journal
@@ -576,7 +613,7 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     })
     .await??;
     if marking {
-        mark_of_the_web(&task.destination, &task.url, None);
+        mark_of_the_web(&destination, &task.url, None);
     }
     shared.lock().change(id, |t| {
         t.state = State::Completed;
@@ -754,11 +791,9 @@ impl Coordinator {
             return Err(NEEDS_CURRENT_APP.into());
         }
         let destination = std::path::absolute(destination).map_err(|_| "Choose a destination filename.")?;
-        let (Some(folder), Some(name)) = (destination.parent(), destination.file_name().and_then(|n| n.to_str())) else {
+        if destination.parent().is_none() || destination.file_name().and_then(|n| n.to_str()).is_none() {
             return Err("Choose a destination filename.".into());
-        };
-        let id = Uuid::new_v4();
-        let part_path = folder.join(format!(".{name}.{}.syphon-part", id.simple()));
+        }
         let mut inner = self.shared.lock();
         if inner.closing {
             return Err(CLOSING.into());
@@ -767,12 +802,37 @@ impl Coordinator {
         if inner.tasks.values().any(|t| t.state != State::Completed && t.destination.to_string_lossy().to_lowercase() == wanted) {
             return Err("A task already uses this destination. Select it to resume or choose a different filename.".into());
         }
-        let mut task: Task = serde_json::from_value(serde_json::json!({ "Id": id, "Url": parsed.as_str(), "Destination": destination, "PartPath": part_path }))
-            .map_err(|e| e.to_string())?;
+        let mut task = new_task(&parsed, &destination)?;
         if add_paused {
             task.state = State::Paused;
             task.message = "Added to queue. Select Resume to start.".into();
         }
+        let id = task.id;
+        inner.set(task)?;
+        let added = inner.tasks[&id].clone();
+        drop(inner);
+        self.shared.notify();
+        Ok(added)
+    }
+
+    /// Records a link to be saved in `folder` under `name`, or else under the name the server
+    /// gives; never over a file or another download. Call `resume` to start it.
+    pub fn add_link(&self, url: &str, folder: &Path, name: Option<&str>) -> Result<Task, String> {
+        let parsed = validate_url(url).map_err(|e| e.message)?;
+        if is_video_page(url) {
+            return Err(NEEDS_CURRENT_APP.into());
+        }
+        let folder = std::path::absolute(folder).map_err(|_| "Choose a destination filename.")?;
+        let chosen = name.and_then(leaf_filename);
+        let provisional = chosen.clone().unwrap_or_else(|| url_filename(&parsed));
+        let mut inner = self.shared.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
+        let destination = free_destination(&folder, &provisional, &inner.destinations_besides(Uuid::nil()))?;
+        let mut task = new_task(&parsed, &destination)?;
+        task.resolve_filename_from_response = chosen.is_none();
+        let id = task.id;
         inner.set(task)?;
         let added = inner.tasks[&id].clone();
         drop(inner);
