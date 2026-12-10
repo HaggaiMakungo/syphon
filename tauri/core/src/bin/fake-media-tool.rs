@@ -1,5 +1,6 @@
 //! Stands in for yt-dlp and Node.js in tests. `fake.json` beside the executable says what to do;
-//! every call's arguments are appended to `calls.jsonl` there.
+//! every call's arguments are appended to `calls.jsonl` there. A call with `--output` (a download)
+//! follows the `download` object instead, when there is one.
 
 use std::io::Write;
 use std::time::Duration;
@@ -14,9 +15,12 @@ fn main() {
     }
     let exe = std::env::current_exe().expect("exe");
     let folder = exe.parent().expect("folder");
-    let script: serde_json::Value = std::fs::read(folder.join("fake.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut script: serde_json::Value = std::fs::read(folder.join("fake.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("calls.jsonl")).expect("calls");
     writeln!(calls, "{}", serde_json::json!(args)).expect("calls");
+    if args.iter().any(|a| a == "--output") && script["download"].is_object() {
+        script = script["download"].take();
+    }
 
     if let Some(ms) = script["child_sleep_ms"].as_u64() {
         let child = std::process::Command::new(&exe).args(["--fake-child", &ms.to_string()]).spawn().expect("child");
