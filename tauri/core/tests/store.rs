@@ -69,8 +69,8 @@ fn browser_receipt_keeps_its_first_task_and_matches_the_csharp_hash() {
     let mut first = task("video");
     first.browser_request_id = Some(request);
     first.media_format = Some("mp4".into());
-    first.extra.insert("AudioStream".into(), json!(1));
-    first.extra.insert("QualityHeight".into(), json!(720));
+    first.audio_stream = Some(1);
+    first.quality_height = Some(720);
     let mut second = task("other");
     second.browser_request_id = Some(request);
     let store = Store::open(&dir).unwrap();

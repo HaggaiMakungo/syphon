@@ -81,19 +81,19 @@ fn snapshot(task: &Task) -> Result<String, StoreError> {
 
 /// `BrowserIdentityHash`: the link plus the media choices that make it a different download.
 fn identity_hash(task: &Task) -> String {
-    let text = |key: &str| match task.extra.get(key) {
-        Some(serde_json::Value::String(s)) => Some(s.clone()),
-        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
-        _ => None,
-    };
-    let mut identity = task.url.clone();
-    if let Some(format) = &task.media_format {
-        identity += &format!("\nmedia:{format}:{}:{}", text("VideoStream").unwrap_or_default(), text("AudioStream").unwrap_or_default());
+    browser_identity(&task.url, task.media_format.as_deref(), task.video_stream, task.audio_stream, task.youtube_format.as_deref(), task.quality_height)
+}
+
+pub(crate) fn browser_identity(url: &str, format: Option<&str>, video: Option<i32>, audio: Option<i32>, youtube: Option<&str>, height: Option<i32>) -> String {
+    let number = |value: Option<i32>| value.map(|v| v.to_string()).unwrap_or_default();
+    let mut identity = url.to_string();
+    if let Some(format) = format {
+        identity += &format!("\nmedia:{format}:{}:{}", number(video), number(audio));
     }
-    if let Some(youtube) = text("YoutubeFormat") {
+    if let Some(youtube) = youtube {
         identity += &format!("\nyoutube:{youtube}");
     }
-    if let Some(height) = text("QualityHeight") {
+    if let Some(height) = height {
         identity += &format!("\nheight:{height}");
     }
     url_hash(&identity)

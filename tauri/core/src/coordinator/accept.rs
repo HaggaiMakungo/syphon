@@ -1,8 +1,9 @@
 //! Downloads handed over by the browser, ported from `BrowserDownloads.cs`.
 
-use super::{is_video_page, new_task, Coordinator, Inner, CLOSING, NEEDS_CURRENT_APP};
-use crate::names::{free_destination, safe_filename, suggested_filename};
-use crate::store::url_hash;
+use super::{new_task, page_url, Coordinator, Inner, CLOSING};
+use crate::media::{is_caption_format, is_known_video_page, is_page_candidate, valid_format};
+use crate::names::{free_destination, media_filename, safe_filename};
+use crate::store::browser_identity;
 use crate::{State, Task};
 use reqwest::Url;
 use serde_json::Value;
@@ -12,7 +13,7 @@ use syphon_engine::{validate_url, DownloadError, Failure, RequestContext};
 use uuid::Uuid;
 
 /// One download the browser asks this app to take over.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BrowserDownload {
     pub request_id: Uuid,
     pub url: String,
@@ -23,6 +24,14 @@ pub struct BrowserDownload {
     pub source_page: Option<String>,
     /// The browser's sign-in, kept in memory only.
     pub context: Option<RequestContext>,
+    /// The media choices; all unset for a plain file.
+    pub format: Option<String>,
+    pub video_stream: Option<i32>,
+    pub audio_stream: Option<i32>,
+    pub youtube_format: Option<String>,
+    pub quality_height: Option<i32>,
+    /// The menu lookup this choice came from.
+    pub inspection_id: Option<Uuid>,
 }
 
 /// The task a browser request became. `task` is `None` once it has been removed.
@@ -42,6 +51,41 @@ pub enum AcceptError {
 
 fn rejected(message: impl Into<String>) -> AcceptError {
     AcceptError::Rejected(message.into())
+}
+
+/// The media checks of `AcceptBrowserDownload`. Gives the link to save and its format.
+fn media_choice(request: &BrowserDownload) -> Result<(Url, Option<String>), AcceptError> {
+    let url = Url::parse(&request.url).ok();
+    let mut format = request.format.clone();
+    if let Some(height) = request.quality_height {
+        let tier = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].contains(&height);
+        let advertised = format.as_deref() == Some("mp4") && request.video_stream.is_none() && request.youtube_format.is_none();
+        if !tier || !advertised || url.as_ref().is_some_and(is_known_video_page) {
+            return Err(rejected("Invalid advertised video quality."));
+        }
+    }
+    if request.request_id.is_nil() || request.url.len() > 8192 {
+        return Err(rejected("Invalid browser request."));
+    }
+    let mut url = validate_url(&request.url).map_err(|e| rejected(e.message))?;
+    if request.title.as_deref().is_some_and(|t| t.encode_utf16().count() > 512) {
+        return Err(rejected("Invalid video title."));
+    }
+    if !format.as_deref().is_some_and(is_caption_format) {
+        if let Some(page) = page_url(&url).map_err(rejected)? {
+            url = page;
+            format.get_or_insert_with(|| "mp4".into());
+        }
+    }
+    if request.youtube_format.as_deref().is_some_and(|id| !is_page_candidate(&url) || !valid_format(id)) {
+        return Err(rejected("Invalid video format."));
+    }
+    let known = format.as_deref().is_none_or(|f| matches!(f, "mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4") || is_caption_format(f));
+    let streams = [request.video_stream, request.audio_stream];
+    if !known || streams.iter().flatten().any(|s| !(0..=255).contains(s)) || format.is_none() && streams.iter().any(Option::is_some) {
+        return Err(rejected("Invalid media selection."));
+    }
+    Ok((url, format))
 }
 
 /// The task and link hash first accepted under `request`.
@@ -75,22 +119,18 @@ impl Coordinator {
     /// Takes over one browser download. The task and its receipt are saved together before this
     /// returns, and the same request always gives the same task.
     pub fn accept(&self, request: BrowserDownload) -> Result<Acceptance, AcceptError> {
-        if request.request_id.is_nil() || request.url.len() > 8192 {
-            return Err(rejected("Invalid browser request."));
-        }
-        let url = validate_url(&request.url).map_err(|e| rejected(e.message))?;
-        if is_video_page(url.as_str()) {
-            return Err(rejected(NEEDS_CURRENT_APP));
-        }
+        let (url, format) = media_choice(&request)?;
         let page = request.source_page.as_deref().map(web_page).transpose()?;
         if request.filename.as_deref().is_some_and(|name| name != safe_filename(name)) {
             return Err(rejected("Choose a filename up to 120 characters without reserved names or characters such as / \\ : * ?."));
         }
         let context = request.context.map(Arc::new);
+        let youtube = request.youtube_format.as_deref();
 
         let mut inner = self.shared.lock();
         if let Some((task_id, hash)) = receipt(&inner, request.request_id)? {
-            if hash != url_hash(url.as_str()) {
+            // A plain download keeps its old receipt; media choices are part of the identity.
+            if hash != browser_identity(url.as_str(), format.as_deref(), request.video_stream, request.audio_stream, youtube, request.quality_height) {
                 return Err(rejected("This request ID already belongs to a different link."));
             }
             if let (Some(context), true) = (context, inner.tasks.contains_key(&task_id)) {
@@ -125,12 +165,20 @@ impl Coordinator {
             }
             None => {
                 let folder = std::path::absolute(&request.folder).map_err(|_| rejected("Choose a destination filename."))?;
-                let name = request.filename.clone().unwrap_or_else(|| suggested_filename(&url, request.title.as_deref()));
+                let name = request.filename.clone().unwrap_or_else(|| media_filename(&url, format.as_deref(), request.title.as_deref(), request.video_stream, youtube));
+                let wanted = request.filename.as_ref().and(format.as_deref());
+                if let Some(wanted) = wanted.filter(|f| !name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(f))) {
+                    return Err(rejected(format!("Keep the .{wanted} extension for this download.")));
+                }
                 let destination = free_destination(&folder, &name, &inner.destinations_besides(Uuid::nil())).map_err(rejected)?;
                 let mut task = new_task(&url, &destination).map_err(rejected)?;
                 task.browser_request_id = Some(request.request_id);
                 task.requires_browser_context = context.is_some();
-                task.resolve_filename_from_response = request.filename.is_none();
+                task.resolve_filename_from_response = request.filename.is_none() && format.is_none();
+                task.media_format = format;
+                (task.video_stream, task.audio_stream, task.quality_height) = (request.video_stream, request.audio_stream, request.quality_height);
+                task.youtube_format = request.youtube_format.clone();
+                task.media_inspection_id = request.inspection_id;
                 task.extra.insert("PreserveFilename".into(), Value::Bool(request.filename.is_some()));
                 if let Some(page) = page {
                     task.extra.insert("SourcePage".into(), Value::String(page));

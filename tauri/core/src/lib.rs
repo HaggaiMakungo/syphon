@@ -17,7 +17,7 @@ pub use browser::{BoxFuture, Desktop, Offer, Receiver};
 pub use coordinator::{AcceptError, Acceptance, BrowserDownload, Clock, Coordinator};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use store::{Store, StoreError};
-pub use names::{disposition_filename, free_destination, safe_filename, suggested_filename, url_filename};
+pub use names::{disposition_filename, free_destination, media_filename, safe_filename, suggested_filename, url_filename};
 #[cfg(windows)]
 pub use pipe::{default_pipe_name, serve, serve_within, PipeServer};
 pub use policy::{classify, ensure_space, mark_of_the_web, required_space, retry_delay};

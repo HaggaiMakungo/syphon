@@ -1,6 +1,7 @@
 //! Safe filenames for downloads, ported from `BrowserDownloads.cs` and `DownloadPreview.cs`.
 //! Lengths are in UTF-16 units, as C# counts them.
 
+use crate::media::{is_caption_format, is_caption_url, is_known_video_page, is_page_candidate, placeholder_stem};
 use reqwest::Url;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -35,9 +36,30 @@ pub fn url_filename(url: &Url) -> String {
 
 /// The name for a browser download: the page's title if it has one, with the link's extension.
 pub fn suggested_filename(url: &Url, title: Option<&str>) -> String {
-    let name = url_filename(url);
+    media_filename(url, None, title, None, None)
+}
+
+/// `SuggestedBrowserFilename`: as above, for a download that may be media.
+pub fn media_filename(url: &Url, format: Option<&str>, title: Option<&str>, video_stream: Option<i32>, youtube_format: Option<&str>) -> String {
+    let captions = format.is_some_and(is_caption_format);
+    if is_caption_url(url) {
+        let language = url.query().unwrap_or_default().split('&').find_map(|q| q.strip_prefix("lang="));
+        let language = language.map_or_else(|| "subtitles".to_string(), unescape);
+        return safe_filename(&format!("captions-{language}")) + "." + format.filter(|_| captions).unwrap_or("vtt");
+    }
+    let page = !captions && (is_known_video_page(url) || format.is_some() && video_stream.is_none() && is_page_candidate(url));
+    let format = format.or(page.then_some("mp4"));
+    let mut name = if page {
+        placeholder_stem(url) + &youtube_format.map(|f| format!("-{f}")).unwrap_or_default() + ".mp4"
+    } else {
+        url_filename(url)
+    };
+    if let Some(format) = format {
+        let stream = video_stream.map(|index| format!("-stream{index}")).unwrap_or_default();
+        name = format!("{}{stream}.{format}", &name[..name.len() - extension(&name).len()]);
+    }
     let Some(title) = title.filter(|t| !t.trim().is_empty()) else { return name };
-    let extension_of_link = extension(&name);
+    let extension_of_name = extension(&name);
     // URL-shaped browser titles must never become a full URL filename.
     let lower = title.to_ascii_lowercase();
     let absolute = if title.contains("://") { title.to_string() } else { format!("https://{title}") };
@@ -52,10 +74,10 @@ pub fn suggested_filename(url: &Url, title: Option<&str>) -> String {
         _ => title.to_string(),
     };
     let mut stem = safe_filename(&title);
-    if extension(&stem).to_lowercase() == extension_of_link.to_lowercase() {
+    if extension(&stem).to_lowercase() == extension_of_name.to_lowercase() {
         stem.truncate(stem.len() - extension(&stem).len());
     }
-    take16(&stem, 100).trim_end_matches([' ', '.']).to_string() + extension_of_link
+    take16(&stem, 100).trim_end_matches([' ', '.']).to_string() + extension_of_name
 }
 
 /// The filename a `Content-Disposition` header asks for, if it asks for one.

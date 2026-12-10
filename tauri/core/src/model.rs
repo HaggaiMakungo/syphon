@@ -60,6 +60,13 @@ fn csharp_double<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
     }
 }
 
+fn csharp_optional_double<S: Serializer>(value: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(value) => csharp_double(value, s),
+        None => s.serialize_none(),
+    }
+}
+
 fn ready() -> String {
     "Ready to download.".into()
 }
@@ -117,6 +124,25 @@ pub struct Task {
     #[serde(default)]
     pub media_format: Option<String>,
     #[serde(default)]
+    pub video_stream: Option<i32>,
+    #[serde(default)]
+    pub audio_stream: Option<i32>,
+    /// A height advertised by the player, matched to a stream when downloading.
+    #[serde(default)]
+    pub quality_height: Option<i32>,
+    #[serde(default)]
+    pub youtube_format: Option<String>,
+    /// Advisory only: never used for ranges, checkpoints or publication.
+    #[serde(default)]
+    pub estimated_total: Option<u64>,
+    #[serde(default)]
+    pub size_estimate_source: Option<String>,
+    #[serde(default, serialize_with = "csharp_optional_double")]
+    pub media_duration_seconds: Option<f64>,
+    /// The inspection the browser's menu used; the C# app does not save it either.
+    #[serde(skip)]
+    pub media_inspection_id: Option<Uuid>,
+    #[serde(default)]
     pub resolve_filename_from_response: bool,
     #[serde(default)]
     pub sha256: Option<String>,
@@ -140,7 +166,7 @@ pub struct Task {
     pub diagnostic: Option<String>,
     #[serde(default)]
     pub failure_code: Option<String>,
-    /// Fields this port does not model yet (media, Spotify, size estimates); kept as they were.
+    /// Fields this port does not model (Spotify, playlists and the like); kept as they were.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
