@@ -552,8 +552,13 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     let Some(recovered) = blocking(move || recover_marked(before, marking, &stop)).await? else {
         return Err(cancelled());
     };
+    let mut recovered = recovered;
     {
         let mut inner = shared.lock();
+        // The browser may have signed the task in while the files were checked.
+        if let Some(now) = inner.tasks.get(&id) {
+            recovered.requires_browser_context = now.requires_browser_context;
+        }
         if recovered.state == State::Completed {
             return inner.set(recovered).map_err(storage);
         }

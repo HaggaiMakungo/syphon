@@ -12,12 +12,18 @@ async fn engine_send(line: String, app: tauri::AppHandle) -> Result<(), String> 
     app.emit("engine", engine.handle(&line).await).map_err(|e| e.to_string())
 }
 
+/// Set when the browser wanted the window before it existed, so it does not start minimised.
+static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Shows the window and gives it the keyboard.
 fn bring_forward(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+    match app.get_webview_window("main") {
+        Some(window) => {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        None => WANTED.store(true, std::sync::atomic::Ordering::SeqCst),
     }
 }
 
@@ -96,7 +102,7 @@ pub fn run() {
             }
             let window = builder.build()?;
             // How the native host starts the app: out of the way until something needs an answer.
-            if std::env::args().any(|a| a == "--background") {
+            if std::env::args().any(|a| a == "--background") && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
                 let _ = window.minimize();
             }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
