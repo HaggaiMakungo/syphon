@@ -10,6 +10,7 @@ use syphon_engine::{publish_new_file, segment_path, Block, DownloadError, Failur
 use tokio_util::sync::CancellationToken;
 
 const LARGEST_BLOCK: u32 = 2 * 1024 * 1024;
+pub const FOLDER_UNAVAILABLE: &str = "The download folder is not available. Reconnect the drive, then Resume.";
 const NO_IDENTITY: &str = "This server did not provide a strong file identity and size. Restart required.";
 
 /// Why saved progress cannot be trusted; the text is shown to the user.
@@ -75,12 +76,15 @@ fn truncate(file: &File, length: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn hash_file(path: &Path) -> io::Result<(u64, String)> {
+fn hash_file(path: &Path, cancel: &CancellationToken) -> io::Result<(u64, String)> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     let mut length = 0u64;
     loop {
+        if cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled."));
+        }
         let count = file.read(&mut buffer)?;
         if count == 0 {
             return Ok((length, hex::encode(hasher.finalize())));
@@ -90,11 +94,11 @@ fn hash_file(path: &Path) -> io::Result<(u64, String)> {
     }
 }
 
-fn matches(path: &Path, length: u64, sha256: &str) -> io::Result<bool> {
+fn matches(path: &Path, length: u64, sha256: &str, cancel: &CancellationToken) -> io::Result<bool> {
     if !path.is_file() {
         return Ok(false);
     }
-    let (found_length, found) = hash_file(path)?;
+    let (found_length, found) = hash_file(path, cancel)?;
     Ok(found_length == length && found == sha256)
 }
 
@@ -136,6 +140,16 @@ fn validate_coverage(task: &Task) -> Check {
 
 /// Brings a saved task back in line with the files on disk. Runs on open and before each attempt.
 pub fn recover(task: Task) -> Task {
+    recover_until(task, &CancellationToken::new()).expect("never cancelled")
+}
+
+/// `recover`, giving up when `cancel` fires; nothing it found is then reported.
+pub fn recover_until(task: Task, cancel: &CancellationToken) -> Option<Task> {
+    let recovered = recover_checked(task, cancel);
+    (!cancel.is_cancelled()).then_some(recovered)
+}
+
+fn recover_checked(task: Task, cancel: &CancellationToken) -> Task {
     let mut task = task;
     if task.state == State::Completed {
         // Leftover segments are cleanup only.
@@ -149,7 +163,7 @@ pub fn recover(task: Task) -> Task {
     }
     if task.publication_pending {
         if let Some(digest) = &task.sha256 {
-            match matches(&task.destination, task.committed, digest) {
+            match matches(&task.destination, task.committed, digest, cancel) {
                 Ok(true) => {
                     let _ = delete_segments(&task);
                     task.state = State::Completed;
@@ -164,7 +178,17 @@ pub fn recover(task: Task) -> Task {
             }
         }
     }
-    let result = if task.segments.is_empty() { recover_single(&mut task) } else { recover_segments(&mut task) };
+    // A drive that is not plugged in: the progress may be intact, so keep it for when it is back.
+    if !task.part_path.parent().is_some_and(Path::is_dir) {
+        task.state = State::Failed;
+        task.received = task.committed;
+        task.bytes_per_second = 0.0;
+        task.connections = 0;
+        task.retry_at = None;
+        task.message = FOLDER_UNAVAILABLE.into();
+        return task;
+    }
+    let result = if task.segments.is_empty() { recover_single(&mut task, cancel) } else { recover_segments(&mut task, cancel) };
     match result {
         Ok(()) => task,
         Err(message) => failed(task, message),
@@ -181,6 +205,11 @@ fn failed(mut task: Task, message: String) -> Task {
     task
 }
 
+/// Stops a verification part-way; the caller sees the cancellation, not this error.
+fn stop_on(cancel: &CancellationToken) -> impl FnMut(&[u8]) -> Check + '_ {
+    move |_| if cancel.is_cancelled() { Err("Cancelled.".into()) } else { Ok(()) }
+}
+
 fn settle(task: &mut Task, keep: &[State], verified: &str) {
     task.received = task.committed;
     task.bytes_per_second = 0.0;
@@ -194,7 +223,7 @@ fn settle(task: &mut Task, keep: &[State], verified: &str) {
     }
 }
 
-fn recover_single(task: &mut Task) -> Check {
+fn recover_single(task: &mut Task, cancel: &CancellationToken) -> Check {
     if !task.part_path.is_file() {
         if task.committed > 0 || task.sha256.is_some() {
             return Err("The partial file is missing. Restart required.".into());
@@ -210,7 +239,7 @@ fn recover_single(task: &mut Task) -> Check {
             modified: "The partial file was modified. Restart required.",
             coverage: "The checkpoint coverage is invalid. Restart required.",
         };
-        verify_blocks(&mut file, &task.blocks, task.committed, &say, |_| Ok(()))?;
+        verify_blocks(&mut file, &task.blocks, task.committed, &say, stop_on(cancel))?;
         truncate(&file, task.committed).map_err(text)?;
     }
     if task.committed > 0 && task.sha256.is_none() && (task.etag.is_none() || task.total.is_none()) {
@@ -231,7 +260,7 @@ const SEGMENT: Messages = Messages {
     coverage: "A part checkpoint has missing coverage. Restart required.",
 };
 
-fn recover_segments(task: &mut Task) -> Check {
+fn recover_segments(task: &mut Task, cancel: &CancellationToken) -> Check {
     validate_coverage(task)?;
     for segment in ordered(&task.segments) {
         let (path, start) = location(task, segment);
@@ -246,7 +275,7 @@ fn recover_segments(task: &mut Task) -> Check {
             return Err("A download part is shorter than its checkpoint. Restart required.".into());
         }
         file.seek(SeekFrom::Start(start)).map_err(text)?;
-        verify_blocks(&mut file, &segment.blocks, segment.committed, &SEGMENT, |_| Ok(()))?;
+        verify_blocks(&mut file, &segment.blocks, segment.committed, &SEGMENT, stop_on(cancel))?;
         // A shared file runs on into the next segment, so only a segment's own file is trimmed.
         if !task.single_file {
             truncate(&file, segment.committed).map_err(text)?;
@@ -254,7 +283,7 @@ fn recover_segments(task: &mut Task) -> Check {
     }
     // A crashed assembly is disposable: the committed segment files are the source of truth.
     if let (Some(digest), Some(total)) = (&task.sha256, task.total) {
-        if !matches(&task.part_path, total, digest).map_err(text)? {
+        if !matches(&task.part_path, total, digest, cancel).map_err(text)? {
             task.sha256 = None;
         }
     }
@@ -332,9 +361,13 @@ pub fn assemble(task: &Task, cancel: &CancellationToken) -> Result<String, Downl
 }
 
 /// Verifies the completed part file, records the intent through `journal`, then renames without overwriting.
-pub fn publish(task: &Task, journal: impl FnOnce() -> Result<(), DownloadError>) -> Result<(), DownloadError> {
+pub fn publish(task: &Task, cancel: &CancellationToken, journal: impl FnOnce() -> Result<(), DownloadError>) -> Result<(), DownloadError> {
     let digest = task.sha256.as_deref().unwrap_or_default();
-    if !matches(&task.part_path, task.committed, digest)? {
+    let same = matches(&task.part_path, task.committed, digest, cancel);
+    if cancel.is_cancelled() {
+        return Err(DownloadError::new(Failure::Cancelled, "Cancelled. Unfinished data is retained."));
+    }
+    if !same? {
         return Err(restart("The completed partial file changed. Restart required."));
     }
     if let Some(expected) = task.expected_sha256.as_ref().or(task.server_sha256.as_ref()) {

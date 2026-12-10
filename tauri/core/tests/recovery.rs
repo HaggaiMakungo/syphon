@@ -234,7 +234,7 @@ fn finished(name: &str) -> (PathBuf, Task, Vec<u8>) {
 fn publish_journals_then_moves_the_file() {
     let (_d, t, all) = finished("publish");
     let mut journalled = false;
-    publish(&t, || {
+    publish(&t, &CancellationToken::new(), || {
         journalled = !t.destination.exists();
         Ok(())
     })
@@ -248,7 +248,7 @@ fn publish_journals_then_moves_the_file() {
 fn publish_never_overwrites() {
     let (_d, t, _) = finished("overwrite");
     fs::write(&t.destination, b"mine").unwrap();
-    assert_eq!(publish(&t, || Ok(())).unwrap_err().failure, Failure::DestinationExists);
+    assert_eq!(publish(&t, &CancellationToken::new(), || Ok(())).unwrap_err().failure, Failure::DestinationExists);
     assert_eq!(fs::read(&t.destination).unwrap(), b"mine");
     assert!(t.part_path.exists());
 }
@@ -263,7 +263,7 @@ fn checksum_mismatch_blocks_publish() {
         } else {
             t.server_sha256 = wrong;
         }
-        let error = publish(&t, || panic!("must not journal")).unwrap_err();
+        let error = publish(&t, &CancellationToken::new(), || panic!("must not journal")).unwrap_err();
         assert_eq!(error.message, "The downloaded file failed SHA-256 checksum verification.");
         assert!(!t.destination.exists());
     }
@@ -271,14 +271,14 @@ fn checksum_mismatch_blocks_publish() {
     let (_d, mut t, all) = finished("wins");
     t.server_sha256 = Some("0".repeat(64));
     t.expected_sha256 = Some(sha(&all).to_uppercase());
-    publish(&t, || Ok(())).unwrap();
+    publish(&t, &CancellationToken::new(), || Ok(())).unwrap();
 }
 
 #[test]
 fn a_changed_completed_file_is_not_published() {
     let (_d, t, _) = finished("tampered");
     fs::write(&t.part_path, vec![0; 5000]).unwrap();
-    assert_eq!(publish(&t, || Ok(())).unwrap_err().message, "The completed partial file changed. Restart required.");
+    assert_eq!(publish(&t, &CancellationToken::new(), || Ok(())).unwrap_err().message, "The completed partial file changed. Restart required.");
 }
 
 #[test]
@@ -346,4 +346,36 @@ fn only_separate_part_files_need_room_for_a_second_copy() {
     t.segments.clear();
     t.single_file = false;
     assert!(!t.needs_second_copy());
+}
+
+#[test]
+fn a_missing_download_folder_keeps_progress_for_later() {
+    let (dir, mut t, _) = partial("unplugged");
+    t.part_path = dir.join("drive").join(".a.bin.part");
+    let r = recover(t.clone());
+    assert_eq!((r.state, r.restart_required, r.message.as_str(), r.committed), (State::Failed, false, "The download folder is not available. Reconnect the drive, then Resume.", 3000));
+    let (dir, mut s, _) = segmented("unplugged-parts", 1000);
+    s.part_path = dir.join("drive").join(".a.bin.part");
+    let r = recover(s);
+    assert_eq!((r.state, r.restart_required, r.message.as_str()), (State::Failed, false, "The download folder is not available. Reconnect the drive, then Resume."));
+}
+
+#[test]
+fn cancelled_recovery_reports_nothing() {
+    let (_d, t, all) = partial("cancel-recover");
+    let stop = CancellationToken::new();
+    stop.cancel();
+    assert!(recover_until(t.clone(), &stop).is_none());
+    assert_eq!(fs::read(&t.part_path).unwrap(), &all[..3000]);
+    assert_eq!(recover(t).state, State::Paused);
+}
+
+#[test]
+fn cancelled_publish_neither_journals_nor_moves() {
+    let (_d, t, _) = finished("cancel-publish");
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let error = publish(&t, &stop, || panic!("must not journal")).unwrap_err();
+    assert_eq!(error.failure, Failure::Cancelled);
+    assert!(!t.destination.exists() && t.part_path.exists());
 }

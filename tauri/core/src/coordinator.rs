@@ -2,7 +2,7 @@
 //! One lock guards the tasks and the database; it is never held across an `.await`.
 
 use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay};
-use crate::recovery::{assemble, delete_partials, publish, recover};
+use crate::recovery::{assemble, delete_partials, publish, recover_until};
 use crate::{QueueSchedule, State, Store, StoreError, Task, TransferOptions};
 use chrono::Timelike;
 use serde_json::Value;
@@ -84,8 +84,10 @@ fn in_flight(state: State) -> bool {
     matches!(state, State::Starting | State::Downloading | State::Pausing | State::Assembling | State::Publishing)
 }
 
+/// Records only the current C# app can carry on with. A browser download still waiting to learn its
+/// name from the server is one: resuming it here would save it under a provisional name.
 fn unsupported(task: &Task) -> bool {
-    task.media_format.is_some() || task.requires_browser_context
+    task.media_format.is_some() || task.requires_browser_context || task.resolve_filename_from_response
 }
 
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
@@ -485,11 +487,17 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         let options = &shared.lock().options;
         (options.mark_of_the_web_enabled, options.disk_space_protection_enabled)
     };
-    let recovered = blocking(move || recover_marked(before, marking)).await?;
+    let stop = cancel.clone();
+    let Some(recovered) = blocking(move || recover_marked(before, marking, &stop)).await? else {
+        return Err(cancelled());
+    };
     {
         let mut inner = shared.lock();
         if recovered.state == State::Completed {
             return inner.set(recovered).map_err(storage);
+        }
+        if recovered.state == State::Failed && !recovered.restart_required {
+            return Err(DownloadError::new(Failure::FileSystem, recovered.message));
         }
         inner.set(Task { state: State::Starting, message: "Connecting…".into(), ..recovered }).map_err(storage)?;
     }
@@ -501,7 +509,7 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     if task.restart_required {
         return Err(DownloadError::new(Failure::ServerChanged, task.message));
     }
-    if !task.resolve_filename_from_response && task.destination.exists() {
+    if task.destination.exists() {
         return Err(DownloadError::new(Failure::DestinationExists, "The destination already exists. Choose a different filename."));
     }
 
@@ -527,8 +535,8 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         }
         let done = outcome?;
         let digest = if done.segments.is_empty() {
-            let part = task.part_path.clone();
-            blocking(move || hash_file(&part)).await??
+            let (part, stop) = (task.part_path.clone(), cancel.clone());
+            blocking(move || hash_file(&part, &stop)).await??
         } else {
             shared.lock().change(id, |t| {
                 t.state = State::Assembling;
@@ -552,9 +560,9 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     if cancel.is_cancelled() {
         return Err(cancelled());
     }
-    let (ready, journal) = (snapshot(shared)?, shared.clone());
+    let (ready, journal, stop) = (snapshot(shared)?, shared.clone(), cancel.clone());
     blocking(move || {
-        publish(&ready, || {
+        publish(&ready, &stop, || {
             journal
                 .lock()
                 .change(id, |t| {
@@ -585,12 +593,15 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
     Ok(())
 }
 
-fn hash_file(path: &Path) -> Result<String, DownloadError> {
+fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<String, DownloadError> {
     use sha2::{Digest, Sha256};
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
+        if cancel.is_cancelled() {
+            return Err(cancelled());
+        }
         let count = std::io::Read::read(&mut file, &mut buffer)?;
         if count == 0 {
             return Ok(hex::encode(hasher.finalize()));
@@ -599,14 +610,14 @@ fn hash_file(path: &Path) -> Result<String, DownloadError> {
     }
 }
 
-/// `recover`, re-marking a file whose publication a crash interrupted.
-fn recover_marked(task: Task, marking: bool) -> Task {
+/// `recover`, re-marking a file whose publication a crash interrupted; `None` once cancelled.
+fn recover_marked(task: Task, marking: bool, cancel: &CancellationToken) -> Option<Task> {
     let pending = task.publication_pending;
-    let recovered = recover(task);
+    let recovered = recover_until(task, cancel)?;
     if marking && pending && recovered.state == State::Completed {
         mark_of_the_web(&recovered.destination, &recovered.url, None);
     }
-    recovered
+    Some(recovered)
 }
 
 /// Marks one download as pausing and returns what completes when its progress is saved.
@@ -679,7 +690,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
     };
     let mut position = 0;
     for record in saved {
-        let mut task = recover_marked(record, inner.options.mark_of_the_web_enabled);
+        let mut task = recover_marked(record, inner.options.mark_of_the_web_enabled, &CancellationToken::new()).expect("never cancelled");
         if task.queue_order == 0 {
             task.queue_order = position + 1;
         }

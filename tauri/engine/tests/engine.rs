@@ -185,3 +185,18 @@ async fn http_404_is_a_status_failure() {
     let err = run("http://127.0.0.1:9/file.bin", &d.join("a.bin"), &opts).await.unwrap_err();
     assert_eq!(err.failure, Failure::Network);
 }
+
+#[test]
+fn moving_into_place_never_replaces_a_file() {
+    let dir = std::env::temp_dir().join(format!("syphon-engine-move-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (part, destination) = (dir.join("part"), dir.join("file"));
+    std::fs::write(&part, b"new").unwrap();
+    std::fs::write(&destination, b"mine").unwrap();
+    assert_eq!(syphon_engine::move_without_replacing(&part, &destination).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&destination).unwrap(), b"mine");
+    std::fs::remove_file(&destination).unwrap();
+    syphon_engine::move_without_replacing(&part, &destination).unwrap();
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new");
+    assert!(!part.exists());
+}

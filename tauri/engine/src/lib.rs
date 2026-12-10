@@ -368,14 +368,34 @@ pub fn publish_new_file(part: &Path, destination: &Path) -> Result<(), DownloadE
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             Err(DownloadError::new(Failure::DestinationExists, "A file appeared at the destination. It has been preserved."))
         }
-        Err(_) => {
-            if destination.exists() {
-                return Err(DownloadError::new(Failure::DestinationExists, "A file appeared at the destination. It has been preserved."));
+        // Drives without hard links (FAT32, exFAT) get a move that also refuses to replace.
+        Err(_) => match move_without_replacing(part, destination) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(DownloadError::new(Failure::DestinationExists, "A file appeared at the destination. It has been preserved."))
             }
-            std::fs::rename(part, destination)?;
-            Ok(())
-        }
+            other => Ok(other?),
+        },
     }
+}
+
+/// Renames `from` to `to`, failing with `AlreadyExists` rather than replacing a file there.
+#[cfg(windows)]
+pub fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    // Without MOVEFILE_REPLACE_EXISTING this fails if `to` exists, atomically.
+    match unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } {
+        0 => Err(std::io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+/// Elsewhere a hard link is the no-replace primitive, and every Unix file system here has one.
+#[cfg(not(windows))]
+pub fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(from, to)?;
+    std::fs::remove_file(from)
 }
 
 /// The standalone downloader's resume record, kept next to the destination.

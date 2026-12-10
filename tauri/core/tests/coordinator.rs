@@ -284,7 +284,11 @@ async fn unreachable_destination_fails_the_task_not_open() {
     });
     let c = open(&d).await;
     let t = c.get(id).unwrap();
-    assert_eq!((t.state, t.message.as_str()), (State::Failed, "The partial file is missing. Restart required."));
+    assert_eq!((t.state, t.restart_required, t.message.as_str()), (State::Failed, false, "The download folder is not available. Reconnect the drive, then Resume."));
+    // Retry neither restarts nor discards anything; it reports the same until the drive is back.
+    assert!(c.retry_failed(id).unwrap());
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.restart_required, t.committed, t.message.as_str()), (State::Failed, false, 100, "The download folder is not available. Reconnect the drive, then Resume."));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -518,4 +522,35 @@ async fn a_server_that_allows_two_connections_still_completes() {
     c.resume(id).unwrap();
     let done = finish(&c, id).await;
     assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(20 * MB))), "{}", done.message);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_download_still_waiting_for_its_server_name_is_left_to_the_current_app() {
+    let d = temp("server-name");
+    fs::write(d.join("get.php"), b"mine").unwrap();
+    let id = saved(&d, "get.php", State::Paused, |t| t.resolve_filename_from_response = true);
+    let c = open(&d).await;
+    assert_eq!(c.resume(id).unwrap_err(), NEEDS_CURRENT);
+    assert_eq!(fs::read(d.join("get.php")).unwrap(), b"mine");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fully_received_file_without_its_hash_is_finished_not_fetched_again() {
+    let d = temp("all-received");
+    let server = serve(MB, 0).await;
+    let bytes: Vec<u8> = (0..MB).map(syphon_engine::testserver::byte_at).collect();
+    let id = saved(&d, "a.bin", State::Paused, |t| {
+        t.url = server.url();
+        t.effective_url = Some(server.url());
+        t.etag = Some("\"v1\"".into());
+        (t.total, t.committed) = (Some(MB), MB);
+        t.blocks = vec![Block { offset: 0, length: MB as u32, sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) }];
+        fs::write(&t.part_path, &bytes).unwrap();
+    });
+    let c = open(&d).await;
+    c.resume(id).unwrap();
+    let t = finish(&c, id).await;
+    assert_eq!((t.state, t.message.as_str()), (State::Completed, "Download complete."), "{t:?}");
+    assert_eq!(fs::read(d.join("a.bin")).unwrap(), bytes);
+    assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing is fetched again");
 }
