@@ -122,7 +122,7 @@ pub fn placeholder_stem(url: &Url) -> String {
     format!("{prefix}{}", &hex::encode(Sha256::digest(url.as_str().as_bytes()))[..12])
 }
 
-fn valid_format(id: &str) -> bool {
+pub(crate) fn valid_format(id: &str) -> bool {
     id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 

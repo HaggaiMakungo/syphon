@@ -122,6 +122,7 @@ impl Receiver {
             title: request.title,
             source_page: request.source_page,
             context: request.context.map(sign_in),
+            ..Default::default()
         };
         match coordinator.accept(download) {
             Ok(accepted) => receipt(id, accepted),

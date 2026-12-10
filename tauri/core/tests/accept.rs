@@ -26,7 +26,7 @@ async fn serve(total: u64, change: impl FnOnce(&mut Behavior)) -> Server {
 }
 
 fn download(dir: &Path, url: &str) -> BrowserDownload {
-    BrowserDownload { request_id: Uuid::new_v4(), url: url.into(), folder: dir.join("in"), filename: None, title: None, source_page: None, context: None }
+    BrowserDownload { request_id: Uuid::new_v4(), url: url.into(), folder: dir.join("in"), filename: None, title: None, source_page: None, context: None, ..Default::default() }
 }
 
 fn sign_in(url: &str) -> RequestContext {
@@ -116,7 +116,7 @@ async fn the_name_page_and_title_are_taken_from_the_request() {
     assert!(rejected(BrowserDownload { filename: Some("..\\x".into()), ..download(&d, &server.url()) }).starts_with("Choose a filename"));
     assert_eq!(rejected(BrowserDownload { source_page: Some("file:///c:/x".into()), ..download(&d, &server.url()) }), "Invalid original download page.");
     assert_eq!(rejected(BrowserDownload { request_id: Uuid::nil(), ..download(&d, &server.url()) }), "Invalid browser request.");
-    assert_eq!(rejected(download(&d, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")), "This download needs the current Syphon app for now.");
+    assert_eq!(rejected(download(&d, "https://www.youtube.com/playlist?list=PL1")), "This download needs the current Syphon app for now.");
     assert_eq!(c.tasks().len(), 2);
 }
 
@@ -210,4 +210,58 @@ async fn a_web_page_instead_of_the_file_fails_a_signed_in_download() {
         let task = finish(&c, c.accept(request).unwrap().task_id).await;
         assert_eq!(task.state, State::Completed, "{task:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn media_requests_are_checked_named_and_remembered_with_their_options() {
+    let d = temp("media");
+    let c = open(&d).await;
+    let server = serve(MB, |_| {}).await;
+    let base = server.url().replace("file.bin", "talk.mp4");
+    let media = |format: &str| BrowserDownload { format: Some(format.into()), ..download(&d, &base) };
+
+    let request = media("mp3");
+    let task = c.accept(request.clone()).unwrap().task.unwrap();
+    assert_eq!((task.media_format.as_deref(), task.destination.file_name().unwrap().to_str()), (Some("mp3"), Some("talk.mp3")));
+    assert!(!task.resolve_filename_from_response);
+    finish(&c, task.id).await;
+    assert_eq!(c.accept(request.clone()).unwrap().task_id, task.id);
+    let other = BrowserDownload { format: Some("wav".into()), ..request };
+    assert_eq!(c.accept(other).unwrap_err(), AcceptError::Rejected("This request ID already belongs to a different link.".into()));
+
+    let streamed = BrowserDownload { video_stream: Some(2), audio_stream: Some(3), title: Some("A talk".into()), ..media("mp4") };
+    let task = c.accept(streamed).unwrap().task.unwrap();
+    assert_eq!((task.video_stream, task.audio_stream, task.destination.file_name().unwrap().to_str()), (Some(2), Some(3), Some("A talk.mp4")));
+    finish(&c, task.id).await;
+    let inspection = Uuid::new_v4();
+    let task = c.accept(BrowserDownload { inspection_id: Some(inspection), quality_height: Some(720), ..media("mp4") }).unwrap().task.unwrap();
+    assert_eq!((task.quality_height, task.media_inspection_id), (Some(720), Some(inspection)));
+    finish(&c, task.id).await;
+
+    let rejected = |request: BrowserDownload| match c.accept(request) {
+        Err(AcceptError::Rejected(message)) => message,
+        other => panic!("{other:?}"),
+    };
+    const SELECTION: &str = "Invalid media selection.";
+    assert_eq!(rejected(BrowserDownload { audio_stream: Some(1), ..download(&d, &base) }), SELECTION);
+    assert_eq!(rejected(media("exe")), SELECTION);
+    assert_eq!(rejected(BrowserDownload { video_stream: Some(256), ..media("mp4") }), SELECTION);
+    assert_eq!(rejected(BrowserDownload { youtube_format: Some("1 2".into()), ..download(&d, "https://example.com/clip") }), "Invalid video format.");
+    assert_eq!(rejected(BrowserDownload { youtube_format: Some("137".into()), ..media("mp4") }), "Invalid video format.");
+    assert_eq!(rejected(BrowserDownload { quality_height: Some(721), ..media("mp4") }), "Invalid advertised video quality.");
+    assert_eq!(rejected(BrowserDownload { quality_height: Some(720), ..media("mp3") }), "Invalid advertised video quality.");
+    assert_eq!(rejected(BrowserDownload { title: Some("x".repeat(513)), ..media("mp4") }), "Invalid video title.");
+    assert_eq!(rejected(BrowserDownload { filename: Some("a.mp4".into()), ..media("mp3") }), "Keep the .mp3 extension for this download.");
+}
+
+#[test]
+fn media_names_follow_the_c_sharp_app() {
+    let name = |link: &str, format: Option<&str>, title: Option<&str>, stream: Option<i32>, id: Option<&str>| {
+        media_filename(&reqwest::Url::parse(link).unwrap(), format, title, stream, id)
+    };
+    assert_eq!(name("https://youtu.be/dQw4w9WgXcQ", None, None, None, Some("137")), "youtube-dQw4w9WgXcQ-137.mp4");
+    assert_eq!(name("https://youtu.be/dQw4w9WgXcQ", Some("mp3"), Some("Song"), None, None), "Song.mp3");
+    assert_eq!(name("https://a.example/v/talk.mp4", Some("mp4"), None, Some(2), None), "talk-stream2.mp4");
+    assert_eq!(name("https://www.youtube.com/api/timedtext?v=1&lang=fr", Some("srt"), Some("ignored"), None, None), "captions-fr.srt");
+    assert_eq!(name("https://www.youtube.com/api/timedtext?v=1", None, None, None, None), "captions-subtitles.vtt");
 }

@@ -192,7 +192,7 @@ async fn duplicate_destination_and_bad_links_are_refused() {
     let again = c.add("https://example.com/b", &d.join("A.BIN"), false).unwrap_err();
     assert_eq!(again, "A task already uses this destination. Select it to resume or choose a different filename.");
     assert!(c.add("ftp://example.com/a", &d.join("c.bin"), false).is_err());
-    assert_eq!(c.add("https://www.youtube.com/watch?v=dQw4w9WgXcQ", &d.join("v.mp4"), false).unwrap_err(), NEEDS_CURRENT);
+    assert_eq!(c.add("https://www.youtube.com/playlist?list=PL1", &d.join("v.mp4"), false).unwrap_err(), NEEDS_CURRENT);
     let paused = c.add("https://example.com/a", &d.join("p.bin"), true).unwrap();
     assert_eq!((paused.state, paused.message.as_str()), (State::Paused, "Added to queue. Select Resume to start."));
     assert!(paused.part_path.file_name().unwrap().to_str().unwrap().ends_with(&format!(".{}.syphon-part", paused.id.simple())));
@@ -257,7 +257,8 @@ async fn media_and_signed_in_tasks_are_preserved_and_refused() {
     let d = temp("preserved");
     let media = saved(&d, "v.mp4", State::Downloading, |t| {
         t.media_format = Some("mp4".into());
-        t.extra.insert("YoutubeFormat".into(), json!("137"));
+        t.youtube_format = Some("137".into());
+        t.extra.insert("SpotifyTrack".into(), json!({ "Title": "x" }));
     });
     let signed = saved(&d, "s.bin", State::Paused, |t| t.requires_browser_context = true);
     fs::write(d.join(".v.mp4.part"), b"partial").unwrap();
@@ -268,7 +269,7 @@ async fn media_and_signed_in_tasks_are_preserved_and_refused() {
     assert_eq!(c.resume(signed).unwrap_err(), sign_in);
     assert_eq!(c.restart(signed, None).unwrap_err(), sign_in);
     let t = c.get(media).unwrap();
-    assert_eq!((t.state, t.media_format.as_deref(), &t.extra["YoutubeFormat"]), (State::Paused, Some("mp4"), &json!("137")));
+    assert_eq!((t.state, t.media_format.as_deref(), t.youtube_format.as_deref()), (State::Paused, Some("mp4"), Some("137")));
     assert_eq!(fs::read(d.join(".v.mp4.part")).unwrap(), b"partial");
 }
 
@@ -656,5 +657,19 @@ async fn a_chosen_name_is_kept() {
     c.resume(id).unwrap();
     let t = finish(&c, id).await;
     assert_eq!((t.state, &t.destination), (State::Completed, &d.join("given.bin")), "{t:?}");
-    assert_eq!(c.add_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ", &d, None).unwrap_err(), NEEDS_CURRENT);
+    assert_eq!(c.add_link("https://www.youtube.com/playlist?list=PL1", &d, None).unwrap_err(), NEEDS_CURRENT);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_page_is_recorded_as_a_media_download() {
+    let d = temp("page");
+    let c = open(&d).await;
+    let t = c.add("https://youtu.be/dQw4w9WgXcQ?si=1", &d.join("clip.bin"), true).unwrap();
+    assert_eq!((t.url.as_str(), t.media_format.as_deref()), ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", Some("mp4")));
+    assert_eq!(t.destination, d.join("clip.mp4"));
+    let linked = c.add_link("https://youtu.be/dQw4w9WgXcQ", &d, None).unwrap();
+    assert_eq!(linked.destination, d.join("youtube-dQw4w9WgXcQ.mp4"));
+    assert!(!linked.resolve_filename_from_response);
+    let named = c.add_link("https://youtu.be/dQw4w9WgXcQ", &d, Some("talk.webm")).unwrap();
+    assert_eq!(named.destination, d.join("talk.mp4"));
 }

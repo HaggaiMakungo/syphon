@@ -80,3 +80,15 @@ fn speed_limit_bounds_and_message_match_csharp() {
     assert_eq!(with(1023).unwrap_err(), message);
     assert_eq!(with(1024 * 1024 * 1024 + 1).unwrap_err(), message);
 }
+
+#[test]
+fn a_csharp_media_record_round_trips_and_its_inspection_id_is_not_saved() {
+    let fixture = include_str!("fixtures/csharp-media-task.json");
+    let original: Value = serde_json::from_str(fixture).unwrap();
+    let mut task: Task = serde_json::from_str(fixture).unwrap();
+    assert_eq!((task.media_format.as_deref(), task.video_stream, task.audio_stream, task.quality_height), (Some("mp4"), Some(0), Some(1), Some(720)));
+    assert_eq!((task.youtube_format.as_deref(), task.estimated_total, task.size_estimate_source.as_deref()), (Some("137"), Some(1_234_567), Some("Video details")));
+    assert_eq!(task.media_duration_seconds, Some(212.0));
+    task.media_inspection_id = Some(uuid::Uuid::new_v4());
+    assert_eq!(serde_json::to_value(&task).unwrap(), original);
+}

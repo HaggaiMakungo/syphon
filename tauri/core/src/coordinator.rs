@@ -16,8 +16,11 @@ use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use crate::media::MediaInfo;
+use inspections::Inspections;
 
 mod accept;
+mod inspections;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
@@ -56,6 +59,7 @@ struct Inner {
     observed: Option<(QueueSchedule, bool)>,
     schedule_error: Option<&'static str>,
     closing: bool,
+    inspections: Inspections,
     /// Browser sign-ins, never saved: a reopened download asks for them again.
     contexts: HashMap<Uuid, Arc<RequestContext>>,
 }
@@ -91,8 +95,10 @@ fn in_flight(state: State) -> bool {
 }
 
 /// Records only the current C# app can carry on with.
+/// Spotify and playlist downloads stay with the C# app.
 fn unsupported(task: &Task) -> bool {
-    task.media_format.is_some()
+    let set = |key: &str| task.extra.get(key).is_some_and(|v| !v.is_null() && *v != Value::Bool(false));
+    ["SpotifyTrack", "SpotifyCollection", "YoutubePlaylist", "ApprovedSpotifyVersion"].into_iter().any(set)
 }
 
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
@@ -100,6 +106,14 @@ const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refre
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
 pub(crate) fn is_video_page(url: &str) -> bool {
     validate_url(url).is_ok_and(|url| crate::media::is_known_video_page(&url))
+}
+
+/// The address a video page is saved under, or `None` for anything else. Playlists are refused.
+fn page_url(url: &reqwest::Url) -> Result<Option<reqwest::Url>, String> {
+    if crate::media::is_youtube_playlist(url) {
+        return Err(NEEDS_CURRENT_APP.into());
+    }
+    crate::media::is_known_video_page(url).then(|| crate::media::canonical_url(url)).transpose()
 }
 
 /// A queued record for `destination`, which has a folder and a filename.
@@ -748,6 +762,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         observed: None,
         schedule_error: None,
         closing: false,
+        inspections: Inspections::default(),
         contexts: HashMap::new(),
     };
     let mut position = 0;
@@ -810,9 +825,13 @@ impl Coordinator {
 
     /// Records a download; call `resume` to start it.
     pub fn add(&self, url: &str, destination: &Path, add_paused: bool) -> Result<Task, String> {
-        let parsed = validate_url(url).map_err(|e| e.message)?;
-        if is_video_page(url) {
-            return Err(NEEDS_CURRENT_APP.into());
+        let mut parsed = validate_url(url).map_err(|e| e.message)?;
+        let mut destination = destination.to_path_buf();
+        let page = page_url(&parsed)?;
+        let media = page.is_some();
+        if let Some(page) = page {
+            parsed = page;
+            destination.set_extension("mp4");
         }
         let destination = std::path::absolute(destination).map_err(|_| "Choose a destination filename.")?;
         if destination.parent().is_none() || destination.file_name().and_then(|n| n.to_str()).is_none() {
@@ -827,6 +846,7 @@ impl Coordinator {
             return Err("A task already uses this destination. Select it to resume or choose a different filename.".into());
         }
         let mut task = new_task(&parsed, &destination)?;
+        task.media_format = media.then(|| "mp4".into());
         if add_paused {
             task.state = State::Paused;
             task.message = "Added to queue. Select Resume to start.".into();
@@ -842,26 +862,37 @@ impl Coordinator {
     /// Records a link to be saved in `folder` under `name`, or else under the name the server
     /// gives; never over a file or another download. Call `resume` to start it.
     pub fn add_link(&self, url: &str, folder: &Path, name: Option<&str>) -> Result<Task, String> {
-        let parsed = validate_url(url).map_err(|e| e.message)?;
-        if is_video_page(url) {
-            return Err(NEEDS_CURRENT_APP.into());
-        }
+        let mut parsed = validate_url(url).map_err(|e| e.message)?;
+        let page = page_url(&parsed)?;
+        let media = page.is_some();
+        parsed = page.unwrap_or(parsed);
         let folder = std::path::absolute(folder).map_err(|_| "Choose a destination filename.")?;
         let chosen = name.and_then(leaf_filename);
-        let provisional = chosen.clone().unwrap_or_else(|| url_filename(&parsed));
+        let provisional = match &chosen {
+            Some(name) if media => Path::new(name).with_extension("mp4").to_string_lossy().into_owned(),
+            Some(name) => name.clone(),
+            None if media => format!("{}.mp4", crate::media::placeholder_stem(&parsed)),
+            None => url_filename(&parsed),
+        };
         let mut inner = self.shared.lock();
         if inner.closing {
             return Err(CLOSING.into());
         }
         let destination = free_destination(&folder, &provisional, &inner.destinations_besides(Uuid::nil()))?;
         let mut task = new_task(&parsed, &destination)?;
-        task.resolve_filename_from_response = chosen.is_none();
+        task.resolve_filename_from_response = chosen.is_none() && !media;
+        task.media_format = media.then(|| "mp4".into());
         let id = task.id;
         inner.set(task)?;
         let added = inner.tasks[&id].clone();
         drop(inner);
         self.shared.notify();
         Ok(added)
+    }
+
+    /// Keeps what a media menu looked up for two minutes, for the download that follows.
+    pub fn remember_inspection(&self, id: Uuid, url: &reqwest::Url, info: MediaInfo) {
+        self.shared.lock().inspections.remember(id, url, info, Instant::now());
     }
 
     pub fn resume(&self, id: Uuid) -> Result<(), String> {
@@ -977,11 +1008,7 @@ impl Coordinator {
             }
             delete_partials(task).map_err(|e| e.to_string())?;
             inner.change(id, |t| {
-                for key in ["EstimatedTotal", "SizeEstimateSource", "MediaDurationSeconds"] {
-                    if let Some(value) = t.extra.get_mut(key) {
-                        *value = Value::Null;
-                    }
-                }
+                (t.estimated_total, t.size_estimate_source, t.media_duration_seconds) = (None, None, None);
                 if let Some(value) = t.extra.get_mut("RangeRequestsRejected") {
                     *value = Value::Bool(false);
                 }
