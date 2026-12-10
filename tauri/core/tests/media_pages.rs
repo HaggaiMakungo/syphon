@@ -123,6 +123,7 @@ fn the_download_arguments_are_the_ones_the_c_sharp_app_uses() {
         ffmpeg: Path::new(r"C:\t\ffmpeg.exe"),
         context: Some(&context),
         cookies: Some(Path::new("jar.txt")),
+        cover: true,
     };
     let args = download_args(&page).unwrap();
     let joined = args.join(" ");

@@ -354,6 +354,8 @@ pub struct PageDownload<'a> {
     pub ffmpeg: &'a Path,
     pub context: Option<&'a RequestContext>,
     pub cookies: Option<&'a Path>,
+    /// Whether an MP3 takes the video's thumbnail as its cover.
+    pub cover: bool,
 }
 
 /// Where yt-dlp leaves the finished file.
@@ -391,7 +393,7 @@ pub fn download_args(page: &PageDownload) -> Result<Vec<String>, String> {
         if format == "opus" {
             args.extend(["--postprocessor-args", "ExtractAudio+ffmpeg_o:-c:a opus -strict experimental -ac 2"].map(String::from));
         }
-        if format == "mp3" {
+        if format == "mp3" && page.cover {
             args.extend(["--embed-thumbnail", "--convert-thumbnails", "jpg"].map(String::from));
         }
     }

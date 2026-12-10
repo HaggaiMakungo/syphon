@@ -17,6 +17,7 @@ use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use crate::media::{Lookup, MediaInfo};
+use crate::music::Spotify;
 use inspections::Inspections;
 
 mod accept;
@@ -65,6 +66,8 @@ struct Inner {
     inspections: Inspections,
     /// Where FFmpeg, FFprobe and yt-dlp are looked for.
     tools: Lookup,
+    /// Where Spotify tracks' covers come from.
+    spotify: Arc<Spotify>,
     /// Browser sign-ins, never saved: a reopened download asks for them again.
     contexts: HashMap<Uuid, Arc<RequestContext>>,
 }
@@ -97,12 +100,6 @@ fn now() -> String {
 
 fn in_flight(state: State) -> bool {
     matches!(state, State::Starting | State::Downloading | State::Pausing | State::Assembling | State::Publishing)
-}
-
-/// Records only the current C# app can carry on with.
-/// Spotify downloads stay with the C# app.
-fn unsupported(task: &Task) -> bool {
-    task.spotify_track.is_some() || task.spotify_collection.is_some() || task.approved_spotify_version
 }
 
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
@@ -766,6 +763,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         closing: false,
         inspections: Inspections::default(),
         tools: Lookup::from_environment(),
+        spotify: Arc::new(Spotify::new()),
         contexts: HashMap::new(),
     };
     let mut position = 0;
@@ -902,6 +900,11 @@ impl Coordinator {
         self.shared.lock().tools = tools;
     }
 
+    /// Asks somewhere else than Spotify's own hosts.
+    pub fn use_spotify(&self, spotify: Spotify) {
+        self.shared.lock().spotify = Arc::new(spotify);
+    }
+
     pub(crate) fn media_tools(&self) -> Lookup {
         self.shared.lock().tools.clone()
     }
@@ -919,9 +922,6 @@ impl Coordinator {
         let task = inner.tasks.get(&id).ok_or(GONE)?;
         if inner.workers.contains_key(&id) || inner.removing.contains(&id) || task.state == State::Completed {
             return Ok(());
-        }
-        if unsupported(task) {
-            return Err(NEEDS_CURRENT_APP.into());
         }
         if task.restart_required {
             return Err(task.message.clone());
@@ -961,9 +961,6 @@ impl Coordinator {
             }
             if let Some(why) = needs_new_link(task) {
                 return Err(why.into());
-            }
-            if unsupported(task) {
-                return Err(NEEDS_CURRENT_APP.into());
             }
             if inner.signed_out(task) {
                 return Err("Open the original page and send it again with browser sign-in enabled in Syphon This.".into());
@@ -1005,7 +1002,7 @@ impl Coordinator {
 
     /// `restart`, or the same from a new video for a failed collection track (`RestartCore`).
     fn restart_from(&self, id: Uuid, single_connection: Option<bool>, spotify_source: Option<String>) -> Result<(), String> {
-        let start = {
+        {
             let mut inner = self.shared.lock();
             if inner.closing {
                 return Err(CLOSING.into());
@@ -1022,12 +1019,6 @@ impl Coordinator {
             }
             if spotify_source.is_some() && (task.spotify_collection.is_none() || task.spotify_track.is_none() || !matches!(task.state, State::Failed | State::Cancelled)) {
                 return Err("Only a failed Spotify collection track can use a replacement link.".into());
-            }
-            // Refused before anything is deleted: this port could not download it again. A replaced
-            // source is only recorded, and waits until this port can download Spotify tracks.
-            let waits = unsupported(task);
-            if waits && spotify_source.is_none() {
-                return Err(NEEDS_CURRENT_APP.into());
             }
             if inner.signed_out(task) {
                 return Err(SIGN_IN_FIRST.into());
@@ -1052,13 +1043,8 @@ impl Coordinator {
                 t.state = State::Queued;
                 t.message = "Ready to restart.".into();
             })?;
-            !waits
-        };
-        if start {
-            return self.resume(id);
         }
-        self.shared.notify();
-        Ok(())
+        self.resume(id)
     }
 
     pub async fn remove(&self, id: Uuid, delete_partial: bool) -> Result<(), String> {
@@ -1147,7 +1133,7 @@ impl Coordinator {
         }
         for task in self.tasks() {
             let signed_out = self.shared.lock().signed_out(&task);
-            if !task.restart_required && !unsupported(&task) && !signed_out && matches!(task.state, State::Paused | State::Queued) {
+            if !task.restart_required && !signed_out && matches!(task.state, State::Paused | State::Queued) {
                 self.resume(task.id)?;
             }
         }

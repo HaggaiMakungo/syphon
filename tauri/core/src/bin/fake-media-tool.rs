@@ -50,7 +50,10 @@ fn main() {
     if let Some(write) = script["write"].as_object() {
         if let Some(at) = args.iter().position(|a| a == "--output").and_then(|i| args.get(i + 1)) {
             let file = at.replace("%(ext)s", write["ext"].as_str().unwrap_or_default()).replace("%%", "%");
-            std::fs::write(file, vec![1_u8; write["bytes"].as_u64().unwrap_or_default() as usize]).expect("output");
+            match write.get("from").and_then(|from| from.as_str()) {
+                Some(from) => std::fs::copy(from, file).map(drop).expect("output"),
+                None => std::fs::write(file, vec![1_u8; write["bytes"].as_u64().unwrap_or_default() as usize]).expect("output"),
+            }
         }
     }
     if let Some(ms) = script["sleep_ms"].as_u64() {

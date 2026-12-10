@@ -3,7 +3,7 @@
 use super::{BrowserDownload, Coordinator, CLOSING, GONE};
 use crate::media::{Playlist, PlaylistVideo, PLAYLIST_1080};
 use crate::model::Task;
-use crate::music::{SpotifyCollection, YoutubePlaylistDownload};
+use crate::music::{Album, MusicMatch, SpotifyCollection, YoutubePlaylistDownload};
 use crate::names::leaf_filename;
 use reqwest::Url;
 use std::path::{Path, PathBuf};
@@ -55,6 +55,44 @@ impl Coordinator {
             queued.push(self.queue_member(request, |t| t.youtube_playlist = Some(group.clone()))?);
         }
         self.start_members(&queued, start)
+    }
+
+    /// Queues one matched Spotify track (`QueueSpotifyTrack`).
+    pub fn queue_spotify_track(&self, matched: &MusicMatch, folder: &Path, format: &str, start: bool) -> Result<Task, String> {
+        let id = self.queue_match(matched, folder, format, None)?;
+        self.start_members(&[id], start)?.pop().ok_or_else(|| GONE.into())
+    }
+
+    /// Queues the matched tracks of an album or playlist in their own folder as one group
+    /// (`QueueSpotifyCollection`). `unmatched` titles still count towards its size.
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_spotify_collection(&self, album: &Album, matches: &[MusicMatch], unmatched: &[String], source: &str, root: &Path, format: &str, start: bool) -> Result<Vec<Task>, String> {
+        if matches.is_empty() {
+            return Err("No matching audio streams could be found for the selected tracks.".into());
+        }
+        let folder = unique_subfolder(root, Some(&album.title), "Spotify collection").map_err(|e| e.to_string())?;
+        let group = SpotifyCollection {
+            id: Uuid::new_v4(),
+            name: album.title.clone(),
+            track_count: (matches.len() + unmatched.len()) as i32,
+            unmatched: unmatched.to_vec(),
+            source_url: Some(source.into()),
+            positions: None,
+        };
+        let queued = matches.iter().map(|m| self.queue_match(m, &folder, format, Some(&group))).collect::<Result<Vec<_>, _>>()?;
+        self.start_members(&queued, start)
+    }
+
+    fn queue_match(&self, matched: &MusicMatch, folder: &Path, format: &str, group: Option<&SpotifyCollection>) -> Result<Uuid, String> {
+        let request = BrowserDownload {
+            request_id: Uuid::new_v4(),
+            url: matched.video.to_string(),
+            folder: folder.to_path_buf(),
+            title: Some(format!("{} - {}", matched.track.artist, matched.track.title)),
+            format: Some(format.into()),
+            ..Default::default()
+        };
+        self.queue_member(request, |t| (t.spotify_track, t.spotify_collection) = (Some(matched.track.clone()), group.cloned()))
     }
 
     /// Records one member of a group, paused until the whole group is in the list.
