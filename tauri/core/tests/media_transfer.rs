@@ -401,3 +401,44 @@ async fn a_pause_does_not_wait_for_a_silent_manifest_server() {
     assert!(started.elapsed() < Duration::from_secs(2), "pause took {:?}", started.elapsed());
     assert_eq!(c.get(id).unwrap().state, State::Paused);
 }
+
+/// The first estimate shown, and where it came from.
+async fn first_estimate(c: &Coordinator, id: Uuid) -> (u64, String) {
+    loop {
+        let t = c.get(id).unwrap();
+        assert!(!matches!(t.state, State::Completed | State::Failed), "no estimate: {t:?}");
+        if let (Some(bytes), Some(source)) = (t.estimated_total, t.size_estimate_source) {
+            assert_eq!(t.total, None);
+            return (bytes, source);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chosen_stream_is_sized_from_its_bitrate() {
+    let (dir, server, c) = served("sized", "30", Some(Duration::from_millis(100))).await;
+    let request = BrowserDownload { video_stream: Some(0), audio_stream: Some(1), ..request(&dir, &server, "talk.mp4", "mp4") };
+    let id = c.accept(request).unwrap().task_id;
+    let (bytes, source) = first_estimate(&c, id).await;
+    assert!(bytes > 0);
+    assert_eq!(source, "Duration and selected stream bitrates; container overhead may differ.");
+    c.pause(id, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conversion_is_sized_from_what_it_has_written() {
+    let (dir, server, c) = served("playback", "4", None).await;
+    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "180", "-c:a", "pcm_s16le", dir.join("long.wav").to_str().unwrap()]);
+    let mut slow = Behavior::folder(dir.clone());
+    slow.chunk_delay = Some(Duration::from_millis(20));
+    let slow = start(slow, 0).await;
+    drop(server);
+    let id = c.accept(request(&dir, &slow, "long.wav", "mp3")).unwrap().task_id;
+    let (bytes, source) = first_estimate(&c, id).await;
+    assert_eq!(source, "Full video duration × observed output bytes per second of video playback. Variable bitrate and final container overhead may differ.");
+    // Three minutes of compressed sound: megabytes, not the sixteen of the source.
+    assert!((1_000_000..8_000_000).contains(&bytes), "{bytes}");
+    c.wait_idle(id).await;
+    assert_eq!((c.get(id).unwrap().estimated_total, c.get(id).unwrap().state), (None, State::Completed));
+}

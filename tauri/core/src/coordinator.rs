@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, RequestContext, ResponseInfo, Sink};
+use syphon_engine::{probe_size, segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, RequestContext, ResponseInfo, Sink};
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -310,6 +310,8 @@ struct TaskSink {
     base: u64,
     /// Set once the size is known to fit, or the reason it does not.
     space: Mutex<Option<Result<(), DownloadError>>>,
+    /// Signalled once a response turns out to have no length.
+    unsized_response: tokio::sync::Notify,
 }
 
 fn begin_downloading(task: &mut Task) {
@@ -373,7 +375,11 @@ impl Sink for TaskSink {
         let saved = self.shared.lock().change(self.id, |t| {
             t.etag = checkpoint.etag.clone();
             t.effective_url = checkpoint.effective_url.clone();
-            t.total = checkpoint.total;
+            // A size confirmed beside the transfer outlives checkpoints that do not know it.
+            t.total = checkpoint.total.or(t.total.filter(|_| checkpoint.committed > 0));
+            if t.total.is_some() {
+                (t.estimated_total, t.size_estimate_source) = (None, None);
+            }
             t.committed = checkpoint.committed;
             t.received = t.received.max(checkpoint.committed);
             t.blocks = checkpoint.blocks.clone();
@@ -382,8 +388,15 @@ impl Sink for TaskSink {
             t.server_sha256 = checkpoint.server_sha256.clone();
             begin_downloading(t);
         });
+        if checkpoint.total.is_none() && checkpoint.effective_url.is_some() {
+            self.unsized_response.notify_one();
+        }
         self.shared.notify();
         saved.map_err(std::io::Error::other)
+    }
+
+    fn confirmed_total(&self) -> Option<u64> {
+        self.shared.lock().tasks.get(&self.id).and_then(|t| t.total)
     }
 
     fn progress(&self, received: u64, connections: u32) {
@@ -400,6 +413,25 @@ impl Sink for TaskSink {
         drop(inner);
         self.shared.notify();
     }
+}
+
+/// `DiscoverAndPublishSizeAsync`: shows what a one-byte range request says about a download whose
+/// response had no length.
+async fn discover_size(sink: &TaskSink, url: &str, options: &Options, cancel: &CancellationToken) {
+    sink.unsized_response.notified().await;
+    let known = sink.shared.lock().tasks.get(&sink.id).and_then(|t| Some((t.effective_url.clone()?, t.etag.clone())));
+    let Some((effective, etag)) = known else { return };
+    let Some((size, confirmed)) = probe_size(url, &effective, etag.as_deref(), options, cancel.child_token()).await else { return };
+    if let Some(t) = sink.shared.lock().tasks.get_mut(&sink.id) {
+        if t.total.is_none() && t.state == State::Downloading {
+            if confirmed && t.received <= size {
+                (t.total, t.estimated_total, t.size_estimate_source) = (Some(size), None, None);
+            } else if !confirmed && size > t.received {
+                (t.estimated_total, t.size_estimate_source) = (Some(size), Some("Server size metadata; the source did not supply a matching strong file identity.".into()));
+            }
+        }
+    }
+    sink.shared.notify();
 }
 
 fn cancelled() -> DownloadError {
@@ -600,8 +632,18 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         };
         let mut options = engine_options(&shared.lock().options, &task, shared.limiter.clone());
         options.context = shared.lock().contexts.get(&id).cloned();
-        let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed, space: Mutex::new(None) });
-        let outcome = transfer(&task.url, &task.part_path, from, &options, sink.clone(), cancel.clone()).await;
+        let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed, space: Mutex::new(None), unsized_response: Default::default() });
+        let transferring = transfer(&task.url, &task.part_path, from, &options, sink.clone(), cancel.clone());
+        // Beside the transfer, never ahead of it: finishing drops a question still unanswered.
+        let sizing = discover_size(&sink, &task.url, &options, cancel);
+        tokio::pin!(transferring, sizing);
+        let mut asked = false;
+        let outcome = loop {
+            tokio::select! {
+                outcome = &mut transferring => break outcome,
+                () = &mut sizing, if !asked => asked = true,
+            }
+        };
         if let Some(Err(full)) = sink.space.lock().unwrap_or_else(|e| e.into_inner()).take() {
             return Err(full);
         }

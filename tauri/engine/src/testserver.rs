@@ -37,10 +37,16 @@ pub struct Behavior {
     pub content_type: Option<String>,
     /// Serve the files of this folder by path, with ranges, in place of the made-up content.
     pub folder: Option<std::path::PathBuf>,
+    /// Send the whole file with no length, ending it by closing.
+    pub no_length: bool,
+    /// Stop the first such body after this many bytes.
+    pub cut_full: Option<u64>,
+    /// Leave every one-byte range request after the first unanswered for ten seconds.
+    pub hang_later_probes: bool,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None, folder: None }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None, folder: None, no_length: false, cut_full: None, hang_later_probes: false }
     }
 
     pub fn folder(folder: std::path::PathBuf) -> Self {
@@ -148,6 +154,11 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
         return Ok(());
     }
 
+    if b.hang_later_probes && n > 1 && range.as_deref() == Some("bytes=0-0") {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        return Ok(());
+    }
+
     if let Some(folder) = &b.folder {
         return serve_file(stream, folder, &text, range.as_deref(), b.chunk_delay, &served).await;
     }
@@ -174,7 +185,9 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
         _ => (200, 0, b.total.saturating_sub(1)),
     };
     let len = if b.total == 0 { 0 } else { to - from + 1 };
-    let mut headers = format!("HTTP/1.1 {} {}\r\n{}Content-Length: {}\r\nConnection: close\r\n", status, if status == 206 { "Partial Content" } else { "OK" }, etag_line, len);
+    let unsized_body = b.no_length && parsed.is_none();
+    let length_line = if unsized_body { String::new() } else { format!("Content-Length: {len}\r\n") };
+    let mut headers = format!("HTTP/1.1 {} {}\r\n{}{}Connection: close\r\n", status, if status == 206 { "Partial Content" } else { "OK" }, etag_line, length_line);
     if b.ranges {
         headers.push_str("Accept-Ranges: bytes\r\n");
     }
@@ -211,7 +224,12 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
                 None
             }
         }
-        _ => None,
+        _ => b.cut_full.filter(|_| unsized_body).filter(|_| {
+            let mut c = cuts.lock().unwrap();
+            let first = *c == 0;
+            *c += 1;
+            first
+        }),
     };
     let mut sent = 0u64;
     let mut buf = vec![0u8; 64 * 1024];

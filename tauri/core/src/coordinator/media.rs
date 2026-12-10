@@ -4,7 +4,7 @@
 
 use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
-    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
+    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
     placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
 use crate::music::{embed, DURATION_TOLERANCE_SECONDS};
@@ -27,6 +27,7 @@ const LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 const PLAYLIST_1080: &str = "syphon-max-1080";
 const SELECTED_GONE: &str = "The selected stream is no longer available. Open the media menu and choose again.";
 const BLOCK: usize = 1024 * 1024;
+const FROM_PLAYBACK: &str = "Full video duration × observed output bytes per second of video playback. Variable bitrate and final container overhead may differ.";
 
 fn failed(message: impl Into<String>) -> DownloadError {
     DownloadError::new(Failure::MediaTool, message)
@@ -65,11 +66,23 @@ struct Progress {
     stage: Option<&'static str>,
     started: Option<Instant>,
     changed: Option<Instant>,
+    /// FFmpeg's report in progress: the size and the video time written so far.
+    block: (Option<u64>, f64),
+    /// The last whole report, and the video time of the last estimate made from one.
+    sample: Option<(u64, f64)>,
+    estimated_at: f64,
 }
 
 impl Progress {
     /// Reads one of FFmpeg's `-progress` lines, or one of the yt-dlp templates.
     fn line(&mut self, line: &str) {
+        if let Some(micros) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<i64>().ok()) {
+            self.block.1 = micros.max(0) as f64 / 1_000_000.0;
+        } else if line.starts_with("progress=") {
+            if let (Some(bytes), seconds) = std::mem::take(&mut self.block) {
+                self.sample = Some((bytes, seconds));
+            }
+        }
         if line == "phase=finishing" {
             self.stage = Some("Finishing output");
         } else if let Some((video, audio)) = line.strip_prefix("track=").and_then(|v| v.split_once('|')) {
@@ -82,6 +95,7 @@ impl Progress {
             });
         }
         let Some(bytes) = line.strip_prefix("total_size=").and_then(|v| v.parse::<u64>().ok()) else { return };
+        self.block.0 = Some(bytes);
         let added = bytes.checked_sub(self.previous).unwrap_or(bytes);
         self.previous = bytes;
         if added > 0 {
@@ -142,6 +156,18 @@ impl Job<'_> {
 }
 
 fn report(job: &Job, progress: &Mutex<Progress>) {
+    // Worked out again every five seconds of video.
+    let due = {
+        let progress = progress.lock().unwrap_or_else(|e| e.into_inner());
+        progress.sample.filter(|(_, seconds)| *seconds >= progress.estimated_at + 5.0)
+    };
+    if let Some((written, seconds)) = due {
+        let duration = job.shared.lock().tasks.get(&job.id).and_then(|t| t.media_duration_seconds);
+        if let Some(estimate) = estimate_from_playback(duration, written, seconds) {
+            job.estimate(i64::try_from(estimate).ok(), FROM_PLAYBACK);
+            progress.lock().unwrap_or_else(|e| e.into_inner()).estimated_at = seconds;
+        }
+    }
     let (bytes, rate, stage) = {
         let progress = progress.lock().unwrap_or_else(|e| e.into_inner());
         (progress.bytes, progress.rate(), progress.stage.or((progress.bytes > 0).then_some("Downloading media")))
@@ -185,6 +211,21 @@ fn seal(path: &Path, cancel: &CancellationToken) -> Result<(u64, Vec<Block>, Str
         return Err(empty());
     }
     Ok((length, blocks, hex::encode(whole.finalize())))
+}
+
+/// `EstimateSelectedMediaAsync`: what a stream chosen without an inspection will come to. Only
+/// for show, so every failure is silent.
+async fn estimate_selected(job: &Job<'_>, lookup: &Lookup, task: &Task, url: &Url, cancel: &CancellationToken) {
+    let Ok(duration) = manifest_duration(url, cancel).await else { return };
+    if duration.is_some_and(|d| d > 0.0) {
+        return job.duration(duration);
+    }
+    let Ok(info) = probe_stream(lookup, url, true, cancel).await else { return };
+    job.duration(info.duration);
+    let choice = info.qualities.iter().find(|q| Some(q.video_stream) == task.video_stream);
+    if let Some(choice) = choice.filter(|c| task.media_format.as_deref() == Some("mp4") && c.audio_stream == task.audio_stream) {
+        job.estimate(choice.estimated_bytes, "Duration and selected stream bitrates; container overhead may differ.");
+    }
 }
 
 /// FFmpeg from the link to the part file.
@@ -394,7 +435,18 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
         if let (Some(_), Some(choice)) = (&prepared, &choice) {
             (selected.video_stream, selected.audio_stream) = (Some(choice.video_stream), choice.audio_stream);
         }
-        convert(&job, &lookup, &task, selected, &url, &mut tags, cancel).await?;
+        let unsized_choice = prepared.is_none() && task.media_inspection_id.is_none() && (task.video_stream.is_some() || format == "mp3");
+        let estimating = async {
+            if unsized_choice {
+                let _ = tokio::time::timeout(Duration::from_secs(10), estimate_selected(&job, &lookup, &task, &url, cancel)).await;
+            }
+            std::future::pending::<()>().await
+        };
+        // The conversion never waits for the estimate; ending it drops one still being worked out.
+        tokio::select! {
+            converted = convert(&job, &lookup, &task, selected, &url, &mut tags, cancel) => converted?,
+            () = estimating => {}
+        }
     }
     if cancel.is_cancelled() {
         return Err(cancelled());

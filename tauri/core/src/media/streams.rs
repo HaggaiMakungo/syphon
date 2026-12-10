@@ -533,3 +533,14 @@ pub async fn inspect_stream(lookup: &Lookup, url: &Url, bounded: bool, fast: boo
     }
     probe_stream(lookup, url, bounded, &CancellationToken::new()).await.map_err(|e| e.message)
 }
+
+/// `EstimateFromPlayback`: the final size of a conversion, from what it has written for the part
+/// of the video it has got through.
+pub fn estimate_from_playback(duration: Option<f64>, bytes: u64, processed_seconds: f64) -> Option<u64> {
+    let duration = duration.filter(|d| d.is_finite() && *d > 0.0)?;
+    if bytes < 256 * 1024 || !processed_seconds.is_finite() || processed_seconds < 10.0 || processed_seconds >= duration {
+        return None;
+    }
+    let estimate = bytes as f64 * (duration / processed_seconds);
+    (estimate.is_finite() && estimate > bytes as f64 && estimate < i64::MAX as f64).then(|| estimate.ceil() as u64)
+}

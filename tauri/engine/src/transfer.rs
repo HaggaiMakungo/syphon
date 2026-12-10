@@ -69,6 +69,10 @@ pub trait Sink: Send + Sync {
     /// Persist the checkpoint. The bytes it describes are already flushed to disk.
     fn commit(&self, checkpoint: &Checkpoint) -> std::io::Result<()>;
     fn progress(&self, received: u64, connections: u32);
+    /// A size learnt beside the transfer, for a response that gave none.
+    fn confirmed_total(&self) -> Option<u64> {
+        None
+    }
     /// Called for every successful response before its bytes are written; an error ends the transfer.
     fn response(&self, _info: &ResponseInfo) -> Result<(), DownloadError> {
         Ok(())
@@ -520,8 +524,13 @@ async fn single(client: &Client, url: &str, part: &Path, tracker: &Tracker, mut 
 }
 
 async fn single_attempt(client: &Client, url: &str, part: &Path, tracker: &Tracker, ready: Option<Response>, opts: &Options, cancel: &CancellationToken) -> Result<(), Attempt> {
-    let saved = tracker.checkpoint.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut saved = tracker.checkpoint.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let offset = saved.committed;
+    // Learnt beside an earlier attempt of this run; the checkpoint does not know it yet.
+    let learnt = offset > 0 && saved.total.is_none();
+    if learnt {
+        saved.total = tracker.sink.confirmed_total();
+    }
     if offset > 0 && (saved.total.is_none() || saved.etag.is_none()) {
         return Err(DownloadError::new(Failure::ServerChanged, NO_IDENTITY).into());
     }
@@ -577,13 +586,54 @@ async fn single_attempt(client: &Client, url: &str, part: &Path, tracker: &Track
         total
     };
     let writer = Writer::open(part, None, offset, tracker, None, "The partial file changed. Restart required.").await?;
+    // Only once the part file has been found intact.
+    if learnt {
+        tracker.update(|c| c.total = total)?;
+    }
     tracker.connections.store(1, Ordering::Relaxed);
     writer.drain(response, total.map(|t| t - offset), opts, cancel).await?;
     if total.is_none() {
         let size = tracker.committed(None);
+        // A body with no length ends when the connection does, which may be too soon.
+        if tracker.sink.confirmed_total().is_some_and(|expected| size < expected) {
+            return Err(transient("The transfer ended before the expected size arrived."));
+        }
         tracker.update(|c| c.total = Some(size))?;
     }
     Ok(())
+}
+
+/// The size of a download whose response gave none, from a one-byte range request: a port of
+/// `DiscoverSizeAsync`. The flag says the answer carried the same strong ETag, so it is the same
+/// file. Optional: it never fails the transfer and never takes more than two seconds.
+pub async fn probe_size(url: &str, effective: &str, etag: Option<&str>, opts: &Options, cancel: CancellationToken) -> Option<(u64, bool)> {
+    let asking = async {
+        let client = client(opts).ok()?;
+        let _slot = origin_slot(url, opts, &cancel).await.ok()?;
+        let response = send(&client, url, Some((0, 0)), etag, opts).await.ok()?;
+        if response.url().as_str() != effective || !encoding_ok(&response) {
+            return None;
+        }
+        let tag = strong_etag(&response);
+        if etag.is_some() && tag.as_deref() != etag {
+            return None;
+        }
+        let range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
+        let length = response.content_length();
+        let size = match (response.status(), range) {
+            (StatusCode::PARTIAL_CONTENT, Some(range)) => match parse_content_range(range) {
+                Some((0, 0, total)) if length.is_none_or(|l| l == 1) => Some(total),
+                _ => None,
+            },
+            (StatusCode::OK, None) => length,
+            _ => None,
+        };
+        size.filter(|s| *s > 0).map(|s| (s, etag.is_some()))
+    };
+    tokio::select! {
+        _ = cancel.cancelled() => None,
+        found = tokio::time::timeout(Duration::from_secs(2), asking) => found.ok().flatten(),
+    }
 }
 
 /// Everything the connections of one segmented transfer share.
