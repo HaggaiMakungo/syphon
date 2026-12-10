@@ -390,8 +390,23 @@ const worlds = LISTS.map(s => {
   };
   page.innerHTML = TOP[s.key] + '<div class="scroll"></div>' + BOTTOM[s.key] + '<div class="toast" role="status"></div>';
   const scroll = page.querySelector('.scroll'), panel = page.querySelector('.sheet');
+  // A download offered by the browser: one sheet at a time, text set as text.
+  const asking = [], ask = document.createElement('div');
+  ask.className = 'sheet'; ask.hidden = true; ask.setAttribute('role', 'dialog'); ask.setAttribute('aria-label', 'Download from your browser');
+  ask.innerHTML = `<h3>New download</h3><div class="sub2" data-ask="name"></div><div class="sub2" data-ask="host"></div><div class="row"><span class="grow count">From your browser</span>${btn('deny', 'Cancel')}${btn('allow', 'Add', 'pri')}</div>`;
+  page.append(ask);
+  function offer() {
+    const next = asking[0];
+    if (!next) { ask.hidden = true; return; }
+    ask.querySelector('[data-ask=name]').textContent = next.name;
+    ask.querySelector('[data-ask=host]').textContent = next.host;
+    // Cancel has the keyboard, so a stray Enter adds nothing.
+    if (ask.hidden) { ask.hidden = false; ask.querySelector('[data-go=deny]').focus(); }
+  }
+  function settle(id) { const i = asking.findIndex(o => o.offer === id); if (i >= 0) { asking.splice(i, 1); ask.hidden = true; offer(); } }
+  function answer(accept) { const id = asking[0]?.offer; if (id === undefined) return; send({ cmd: 'confirm', offer: id, accept }); settle(id); }
 
-  function say(text) { const t = page.querySelector('.toast'); t.textContent = text; clearTimeout(timer); timer = setTimeout(() => t.textContent = '', 2600); }
+  function say(text, keep) { const t = page.querySelector('.toast'); t.textContent = text; clearTimeout(timer); if (!keep) timer = setTimeout(() => t.textContent = '', 2600); }
   const matches = f => (!query || [f, ...(f.kids || [])].some(g => g.name.toLowerCase().includes(query.toLowerCase()))) && (filter === 'All downloads' || KINDS[filter].includes(f.kind));
   const counts = kind => files().filter(f => !kind || KINDS[kind].includes(f.kind)).length;
 
@@ -451,6 +466,7 @@ const worlds = LISTS.map(s => {
   page.addEventListener('keydown', e => {
     const kind = e.target.dataset?.in;
     if (e.key === 'Enter' && (kind === 'linkbar' || kind === 'sheetlink' || (kind === 'command' && isLink(e.target.value)))) { e.preventDefault(); return submit(e.target); }
+    if (e.key === 'Escape' && !ask.hidden) return answer(false);
     if (e.key === 'Escape' && panel && !panel.hidden) { panel.hidden = true; return page.querySelector('[data-go=open]').focus(); }
     const r = e.target.closest('.item'); if (!r || e.target !== r) return;
     const set = [...page.querySelectorAll('.item')], i = set.indexOf(r);
@@ -472,6 +488,7 @@ const worlds = LISTS.map(s => {
     if (go) {
       e.preventDefault();
       const k = go.dataset.go;
+      if (k === 'allow' || k === 'deny') return answer(k === 'allow');
       if (k === 'link') return submit(page.querySelector('[data-in=linkbar]'));
       if (k === 'cmd') return submit(page.querySelector('[data-in=command]'));
       if (k === 'sheet') return submit(page.querySelector('[data-in=sheetlink]'));
@@ -510,6 +527,8 @@ const worlds = LISTS.map(s => {
   };
   const KIND = { Queued: 'queued', RetryWaiting: 'queued', Starting: 'active', Downloading: 'active', Pausing: 'active', Assembling: 'active', Publishing: 'active', Paused: 'paused', Completed: 'done', Failed: 'failed', Cancelled: 'failed' };
   tick.say = say;
+  tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
+  tick.dismiss = settle;
   tick.apply = rows => {
     const next = rows.slice().reverse().map(r => ({
       id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file',
@@ -550,6 +569,9 @@ if (REAL) {
   window.__TAURI__.event.listen('engine', e => {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
+    else if (m.event === 'confirm') worlds.forEach(t => t.ask(m));
+    else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
+    else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));
     else if (Array.isArray(m.result)) worlds.forEach(t => t.apply(m.result));
   }).then(() => send({ cmd: 'list' })); // the first list may have gone out before this listener

@@ -1,6 +1,6 @@
 mod bridge;
 
-use bridge::Engine;
+use bridge::{Engine, Offers};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
@@ -10,6 +10,37 @@ use tauri::{Emitter, Manager};
 async fn engine_send(line: String, app: tauri::AppHandle) -> Result<(), String> {
     let engine = app.try_state::<Arc<Engine>>().ok_or("The download engine is not running.")?.inner().clone();
     app.emit("engine", engine.handle(&line).await).map_err(|e| e.to_string())
+}
+
+/// Shows the window and gives it the keyboard.
+fn bring_forward(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The pipe the native host sends browser downloads to, kept open until the app exits.
+#[cfg(windows)]
+struct Handoff(std::sync::Mutex<Option<syphon_coordinator::PipeServer>>);
+
+#[cfg(windows)]
+fn start_handoff(app: &tauri::AppHandle, engine: &Engine) -> Result<(), String> {
+    let name = match std::env::var("SYPHON_BROWSER_PIPE") {
+        Ok(name) if !name.trim().is_empty() => name.trim().to_string(),
+        _ => syphon_coordinator::default_pipe_name().map_err(|e| e.to_string())?,
+    };
+    let receiver = Arc::new(engine.receiver());
+    // Inside the runtime, which the server's task and pipe need.
+    let server = tauri::async_runtime::block_on(async { syphon_coordinator::serve(&name, receiver) }).map_err(|e| e.to_string())?;
+    app.manage(Handoff(std::sync::Mutex::new(Some(server))));
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn start_handoff(_: &tauri::AppHandle, _: &Engine) -> Result<(), String> {
+    Ok(())
 }
 
 /// Opens the coordinator and keeps the page's list current.
@@ -24,7 +55,13 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     };
     // If this fails, adding a download reports why.
     let _ = std::fs::create_dir_all(&downloads);
-    let engine = Arc::new(tauri::async_runtime::block_on(Engine::open(&data.join("store"), downloads)));
+    let (page, window) = (app.clone(), app.clone());
+    let offers = Offers::new(move |line| { let _ = page.emit("engine", line); }, move || bring_forward(&window));
+    let mut engine = tauri::async_runtime::block_on(Engine::open(&data.join("store"), downloads, Arc::new(offers)));
+    if let Err(reason) = start_handoff(app, &engine) {
+        engine.notice = Some(format!("Browser handoff is off: {reason}"));
+    }
+    let engine = Arc::new(engine);
     app.manage(engine.clone());
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -58,6 +95,10 @@ pub fn run() {
                 builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
             }
             let window = builder.build()?;
+            // How the native host starts the app: out of the way until something needs an answer.
+            if std::env::args().any(|a| a == "--background") {
+                let _ = window.minimize();
+            }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
                 // Lets a screenshot script crop the window out of a full-screen capture on any OS.
                 std::thread::spawn(move || {
@@ -75,6 +116,10 @@ pub fn run() {
         .expect("error while running Syphon")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                #[cfg(windows)]
+                if let Some(server) = app.try_state::<Handoff>().and_then(|h| h.0.lock().unwrap_or_else(|e| e.into_inner()).take()) {
+                    tauri::async_runtime::block_on(server.close());
+                }
                 if let Some(engine) = app.try_state::<Arc<Engine>>() {
                     tauri::async_runtime::block_on(engine.close());
                 }

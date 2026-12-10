@@ -1,23 +1,112 @@
 //! The page's protocol (the one the C# helper spoke) on top of the coordinator.
-//!   in : {"id":1,"cmd":"list|add|pause|resume|remove|retry", ...}
+//!   in : {"id":1,"cmd":"list|add|pause|resume|remove|retry|confirm", ...}
 //!   out: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
+//! and, unasked: confirm (a browser download to allow), dismiss, notice.
 
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use syphon_coordinator::{Coordinator, Task, TransferOptions};
+use std::sync::{Arc, Mutex, MutexGuard};
+use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, Task, TransferOptions};
+use tokio::sync::oneshot;
 use url::Url;
 use uuid::Uuid;
+
+type Pending = BTreeMap<u64, (Offer, oneshot::Sender<bool>)>;
+
+/// Browser downloads waiting for the person's yes or no, and the way to the window.
+pub struct Offers {
+    pending: Mutex<(u64, Pending)>,
+    /// Sends one message to the page.
+    emit: Box<dyn Fn(String) + Send + Sync>,
+    /// Brings the window forward.
+    front: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Offers {
+    pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { pending: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
+    }
+
+    fn pending(&self) -> MutexGuard<'_, (u64, Pending)> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn send(&self, message: Value) {
+        (self.emit)(message.to_string());
+    }
+
+    fn ask(&self, id: u64, offer: &Offer) {
+        self.send(json!({ "event": "confirm", "offer": id, "name": offer.name, "host": offer.host }));
+    }
+
+    fn answer(&self, id: u64, accept: bool) -> Result<(), String> {
+        let (_, waiting) = self.pending().1.remove(&id).ok_or("That request is no longer waiting.")?;
+        let _ = waiting.send(accept);
+        Ok(())
+    }
+
+    /// For a page that was not listening yet when an offer was made.
+    fn repeat(&self) {
+        let waiting: Vec<(u64, Offer)> = self.pending().1.iter().map(|(id, (offer, _))| (*id, offer.clone())).collect();
+        for (id, offer) in waiting {
+            self.ask(id, &offer);
+        }
+    }
+}
+
+/// Takes the sheet down when the request stops waiting for it: timed out, or the app is closing.
+struct Waiting<'a>(&'a Offers, u64);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if self.0.pending().1.remove(&self.1).is_some() {
+            self.0.send(json!({ "event": "dismiss", "offer": self.1 }));
+        }
+    }
+}
+
+impl Desktop for Offers {
+    fn activate(&self) {
+        (self.front)();
+    }
+
+    fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let (answer, answered) = oneshot::channel();
+            let id = {
+                let mut pending = self.pending();
+                pending.0 += 1;
+                let id = pending.0;
+                pending.1.insert(id, (offer.clone(), answer));
+                id
+            };
+            let _sheet = Waiting(self, id);
+            (self.front)();
+            self.ask(id, &offer);
+            answered.await.unwrap_or(false)
+        })
+    }
+}
 
 pub struct Engine {
     /// The reason, when the download folder could not be opened.
     coordinator: Result<Coordinator, String>,
     downloads: PathBuf,
+    offers: Arc<Offers>,
+    /// Something the person should know, such as browser handoff being off.
+    pub notice: Option<String>,
 }
 
 impl Engine {
-    pub async fn open(store: &Path, downloads: PathBuf) -> Self {
+    pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
-        Self { coordinator, downloads }
+        Self { coordinator, downloads, offers, notice: None }
+    }
+
+    /// What answers the browser's requests.
+    pub fn receiver(&self) -> Receiver {
+        Receiver::new(self.coordinator.clone(), self.downloads.clone(), self.offers.clone())
     }
 
     fn coordinator(&self) -> Result<&Coordinator, String> {
@@ -43,6 +132,20 @@ impl Engine {
     }
 
     async fn act(&self, message: &Value) -> Result<Value, String> {
+        match message["cmd"].as_str() {
+            Some("confirm") => {
+                self.offers.answer(message["offer"].as_u64().unwrap_or_default(), message["accept"] == true)?;
+                return Ok(Value::Null);
+            }
+            // The page asks for the list once it is listening.
+            Some("list") => {
+                if let Some(notice) = &self.notice {
+                    self.offers.send(json!({ "event": "notice", "message": notice }));
+                }
+                self.offers.repeat();
+            }
+            _ => {}
+        }
         let coordinator = self.coordinator()?;
         let task = || message["task"].as_str().and_then(|t| Uuid::parse_str(t).ok()).ok_or_else(|| "That download is no longer in the list.".to_string());
         Ok(match message["cmd"].as_str() {
@@ -97,6 +200,7 @@ fn row(task: &Task) -> Value {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
     use syphon_coordinator::{Coordinator, State, TransferOptions};
 
     fn temp(name: &str) -> PathBuf {
@@ -106,7 +210,74 @@ mod tests {
     }
 
     async fn engine(dir: &Path) -> Engine {
-        Engine::open(&dir.join("store"), dir.join("downloads")).await
+        Engine::open(&dir.join("store"), dir.join("downloads"), page().0).await
+    }
+
+    /// What the page would receive.
+    type Seen = Arc<Mutex<Vec<Value>>>;
+
+    fn page() -> (Arc<Offers>, Seen) {
+        let seen = Seen::default();
+        let log = seen.clone();
+        let offers = Offers::new(move |line| log.lock().unwrap().push(serde_json::from_str(&line).unwrap()), || {});
+        (Arc::new(offers), seen)
+    }
+
+    fn offer() -> Offer {
+        Offer { name: "<b>.zip".into(), host: "example.com".into() }
+    }
+
+    /// A confirm sheet that has been asked for and not yet answered.
+    async fn asked(offers: &Arc<Offers>, seen: &Seen) -> (tokio::task::JoinHandle<bool>, u64) {
+        let before = seen.lock().unwrap().len();
+        let waiting = {
+            let offers = offers.clone();
+            tokio::spawn(async move { offers.confirm(offer()).await })
+        };
+        while seen.lock().unwrap().len() == before {
+            tokio::task::yield_now().await;
+        }
+        let id = seen.lock().unwrap()[before]["offer"].as_u64().unwrap();
+        (waiting, id)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_answer_to_an_offer_arrives_once() {
+        let (offers, seen) = page();
+        let e = Engine::open(&temp("confirm").join("store"), temp("confirm-files"), offers.clone()).await;
+        for accept in [true, false] {
+            let (waiting, id) = asked(&offers, &seen).await;
+            assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com"}));
+            let answer = json!({"id":1,"cmd":"confirm","offer":id,"accept":accept}).to_string();
+            assert_eq!(send(&e, &answer).await, json!({"id":1,"ok":true,"result":null}));
+            assert_eq!(waiting.await.unwrap(), accept);
+            assert_eq!(send(&e, &answer).await["ok"], false);
+        }
+        assert_eq!(send(&e, r#"{"cmd":"confirm","offer":99,"accept":true}"#).await["ok"], false);
+        // An answered offer is not dismissed as well.
+        assert!(seen.lock().unwrap().iter().all(|m| m["event"] == "confirm"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_that_loads_late_is_told_what_is_waiting() {
+        let (offers, seen) = page();
+        let mut e = Engine::open(&temp("late").join("store"), temp("late-files"), offers.clone()).await;
+        e.notice = Some("Browser handoff is off: no.".into());
+        let (_waiting, id) = asked(&offers, &seen).await;
+        seen.lock().unwrap().clear();
+        send(&e, r#"{"cmd":"list"}"#).await;
+        assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com"})]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_that_gives_up_closes_its_sheet() {
+        let (offers, seen) = page();
+        let (waiting, id) = asked(&offers, &seen).await;
+        waiting.abort();
+        let _ = waiting.await;
+        assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"dismiss","offer":id}));
+        let e = Engine::open(&temp("gone").join("store"), temp("gone-files"), offers).await;
+        assert_eq!(send(&e, &json!({"cmd":"confirm","offer":id,"accept":true}).to_string()).await["ok"], false);
     }
 
     async fn send(engine: &Engine, line: &str) -> Value {
