@@ -115,7 +115,9 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     });
     let parsed = range.as_deref().and_then(|r| r.strip_prefix("bytes=")).and_then(|r| {
         let (a, z) = r.split_once('-')?;
-        Some((a.parse::<u64>().ok()?, z.parse::<u64>().ok()?))
+        // "bytes=N-" means everything from N, which is how the C# engine resumes.
+        let z = if z.is_empty() { b.total.saturating_sub(1) } else { z.parse::<u64>().ok()? };
+        Some((a.parse::<u64>().ok()?, z))
     });
     let etag = b.etag.as_ref().map(|t| if b.etag_changes { format!("{}", t.replace('"', &format!("\"r{n}-"))) } else { t.clone() });
     let etag_line = etag.map(|t| format!("ETag: {t}\r\n")).unwrap_or_default();
