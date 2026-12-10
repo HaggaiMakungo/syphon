@@ -23,6 +23,7 @@ use inspections::Inspections;
 mod accept;
 mod collections;
 mod inspections;
+mod links;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
 pub use collections::{unique_subfolder, Review, ReviewItem};
@@ -52,6 +53,8 @@ struct Inner {
     pending: Vec<Uuid>,
     active: HashSet<Uuid>,
     removing: HashSet<Uuid>,
+    /// Downloads whose replacement link is being checked.
+    checking: HashSet<Uuid>,
     options: TransferOptions,
     /// Settings that change how connections are made, held until nothing is transferring.
     pending_options: Option<TransferOptions>,
@@ -102,6 +105,7 @@ fn in_flight(state: State) -> bool {
     matches!(state, State::Starting | State::Downloading | State::Pausing | State::Assembling | State::Publishing)
 }
 
+const WAIT_FOR_LINK: &str = "Wait for the download link check to finish.";
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
 
 /// The address a video page is saved under, or `None` for anything else. Playlists are refused.
@@ -796,6 +800,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         pending: Vec::new(),
         active: HashSet::new(),
         removing: HashSet::new(),
+        checking: HashSet::new(),
         options,
         pending_options: None,
         suspended: false,
@@ -965,6 +970,9 @@ impl Coordinator {
         if inner.workers.contains_key(&id) || inner.removing.contains(&id) || task.state == State::Completed {
             return Ok(());
         }
+        if inner.checking.contains(&id) {
+            return Err("This download's new link is being checked.".into());
+        }
         if task.restart_required {
             return Err(task.message.clone());
         }
@@ -1055,6 +1063,9 @@ impl Coordinator {
             if inner.workers.contains_key(&id) {
                 return Err("Pause the download before restarting it.".into());
             }
+            if inner.checking.contains(&id) {
+                return Err(WAIT_FOR_LINK.into());
+            }
             let task = inner.tasks.get(&id).ok_or(GONE)?;
             if task.state == State::Completed {
                 return Err("This download is already complete.".into());
@@ -1094,6 +1105,9 @@ impl Coordinator {
             let mut inner = self.shared.lock();
             if inner.closing {
                 return Err(CLOSING.into());
+            }
+            if inner.checking.contains(&id) {
+                return Err(WAIT_FOR_LINK.into());
             }
             if !inner.tasks.contains_key(&id) || !inner.removing.insert(id) {
                 return Ok(());
@@ -1174,8 +1188,11 @@ impl Coordinator {
             return Ok(());
         }
         for task in self.tasks() {
-            let signed_out = self.shared.lock().signed_out(&task);
-            if !task.restart_required && !signed_out && matches!(task.state, State::Paused | State::Queued) {
+            let (signed_out, checking) = {
+                let inner = self.shared.lock();
+                (inner.signed_out(&task), inner.checking.contains(&task.id))
+            };
+            if !checking && !task.restart_required && !signed_out && matches!(task.state, State::Paused | State::Queued) {
                 self.resume(task.id)?;
             }
         }

@@ -636,6 +636,22 @@ pub async fn probe_size(url: &str, effective: &str, etag: Option<&str>, opts: &O
     }
 }
 
+/// One request as the transfer would make it, for checking a replacement link: the same redirects,
+/// sign-in and per-server limit. Any status is returned. Keep the permit while reading the body.
+pub async fn request_range(url: &str, range: Option<(u64, u64)>, etag: Option<&str>, opts: &Options, cancel: &CancellationToken) -> Result<(Response, Option<OwnedSemaphorePermit>), DownloadError> {
+    let client = client(opts)?;
+    let slot = origin_slot(url, opts, cancel).await?;
+    let response = tokio::select! {
+        _ = cancel.cancelled() => return Err(cancelled()),
+        response = send(&client, url, range, etag, opts) => response,
+    };
+    match response {
+        Ok(response) => Ok((response, slot)),
+        Err(Attempt::Fatal(e)) => Err(e),
+        Err(Attempt::Transient { failure, message, .. }) => Err(DownloadError::new(failure, message)),
+    }
+}
+
 /// Everything the connections of one segmented transfer share.
 struct Segmented {
     client: Client,

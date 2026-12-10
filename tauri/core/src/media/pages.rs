@@ -35,7 +35,7 @@ pub fn is_caption_url(url: &Url) -> bool {
         && url.path() == "/api/timedtext"
 }
 
-fn is_youtube_video(url: &Url) -> bool {
+pub(crate) fn is_youtube_video(url: &Url) -> bool {
     is_youtube_host(url) && !is_caption_url(url)
 }
 
