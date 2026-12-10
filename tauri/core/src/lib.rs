@@ -9,6 +9,8 @@ mod names;
 mod pipe;
 mod policy;
 mod recovery;
+#[cfg(windows)]
+mod security;
 mod store;
 
 pub use browser::{BoxFuture, Desktop, Offer, Receiver};

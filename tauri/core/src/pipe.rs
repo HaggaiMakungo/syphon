@@ -2,11 +2,10 @@
 //! One request and one reply per connection, at most four at once, this user only.
 
 use crate::Receiver;
-use std::ffi::c_void;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
-use syphon_host::transport::current_user_sid;
+use crate::security::OwnerOnly;
 use syphon_host::{read_frame, write_frame, BrowserRequest, MAXIMUM_FRAME_BYTES};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -14,8 +13,6 @@ use tokio::sync::Semaphore;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_util::sync::CancellationToken;
-use windows_sys::Win32::Foundation::LocalFree;
-use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
 const CLIENTS: usize = 4;
@@ -30,43 +27,16 @@ pub fn default_pipe_name() -> io::Result<String> {
     Ok(format!("{}.Rust", syphon_host::transport::default_pipe_name()?))
 }
 
-/// Owner and sole access: the current user. The native host checks the owner before it writes.
-struct OwnerOnly(*mut c_void);
-
-// An immutable block of memory, read by Windows when each instance is created.
-unsafe impl Send for OwnerOnly {}
-unsafe impl Sync for OwnerOnly {}
-
-impl OwnerOnly {
-    fn new() -> io::Result<Self> {
-        let sid = current_user_sid()?;
-        let text: Vec<u16> = format!("O:{sid}D:P(A;;GA;;;{sid})").encode_utf16().chain(Some(0)).collect();
-        let mut descriptor = std::ptr::null_mut();
-        // SAFETY: `text` is terminated, and `descriptor` receives an allocation freed on drop.
-        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), SDDL_REVISION_1, &mut descriptor, std::ptr::null_mut()) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(descriptor))
-    }
-
-    /// A new instance of the pipe; `first` fails if anyone already has the name.
-    fn instance(&self, path: &str, first: bool) -> io::Result<NamedPipeServer> {
-        let mut attributes = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: self.0, bInheritHandle: 0 };
-        // SAFETY: both structures outlive the call, which copies the descriptor.
-        unsafe {
-            ServerOptions::new()
-                .first_pipe_instance(first)
-                .reject_remote_clients(true)
-                .max_instances(CLIENTS)
-                .create_with_security_attributes_raw(path, (&raw mut attributes).cast())
-        }
-    }
-}
-
-impl Drop for OwnerOnly {
-    fn drop(&mut self) {
-        // SAFETY: allocated by the conversion in `new`.
-        unsafe { LocalFree(self.0) };
+/// A new instance of the pipe; `first` fails if anyone already has the name.
+fn instance(owner: &OwnerOnly, path: &str, first: bool) -> io::Result<NamedPipeServer> {
+    let mut attributes = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: owner.descriptor(), bInheritHandle: 0 };
+    // SAFETY: both structures outlive the call, which copies the descriptor.
+    unsafe {
+        ServerOptions::new()
+            .first_pipe_instance(first)
+            .reject_remote_clients(true)
+            .max_instances(CLIENTS)
+            .create_with_security_attributes_raw(path, (&raw mut attributes).cast())
     }
 }
 
@@ -92,8 +62,8 @@ pub fn serve(name: &str, receiver: Arc<Receiver>) -> io::Result<PipeServer> {
 #[doc(hidden)]
 pub fn serve_within(name: &str, receiver: Arc<Receiver>, limit: Duration) -> io::Result<PipeServer> {
     let path = format!(r"\\.\pipe\{name}");
-    let security = OwnerOnly::new()?;
-    let first = security.instance(&path, true)?;
+    let security = OwnerOnly::new("A;;GA")?;
+    let first = instance(&security, &path, true)?;
     let stopping = CancellationToken::new();
     let listening = tokio::spawn(listen(path, security, first, receiver, limit, stopping.clone()));
     Ok(PipeServer { stopping, listening })
@@ -110,7 +80,7 @@ async fn listen(path: String, security: OwnerOnly, first: NamedPipeServer, recei
             slot = slots.clone().acquire_owned() => slot,
         };
         let Ok(slot) = slot else { break };
-        let pipe = match ready.take().map_or_else(|| security.instance(&path, false), Ok) {
+        let pipe = match ready.take().map_or_else(|| instance(&security, &path, false), Ok) {
             Ok(pipe) => pipe,
             Err(_) => {
                 tokio::time::sleep(Duration::from_millis(25)).await;
