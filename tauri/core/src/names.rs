@@ -1,0 +1,184 @@
+//! Safe filenames for downloads, ported from `BrowserDownloads.cs` and `DownloadPreview.cs`.
+//! Lengths are in UTF-16 units, as C# counts them.
+
+use reqwest::Url;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+/// A single filename Windows accepts, at most 120 long.
+pub fn safe_filename(name: &str) -> String {
+    let cleaned: String = name.chars().map(|c| if c.is_control() || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect();
+    let mut name = cleaned.trim_matches([' ', '.']).to_string();
+    // Keep a short extension when truncating a long server-supplied name.
+    if len16(&name) > 120 {
+        let extension = Some(extension(&name)).filter(|e| len16(e) <= 16).unwrap_or_default().to_string();
+        name = take16(&name, 119 - len16(&extension)).to_string() + &extension;
+    }
+    let name = name.trim_end_matches([' ', '.']);
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_uppercase();
+    let numbered_device = (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.chars().count() == 4
+        && stem.chars().last().is_some_and(|c| "0123456789¹²³".contains(c));
+    if name.is_empty() {
+        "download.bin".into()
+    } else if numbered_device || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$") {
+        format!("_{name}")
+    } else {
+        name.into()
+    }
+}
+
+/// The link's last path segment as a filename.
+pub fn url_filename(url: &Url) -> String {
+    safe_filename(&unescape(url.path().rsplit('/').next().unwrap_or_default()))
+}
+
+/// The name for a browser download: the page's title if it has one, with the link's extension.
+pub fn suggested_filename(url: &Url, title: Option<&str>) -> String {
+    let name = url_filename(url);
+    let Some(title) = title.filter(|t| !t.trim().is_empty()) else { return name };
+    let extension_of_link = extension(&name);
+    // URL-shaped browser titles must never become a full URL filename.
+    let lower = title.to_ascii_lowercase();
+    let absolute = if title.contains("://") { title.to_string() } else { format!("https://{title}") };
+    let title = match Url::parse(&absolute) {
+        Ok(link)
+            if lower.starts_with("http://")
+                || lower.starts_with("https://")
+                || title.contains('/') && link.host_str().is_some_and(|h| h.contains('.')) =>
+        {
+            url_filename(&link)
+        }
+        _ => title.to_string(),
+    };
+    let mut stem = safe_filename(&title);
+    if extension(&stem).to_lowercase() == extension_of_link.to_lowercase() {
+        stem.truncate(stem.len() - extension(&stem).len());
+    }
+    take16(&stem, 100).trim_end_matches([' ', '.']).to_string() + extension_of_link
+}
+
+/// The filename a `Content-Disposition` header asks for, if it asks for one.
+pub fn disposition_filename(header: &str) -> Option<String> {
+    let mut parts = parameters(header).into_iter();
+    // The header starts with its type, e.g. `attachment`.
+    if parts.next().is_none_or(|kind| kind.trim().is_empty() || kind.contains('=')) {
+        return None;
+    }
+    let (mut extended, mut plain) = (None, None);
+    for part in parts {
+        let Some((key, value)) = part.split_once('=') else { continue };
+        let (key, value) = (key.trim(), value.trim());
+        if key.eq_ignore_ascii_case("filename*") {
+            extended = utf8_value(value.trim_matches('"'));
+        } else if key.eq_ignore_ascii_case("filename") {
+            plain = Some(value.trim_matches('"').to_string());
+        }
+    }
+    [extended, plain].into_iter().flatten().find_map(|value| {
+        let leaf = value.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+        (!leaf.trim_matches('.').is_empty()).then(|| safe_filename(leaf))
+    })
+}
+
+/// `name` in `folder`, or `name (2)` and so on while a file or another download has it.
+pub fn free_destination(folder: &Path, name: &str, taken: &[PathBuf]) -> Result<PathBuf, String> {
+    let key = |path: &Path| path.to_string_lossy().to_lowercase();
+    let taken: HashSet<String> = taken.iter().map(|p| key(p)).collect();
+    let extension = extension(name);
+    let stem = &name[..name.len() - extension.len()];
+    let mut path = folder.join(name);
+    let mut number = 2;
+    // `symlink_metadata` also sees a link whose target is gone.
+    while path.symlink_metadata().is_ok() || taken.contains(&key(&path)) {
+        if number > 10000 {
+            return Err("Too many files have that name. Choose a destination in Syphon.".into());
+        }
+        path = folder.join(format!("{stem} ({number}){extension}"));
+        number += 1;
+    }
+    Ok(path)
+}
+
+/// `.ext` including the dot, or nothing.
+fn extension(name: &str) -> &str {
+    match name.rfind('.') {
+        Some(dot) if dot + 1 < name.len() => &name[dot..],
+        _ => "",
+    }
+}
+
+fn len16(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The longest prefix of at most `units` UTF-16 units that splits no character.
+fn take16(text: &str, units: usize) -> &str {
+    let mut used = 0;
+    let end = text.char_indices().find(|(_, c)| {
+        used += c.len_utf16();
+        used > units
+    });
+    end.map_or(text, |(at, _)| &text[..at])
+}
+
+/// Splits a header on `;`, leaving quoted text whole.
+fn parameters(header: &str) -> Vec<&str> {
+    let (mut parts, mut start, mut quoted, mut escaped) = (Vec::new(), 0, false, false);
+    for (at, c) in header.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                parts.push(&header[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&header[start..]);
+    parts
+}
+
+/// `UTF-8'language'percent-encoded`; other character sets fall back to the plain name.
+fn utf8_value(value: &str) -> Option<String> {
+    let (charset, rest) = value.split_once('\'')?;
+    let (_, encoded) = rest.split_once('\'')?;
+    charset.eq_ignore_ascii_case("utf-8").then(|| unescape(encoded))
+}
+
+/// Percent-decodes, leaving escapes that are not valid UTF-8 as they were.
+fn unescape(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let escape = |at: usize| {
+        let hex = text.get(at + 1..at + 3)?;
+        (bytes.get(at) == Some(&b'%') && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u8::from_str_radix(hex, 16).ok())
+            .flatten()
+    };
+    let (mut out, mut at) = (String::new(), 0);
+    while at < bytes.len() {
+        let start = at;
+        let mut run = Vec::new();
+        while let Some(byte) = escape(at) {
+            run.push(byte);
+            at += 3;
+        }
+        if run.is_empty() {
+            let c = text[at..].chars().next().unwrap_or_default();
+            out.push(c);
+            at += c.len_utf8();
+            continue;
+        }
+        let mut offset = start;
+        for chunk in run.utf8_chunks() {
+            out.push_str(chunk.valid());
+            offset += 3 * chunk.valid().len();
+            let invalid = 3 * chunk.invalid().len();
+            out.push_str(&text[offset..offset + invalid]);
+            offset += invalid;
+        }
+    }
+    out
+}
