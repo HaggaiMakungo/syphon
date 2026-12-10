@@ -3,6 +3,7 @@ use serde_json::json;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use syphon_coordinator::media::Lookup;
 use syphon_coordinator::*;
 use syphon_host::transport::{connect, Conn};
 use syphon_host::{read_frame, write_frame, BrowserReply, BrowserRequest};
@@ -135,4 +136,24 @@ fn the_app_has_its_own_pipe_beside_the_current_one() {
     let current = syphon_host::transport::default_pipe_name().unwrap();
     assert!(current.starts_with("Syphon.Browser."));
     assert_eq!(default_pipe_name().unwrap(), format!("{current}.Rust"));
+}
+
+/// `media-inspect` has its own 45 seconds, whatever the ordinary wait is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_media_inspection_is_given_time() {
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("pipe-tools-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["yt-dlp.exe", "node.exe"] {
+        std::fs::copy(env!("CARGO_BIN_EXE_fake-media-tool"), dir.join(name)).unwrap();
+    }
+    let info = json!({ "title": "Slow", "duration": 10, "formats": [{ "format_id": "18", "vcodec": "avc1", "acodec": "mp4a", "ext": "mp4", "height": 360, "width": 640 }] });
+    std::fs::write(dir.join("fake.json"), json!({ "stdout": info.to_string(), "sleep_ms": 1500 }).to_string()).unwrap();
+    let coordinator = Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap();
+    coordinator.use_media_tools(Lookup { directory: Some(dir.clone()), ..Lookup::from_environment() });
+    let receiver = Arc::new(Receiver::new(Ok(coordinator), dir.join("in"), Arc::new(Slow(Duration::ZERO))));
+    let name = name();
+    let server = serve_within(&name, receiver, Duration::from_millis(300)).unwrap();
+    let message = json!({ "version": 1, "action": "media-inspect", "requestId": Uuid::new_v4(), "url": "https://youtu.be/dQw4w9WgXcQ" });
+    assert_eq!(exchange(client(&name).await, framed(message)).await.unwrap().status, "ready");
+    server.close().await;
 }
