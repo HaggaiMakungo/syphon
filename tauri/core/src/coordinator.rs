@@ -862,10 +862,11 @@ impl Coordinator {
         }
         let shared = Shared { stopping: CancellationToken::new(), inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() };
         let coordinator = Self { shared: Arc::new(shared) };
-        // A replacement downloaded but not yet swapped in when the app closed.
+        // A replacement downloaded but not yet swapped in when the app closed. Not waited for: it
+        // hashes whole files, and one that cannot finish is tried again at every start.
         let unfinished: Vec<Uuid> = coordinator.tasks().iter().filter(|t| t.state == State::Completed && t.replacement_target.is_some()).map(|t| t.id).collect();
         let finishing = coordinator.clone();
-        tokio::task::spawn_blocking(move || unfinished.into_iter().for_each(|id| finishing.finish_replacement(id))).await.map_err(|e| StoreError::Io(e.to_string()))?;
+        tokio::task::spawn_blocking(move || unfinished.into_iter().for_each(|id| finishing.finish_replacement(id)));
         coordinator.refresh_schedule().await;
         coordinator.follow_schedule();
         Ok(coordinator)

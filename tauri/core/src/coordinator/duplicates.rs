@@ -270,6 +270,10 @@ impl Coordinator {
     /// wrong is left on the task.
     pub(super) fn finish_replacement(&self, id: Uuid) {
         if let Err(reason) = self.finalize_replacement(id) {
+            // Closing is no reason to record: the next start tries again.
+            if reason == CLOSING {
+                return;
+            }
             let _ = self.shared.lock().change(id, |t| t.message = reason);
             self.shared.notify();
         }
