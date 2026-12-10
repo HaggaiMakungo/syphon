@@ -3,7 +3,7 @@
 
 use crate::media::{inspect_page, inspect_stream, is_known_video_page, is_page_candidate, is_youtube_playlist, Lookup, MediaInfo};
 use crate::names::{leaf_filename, media_filename, suggested_filename};
-use crate::{category, AcceptError, Acceptance, BrowserDownload, Cookie, Coordinator, Duplicate, RequestContext, State};
+use crate::{category, is_spotify_collection, is_spotify_track, AcceptError, Acceptance, BrowserDownload, Cookie, Coordinator, Duplicate, RequestContext, State};
 use reqwest::Url;
 use std::future::Future;
 use std::path::PathBuf;
@@ -14,7 +14,6 @@ use syphon_host::{validate, BrowserReply, BrowserRequest, Context};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
 const UNREADABLE: &str = "This media source could not be inspected.";
 const NOT_SAVED: &str = "Syphon could not save this request. Retry the same request from the extension.";
 
@@ -56,6 +55,8 @@ pub trait Desktop: Send + Sync {
         None
     }
     fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution>;
+    /// Lists a playlist or Spotify link's tracks for the person to choose from.
+    fn sheet(&self, _url: &str) {}
 }
 
 /// How long the browser is kept waiting for the duplicate prompt.
@@ -120,9 +121,11 @@ fn replace(coordinator: &Coordinator, download: &BrowserDownload, found: &Duplic
     Ok(Acceptance { task_id: task, task: coordinator.get(task) })
 }
 
-/// Spotify links and YouTube playlists are still the C# app's.
-fn stays_with_current_app(url: &Url) -> bool {
-    is_youtube_playlist(url) || url.host_str().is_some_and(|host| host == "open.spotify.com")
+const CHOOSE_IN_SYPHON: &str = "Choose what to download in Syphon.";
+
+/// Whether the link is a Spotify page or a playlist, which hold nothing to save by themselves.
+fn lists_items(url: &Url) -> bool {
+    is_youtube_playlist(url) || url.host_str() == Some("open.spotify.com")
 }
 
 /// `MediaTools.InspectAsync`: yt-dlp for a video page, otherwise FFprobe or the manifest. A link
@@ -142,8 +145,8 @@ async fn look_up(tools: &Lookup, url: &Url) -> Result<MediaInfo, String> {
 /// `HandleMediaInspectAsync`.
 async fn media_menu(coordinator: &Coordinator, id: Uuid, url: &str, context: Option<RequestContext>) -> BrowserReply {
     let Ok(source) = Url::parse(url) else { return reply(id, "rejected", UNREADABLE) };
-    if stays_with_current_app(&source) {
-        return reply(id, "rejected", NEEDS_CURRENT_APP);
+    if lists_items(&source) {
+        return reply(id, "rejected", CHOOSE_IN_SYPHON);
     }
     let tools = coordinator.media_tools();
     let found = match &context {
@@ -261,8 +264,12 @@ impl Receiver {
             return media_menu(coordinator, id, &url, request.context.map(sign_in)).await;
         }
         let link = Url::parse(&url).ok();
-        if request.action != "download" || link.as_ref().is_some_and(stays_with_current_app) {
-            return reply(id, "rejected", NEEDS_CURRENT_APP);
+        // `validate` leaves only downloads here.
+        if let Some(link) = link.as_ref().filter(|link| lists_items(link)) {
+            if is_youtube_playlist(link) || is_spotify_track(link) || is_spotify_collection(link) {
+                self.desktop.sheet(&url);
+            }
+            return reply(id, "rejected", CHOOSE_IN_SYPHON);
         }
         let media = request.format.is_some() || link.as_ref().is_some_and(is_known_video_page);
         // A video is named after its title, never after the page's own file name.

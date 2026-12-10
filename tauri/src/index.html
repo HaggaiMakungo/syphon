@@ -829,6 +829,7 @@ const worlds = LISTS.map(s => {
   tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
+  tick.list = openPick;
   tick.preview = m => {
     const waiting = asking.find(o => o.offer === m.offer);
     if (!waiting) return;
@@ -887,6 +888,7 @@ if (REAL) {
     if (m.event === 'sheet-status') worlds.forEach(t => t.status(m.text));
     else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     else if (m.event === 'confirm' || m.event === 'duplicate') worlds.forEach(t => t.ask(m));
+    else if (m.event === 'sheet') worlds.forEach(t => t.list(m.url));
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
     else if (m.event === 'preview') worlds.forEach(t => t.preview(m));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));

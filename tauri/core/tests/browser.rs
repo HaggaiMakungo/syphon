@@ -10,7 +10,7 @@ use syphon_host::{BrowserReply, BrowserRequest};
 use uuid::Uuid;
 
 const MB: u64 = 1024 * 1024;
-const NEEDS_CURRENT: &str = "This download needs the current Syphon app for now.";
+const CHOOSE: &str = "Choose what to download in Syphon.";
 
 #[derive(Default)]
 struct Window {
@@ -22,10 +22,15 @@ struct Window {
     choice: Option<Resolution>,
     /// The numbered name each prompt offered.
     duplicates: Mutex<Vec<String>>,
+    /// Links the window was asked to list.
+    sheets: Mutex<Vec<String>>,
 }
 impl Desktop for Window {
     fn activate(&self) {
         *self.activations.lock().unwrap() += 1;
+    }
+    fn sheet(&self, url: &str) {
+        self.sheets.lock().unwrap().push(url.into());
     }
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
         self.offers.lock().unwrap().push(offer);
@@ -171,13 +176,30 @@ async fn what_cannot_be_accepted_is_rejected_without_asking() {
     for (case, message) in [
         (a.download(json!({ "url": "file:///c:/x" })), "Syphon this supports HTTP and HTTPS links without embedded credentials."),
         (a.download(json!({ "context": { "url": url, "cookies": [cookie("other.example")] } })), "Invalid browser download context."),
-        (a.download(json!({ "url": "https://www.youtube.com/playlist?list=PL123", "showOptions": true })), NEEDS_CURRENT),
-        (a.download(json!({ "url": "https://open.spotify.com/track/abc", "format": "mp3" })), NEEDS_CURRENT),
-        (request("media-inspect", json!({ "url": "https://www.youtube.com/playlist?list=PL123" })), NEEDS_CURRENT),
-        (request("media-inspect", json!({ "url": "https://open.spotify.com/track/abc" })), NEEDS_CURRENT),
+        // Nothing for the sheet to list, and nothing to save but a web page.
+        (a.download(json!({ "url": "https://open.spotify.com/artist/abc" })), CHOOSE),
+        (request("media-inspect", json!({ "url": "https://www.youtube.com/playlist?list=PL123" })), CHOOSE),
+        (request("media-inspect", json!({ "url": "https://open.spotify.com/track/abc" })), CHOOSE),
     ] {
         assert_eq!(said(&a.send(&case).await), ("rejected", message), "{case:?}");
     }
+    assert!(a.coordinator.tasks().is_empty() && a.window.offers.lock().unwrap().is_empty());
+    assert!(a.window.sheets.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_collection_link_is_chosen_in_the_window() {
+    let a = app(true).await;
+    let links = [
+        "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+        "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+        "https://www.youtube.com/playlist?list=PL123",
+    ];
+    for link in links {
+        let reply = a.send(&a.download(json!({ "url": link, "showOptions": true, "format": "mp3" }))).await;
+        assert_eq!((said(&reply), reply.task_id), (("rejected", CHOOSE), None));
+    }
+    assert_eq!(*a.window.sheets.lock().unwrap(), links);
     assert!(a.coordinator.tasks().is_empty() && a.window.offers.lock().unwrap().is_empty());
 }
 
