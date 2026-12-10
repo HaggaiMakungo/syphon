@@ -14,7 +14,7 @@ mod transfer;
 pub use checkpoint::{Block, Segment};
 pub use context::{Cookie, RequestContext};
 pub use limiter::Limiter;
-pub use transfer::{segment_path, transfer, Checkpoint, ResponseInfo, Sink};
+pub use transfer::{probe_size, segment_path, transfer, Checkpoint, ResponseInfo, Sink};
 
 use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
