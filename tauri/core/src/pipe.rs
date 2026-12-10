@@ -17,6 +17,8 @@ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
 const CLIENTS: usize = 4;
 const REQUEST_LIMIT: Duration = Duration::from_secs(15);
+/// A media inspection may run FFprobe or yt-dlp.
+const INSPECT_LIMIT: Duration = Duration::from_secs(45);
 /// How long a person has to answer the options sheet.
 const OPTIONS_LIMIT: Duration = Duration::from_secs(600);
 /// How long to wait for the client to take its reply and hang up.
@@ -112,6 +114,9 @@ async fn answer(mut pipe: NamedPipeServer, receiver: &Receiver, limit: Duration)
     let started = Instant::now();
     let mut deadline = started + limit;
     let request: BrowserRequest = timeout_at(deadline, read(&mut pipe)).await.ok()??;
+    if request.action == "media-inspect" {
+        deadline = started + INSPECT_LIMIT;
+    }
     if request.show_options {
         deadline = started + OPTIONS_LIMIT;
     }

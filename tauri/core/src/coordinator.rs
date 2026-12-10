@@ -106,11 +106,6 @@ fn unsupported(task: &Task) -> bool {
 
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
 
-/// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
-pub(crate) fn is_video_page(url: &str) -> bool {
-    validate_url(url).is_ok_and(|url| crate::media::is_known_video_page(&url))
-}
-
 /// The address a video page is saved under, or `None` for anything else. Playlists are refused.
 fn page_url(url: &reqwest::Url) -> Result<Option<reqwest::Url>, String> {
     if crate::media::is_youtube_playlist(url) {
@@ -904,6 +899,10 @@ impl Coordinator {
     /// Looks for the media tools somewhere else.
     pub fn use_media_tools(&self, tools: Lookup) {
         self.shared.lock().tools = tools;
+    }
+
+    pub(crate) fn media_tools(&self) -> Lookup {
+        self.shared.lock().tools.clone()
     }
 
     /// Keeps what a media menu looked up for two minutes, for the download that follows.

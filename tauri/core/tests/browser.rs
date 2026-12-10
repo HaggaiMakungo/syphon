@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use syphon_coordinator::media::{Lookup, Tool};
 use syphon_coordinator::*;
 use syphon_engine::testserver::{start, Behavior, Server};
 use syphon_host::{BrowserReply, BrowserRequest};
@@ -142,9 +143,10 @@ async fn what_cannot_be_accepted_is_rejected_without_asking() {
     for (case, message) in [
         (a.download(json!({ "url": "file:///c:/x" })), "Syphon this supports HTTP and HTTPS links without embedded credentials."),
         (a.download(json!({ "context": { "url": url, "cookies": [cookie("other.example")] } })), "Invalid browser download context."),
-        (a.download(json!({ "format": "mp3", "showOptions": true })), NEEDS_CURRENT),
-        (a.download(json!({ "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "showOptions": true })), NEEDS_CURRENT),
-        (request("media-inspect", json!({ "url": url })), NEEDS_CURRENT),
+        (a.download(json!({ "url": "https://www.youtube.com/playlist?list=PL123", "showOptions": true })), NEEDS_CURRENT),
+        (a.download(json!({ "url": "https://open.spotify.com/track/abc", "format": "mp3" })), NEEDS_CURRENT),
+        (request("media-inspect", json!({ "url": "https://www.youtube.com/playlist?list=PL123" })), NEEDS_CURRENT),
+        (request("media-inspect", json!({ "url": "https://open.spotify.com/track/abc" })), NEEDS_CURRENT),
     ] {
         assert_eq!(said(&a.send(&case).await), ("rejected", message), "{case:?}");
     }
@@ -177,4 +179,94 @@ async fn an_engine_that_cannot_save_says_so() {
     let closed = Receiver::new(Err("Another copy of Syphon is using this folder.".into()), Path::new("x").into(), a.window.clone());
     let reply = closed.handle(request("ping", json!({}))).await;
     assert_eq!(said(&reply), ("unavailable", "Another copy of Syphon is using this folder."));
+}
+
+fn ffmpeg(args: &[&str]) {
+    let program = Lookup::from_environment().find(Tool::Ffmpeg).unwrap();
+    let done = std::process::Command::new(program).args(["-v", "error", "-y"]).args(args).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
+/// The app with a folder of media being served.
+async fn media_app() -> App {
+    let mut a = app(true).await;
+    let site = a.dir.join("site");
+    fs::create_dir_all(&site).unwrap();
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "4", "-c:v", "mpeg4", "-c:a", "aac", site.join("talk.mp4").to_str().unwrap()]);
+    fs::write(site.join("locked.m3u8"), "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n").unwrap();
+    a.server = start(Behavior::folder(site), 0).await;
+    a
+}
+
+const PAGE: &str = "https://youtu.be/dQw4w9WgXcQ";
+
+/// Puts a stand-in yt-dlp and node beside the real FFmpeg and FFprobe.
+fn fake_tools(a: &App) -> PathBuf {
+    let dir = a.dir.join("tools");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["yt-dlp.exe", "node.exe"] {
+        fs::copy(env!("CARGO_BIN_EXE_fake-media-tool"), dir.join(name)).unwrap();
+    }
+    let info = json!({ "title": "A talk", "duration": 10, "formats": [
+        { "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920, "filesize": 5000 }] });
+    let script = json!({ "stdout": info.to_string(), "download": { "write": { "ext": "mp4", "bytes": 3000 } } });
+    fs::write(dir.join("fake.json"), script.to_string()).unwrap();
+    a.coordinator.use_media_tools(Lookup { directory: Some(dir.clone()), ..Lookup::from_environment() });
+    dir
+}
+
+/// How many times the fake was asked about a page rather than to download it.
+fn inspections(tools: &Path) -> usize {
+    let calls = fs::read_to_string(tools.join("calls.jsonl")).unwrap_or_default();
+    calls.lines().filter(|l| l.contains("--skip-download")).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_media_menu_looks_up_a_file_and_refuses_a_protected_stream() {
+    let a = media_app().await;
+    let url = |name: &str| format!("http://{}/{name}", a.server.addr);
+    let reply = a.send(&request("media-inspect", json!({ "url": url("talk.mp4") }))).await;
+    assert_eq!(said(&reply), ("ready", "Detected streams. Login sessions and protected playback are not transferred."));
+    let media = reply.media.unwrap();
+    assert_eq!((media["qualities"].as_array().unwrap().len(), media["hasAudio"].as_bool()), (1, Some(true)), "{media}");
+    assert!((media["duration"].as_f64().unwrap() - 4.0).abs() < 0.5, "{media}");
+
+    let reply = a.send(&request("media-inspect", json!({ "url": url("locked.m3u8") }))).await;
+    assert_eq!(reply.status, "rejected");
+    assert!(reply.message.starts_with("Encrypted or protected HLS is not supported."), "{}", reply.message);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_page_is_looked_up_once_and_then_downloaded() {
+    let a = app(true).await;
+    let tools = fake_tools(&a);
+    let look = request("media-inspect", json!({ "url": PAGE }));
+    let reply = a.send(&look).await;
+    assert_eq!(reply.status, "ready", "{}", reply.message);
+    assert_eq!(reply.media.unwrap()["qualities"][0]["youtubeFormat"], "137");
+
+    let download = a.download(json!({ "url": PAGE, "format": "mp4", "youtubeFormat": "137", "inspectionId": look.request_id, "title": "A talk", "showOptions": true }));
+    let reply = a.send(&download).await;
+    assert_eq!(said(&reply), ("accepted", "Added to Syphon."));
+    let id = reply.task_id.unwrap();
+    a.coordinator.wait_idle(id).await;
+    let t = a.coordinator.get(id).unwrap();
+    assert_eq!((t.state, &t.destination), (State::Completed, &a.folder().join("A talk.mp4")), "{t:?}");
+    assert_eq!(a.window.offers.lock().unwrap()[0].name, "A talk.mp4");
+    assert_eq!(inspections(&tools), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn thirty_two_qualities_fit_in_one_reply() {
+    let a = media_app().await;
+    let file = a.dir.join("site").join("many.mp4");
+    let mut args = vec!["-f", "lavfi", "-i", "testsrc=size=320x240:rate=5", "-t", "1"];
+    for _ in 0..32 {
+        args.extend(["-map", "0:v"]);
+    }
+    args.extend(["-c:v", "mpeg4", file.to_str().unwrap()]);
+    ffmpeg(&args);
+    let reply = a.send(&request("media-inspect", json!({ "url": format!("http://{}/many.mp4", a.server.addr) }))).await;
+    assert_eq!(reply.media.as_ref().unwrap()["qualities"].as_array().unwrap().len(), 32);
+    syphon_host::write_frame(&mut Vec::new(), &reply).unwrap();
 }
