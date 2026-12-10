@@ -193,6 +193,7 @@ fn row(task: &Task) -> Value {
         "state": format!("{:?}", task.state),
         "received": task.received,
         "total": task.total,
+        "estimatedTotal": task.estimated_total,
         "bytesPerSecond": task.bytes_per_second,
         "message": task.message,
         "failure": task.failure_code,
@@ -328,6 +329,17 @@ mod tests {
         assert_eq!(send(&e, r#"{"cmd":"list"}"#).await["id"], Value::Null);
     }
 
+    #[test]
+    fn a_media_row_without_a_total_carries_the_estimate() {
+        let task: Task = serde_json::from_value(json!({
+            "Id": Uuid::new_v4(), "Url": "http://127.0.0.1:9/talk.mp4", "Destination": "talk.mp3", "PartPath": ".talk.part",
+            "State": 2, "Received": 500, "MediaFormat": "mp3", "EstimatedTotal": 2000
+        }))
+        .unwrap();
+        let row = row(&task);
+        assert_eq!((&row["total"], &row["estimatedTotal"]), (&Value::Null, &json!(2000)));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_download_is_added_listed_paused_resumed_and_removed() {
         let dir = temp("flow");
@@ -340,7 +352,7 @@ mod tests {
         assert_eq!(added["ok"], true, "{added}");
         let mut keys: Vec<&String> = added["result"].as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["bytesPerSecond", "destination", "failure", "id", "message", "name", "received", "state", "total", "url"]);
+        assert_eq!(keys, ["bytesPerSecond", "destination", "estimatedTotal", "failure", "id", "message", "name", "received", "state", "total", "url"]);
         assert_eq!(added["result"]["name"], "file.bin");
         let task = added["result"]["id"].as_str().unwrap().to_string();
 

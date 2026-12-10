@@ -294,10 +294,14 @@ const data = () => [
 ];
 
 const WHY = 'The saved link no longer gives Syphon access to this file. Reopen the download page in your browser and send the same link again. Your downloaded parts are still saved.';
+// What a media job is doing, said until it is plain downloading of a file.
+const PHASE = /^(Starting media transfer|Refreshing source|Checking source|Downloading (audio|video|media)|Finishing output|Verifying finished \w+|Media processing complete)/;
+// A transfer whose total is not known yet: the bytes so far, against the estimate when there is one.
+const running = f => [PHASE.test(f.msg) && f.msg, f.got && (f.est ? `${size(f.got)} of ~${size(f.mb)}` : size(f.got)), f.kind === 'paused' ? 'paused' : f.speed && `${f.speed.toFixed(1)} MB/s`].filter(Boolean).join(' · ');
 const sub = f => f.kind === 'failed' ? (f.msg || 'Link expired · send it again from your browser')
   : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
-  : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.kind === 'queued' ? `${size(f.mb)} · waiting for a free slot`
-  : `${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
+  : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.approx && f.kind !== 'queued' ? running(f) : f.kind === 'queued' ? `${f.approx && f.est ? '~' : ''}${size(f.mb)} · waiting for a free slot`
+  : `${PHASE.test(f.msg) && f.kind === 'active' ? f.msg + ' · ' : ''}${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
 const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : Math.floor(f.p) + '%';
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
@@ -530,11 +534,14 @@ const worlds = LISTS.map(s => {
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
   tick.apply = rows => {
-    const next = rows.slice().reverse().map(r => ({
-      id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file',
-      mb: (r.total || r.received) / 1048576, p: r.total ? Math.min(100, r.received * 100 / r.total) : (r.state === 'Completed' ? 100 : 0),
-      speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message
-    }));
+    const next = rows.slice().reverse().map(r => {
+      // Without a real total, an estimate stands in; it never fills the bar.
+      const est = r.total ? 0 : r.estimatedTotal || 0;
+      const all = r.total || Math.max(est, r.received);
+      const p = r.state === 'Completed' ? 100 : all && (r.total || est) ? Math.min(r.total ? 100 : 99, r.received * 100 / all) : 0;
+      return { id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file', mb: all / 1048576, p,
+        got: r.received / 1048576, est, approx: !r.total, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
+    });
     const sig = a => a.map(f => f.id + f.kind).join();
     const same = sig(next) === sig(full);
     full.splice(0, full.length, ...next);
