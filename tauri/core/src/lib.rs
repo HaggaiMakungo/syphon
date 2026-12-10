@@ -1,5 +1,6 @@
 //! Syphon's download coordinator, ported from `Syphon.Engine`.
 
+mod browser;
 mod coordinator;
 mod model;
 mod names;
@@ -7,6 +8,7 @@ mod policy;
 mod recovery;
 mod store;
 
+pub use browser::{BoxFuture, Desktop, Offer, Receiver};
 pub use coordinator::{AcceptError, Acceptance, BrowserDownload, Clock, Coordinator};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use store::{Store, StoreError};

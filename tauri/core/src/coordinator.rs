@@ -98,7 +98,7 @@ fn unsupported(task: &Task) -> bool {
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
 
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
-fn is_video_page(url: &str) -> bool {
+pub(crate) fn is_video_page(url: &str) -> bool {
     const SITES: [&str; 17] = [
         "youtube.com", "youtu.be", "facebook.com", "fb.watch", "ok.ru", "odnoklassniki.ru", "vimeo.com", "instagram.com", "tiktok.com", "twitter.com", "x.com",
         "dailymotion.com", "reddit.com", "twitch.tv", "pinterest.com", "bilibili.com", "rumble.com",
