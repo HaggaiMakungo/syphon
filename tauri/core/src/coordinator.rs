@@ -4,7 +4,7 @@
 use crate::names::{free_destination, leaf_filename, response_filename, url_filename};
 use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay, PAGE_INSTEAD};
 use crate::recovery::{assemble, delete_partials, publish, recover_until};
-use crate::{QueueSchedule, State, Store, StoreError, Task, TransferOptions};
+use crate::{category, ensure_category_folders, QueueSchedule, State, Store, StoreError, Task, TransferOptions};
 use chrono::Timelike;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -763,6 +763,12 @@ fn begin_pause(inner: &mut Inner, id: Uuid, cancel: bool) -> Option<Cancellation
     None
 }
 
+/// The folder under the downloads folder `root` that a plain file called `name` belongs in.
+fn sorted(root: &Path, name: &str) -> Result<PathBuf, String> {
+    ensure_category_folders(root).map_err(|e| e.to_string())?;
+    Ok(root.join(category(name, None)))
+}
+
 /// Lifts `pause_all`'s hold on the queue, however it ends.
 struct Unsuspend(Arc<Shared>);
 
@@ -907,7 +913,7 @@ impl Coordinator {
         Ok(added)
     }
 
-    /// Records a link to be saved in `folder` under `name`, or else under the name the server
+    /// Records a link to be saved in `folder`, the downloads folder, under `name`, or else under the name the server
     /// gives; never over a file or another download. Call `resume` to start it.
     pub fn add_link(&self, url: &str, folder: &Path, name: Option<&str>) -> Result<Task, String> {
         let mut parsed = validate_url(url).map_err(|e| e.message)?;
@@ -922,6 +928,7 @@ impl Coordinator {
             None if media => format!("{}.mp4", crate::media::placeholder_stem(&parsed)),
             None => url_filename(&parsed),
         };
+        let folder = if media { folder } else { sorted(&folder, &provisional)? };
         let mut inner = self.shared.lock();
         if inner.closing {
             return Err(CLOSING.into());
