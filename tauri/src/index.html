@@ -345,7 +345,7 @@ function acts(f) {
   if (f.group) return `<button type="button" class="btn" data-act="primary" data-id="${f.id}">${esc(f.action)}</button>` + act('remove', f, 'Remove', 'remove');
   if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('check', f, 'Check file', 'shield') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
   const renew = f.refreshable && (f.kind === 'paused' || f.kind === 'failed') ? act('refresh', f, 'Refresh expired link', 'link') : '';
-  const first = f.kind === 'failed' ? '' : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
+  const first = f.kind === 'failed' ? (REAL ? act('retry', f, 'Try again', 'play') : '') : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
   return first + renew + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
 }
 const twist = f => f.kids ? `<button type="button" class="twist" data-act="expand" data-id="${f.id}" aria-expanded="${!!f.open}" aria-label="${f.open ? 'Hide' : 'Show'} items">${svg(f.open ? 'down' : 'chev')}</button>` : '';
@@ -799,6 +799,7 @@ const worlds = LISTS.map(s => {
       }
       if (k === 'refresh') return openRenew(f);
       if (k === 'check') return openCheck(f);
+      if (k === 'retry') { send({ cmd: 'retry', task: f.id }); return; }
       if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
       if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
