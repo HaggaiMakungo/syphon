@@ -119,6 +119,12 @@ impl Coordinator {
     /// Takes over one browser download. The task and its receipt are saved together before this
     /// returns, and the same request always gives the same task.
     pub fn accept(&self, request: BrowserDownload) -> Result<Acceptance, AcceptError> {
+        self.accept_with(request, true, |_| {})
+    }
+
+    /// `accept` for the app's own queuing: a new task can be left paused, and `mark` records the
+    /// group it belongs to before it is first saved.
+    pub(super) fn accept_with(&self, request: BrowserDownload, start: bool, mark: impl FnOnce(&mut Task)) -> Result<Acceptance, AcceptError> {
         let (url, format) = media_choice(&request)?;
         let page = request.source_page.as_deref().map(web_page).transpose()?;
         if request.filename.as_deref().is_some_and(|name| name != safe_filename(name)) {
@@ -183,6 +189,11 @@ impl Coordinator {
                 if let Some(page) = page {
                     task.extra.insert("SourcePage".into(), Value::String(page));
                 }
+                if !start {
+                    task.state = State::Paused;
+                    task.message = "Added to queue. Select Resume to start.".into();
+                }
+                mark(&mut task);
                 let id = task.id;
                 inner.set(task).map_err(AcceptError::Unavailable)?;
                 inner.contexts.extend(context.map(|c| (id, c)));
@@ -193,7 +204,7 @@ impl Coordinator {
         let accepted = acceptance(&inner, id);
         drop(inner);
         // The browser's download is ours now, so a failure to start belongs on the task.
-        if let Err(reason) = self.resume(id) {
+        if let Some(Err(reason)) = start.then(|| self.resume(id)) {
             self.shared.lock().fail(id, &DownloadError::new(Failure::FileSystem, reason));
         }
         self.shared.notify();

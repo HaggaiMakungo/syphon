@@ -1,6 +1,7 @@
 //! Stands in for yt-dlp and Node.js in tests. `fake.json` beside the executable says what to do;
 //! every call's arguments are appended to `calls.jsonl` there. A call with `--output` (a download)
-//! follows the `download` object instead, when there is one.
+//! follows the `download` object instead, when there is one. `responses` answers particular calls:
+//! the first whose `when` is part of the last argument is used instead.
 
 use std::io::Write;
 use std::time::Duration;
@@ -18,7 +19,11 @@ fn main() {
     let mut script: serde_json::Value = std::fs::read(folder.join("fake.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("calls.jsonl")).expect("calls");
     writeln!(calls, "{}", serde_json::json!(args)).expect("calls");
-    if args.iter().any(|a| a == "--output") && script["download"].is_object() {
+    let last = args.last().map(String::as_str).unwrap_or_default();
+    let matched = script["responses"].as_array().and_then(|all| all.iter().find(|r| r["when"].as_str().is_some_and(|w| last.contains(w)))).cloned();
+    if let Some(response) = matched {
+        script = response;
+    } else if args.iter().any(|a| a == "--output") && script["download"].is_object() {
         script = script["download"].take();
     }
 

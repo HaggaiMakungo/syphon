@@ -15,7 +15,7 @@ mod security;
 mod store;
 
 pub use browser::{BoxFuture, Desktop, Offer, Receiver};
-pub use coordinator::{AcceptError, Acceptance, BrowserDownload, Clock, Coordinator};
+pub use coordinator::{unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use music::*;
 pub use store::{Store, StoreError};
