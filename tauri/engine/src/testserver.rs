@@ -43,10 +43,12 @@ pub struct Behavior {
     pub cut_full: Option<u64>,
     /// Leave every one-byte range request after the first unanswered for ten seconds.
     pub hang_later_probes: bool,
+    /// Make a different file of the same length.
+    pub salt: u8,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None, folder: None, no_length: false, cut_full: None, hang_later_probes: false }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None, folder: None, no_length: false, cut_full: None, hang_later_probes: false, salt: 0 }
     }
 
     pub fn folder(folder: std::path::PathBuf) -> Self {
@@ -240,7 +242,7 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
             return Ok(()); // drop the socket mid-body
         }
         for (k, v) in buf[..chunk as usize].iter_mut().enumerate() {
-            *v = byte_at(from + sent + k as u64);
+            *v = byte_at(from + sent + k as u64) ^ b.salt;
         }
         stream.write_all(&buf[..chunk as usize]).await?;
         served.fetch_add(chunk, Ordering::Relaxed);

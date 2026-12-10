@@ -275,6 +275,7 @@
   .sheet .queue button { display: grid; gap: 2px; max-width: 190px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: #29292d; color: #e8e4ee; font: inherit; text-align: left; cursor: pointer; flex: none; }
   .sheet .queue button[aria-current=true] { background: #2d2850; border-color: #8f85f0aa; }
   .sheet .queue span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sheet .note { color: var(--muted); font-size: 12px; line-height: 1.5; }
   .sheet .bad-line { color: #f2a0b4; font-size: 12px; }
   .sheet .bad-line:empty { display: none; }
   .sheet select { height: 28px; padding: 0 8px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; }
@@ -341,8 +342,9 @@ const act = (k, f, label, icon) => `<button type="button" class="act" data-act="
 function acts(f) {
   if (f.group) return `<button type="button" class="btn" data-act="primary" data-id="${f.id}">${esc(f.action)}</button>` + act('remove', f, 'Remove', 'remove');
   if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
+  const renew = f.refreshable && (f.kind === 'paused' || f.kind === 'failed') ? act('refresh', f, 'Refresh expired link', 'link') : '';
   const first = f.kind === 'failed' ? '' : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
-  return first + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
+  return first + renew + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
 }
 const twist = f => f.kids ? `<button type="button" class="twist" data-act="expand" data-id="${f.id}" aria-expanded="${!!f.open}" aria-label="${f.open ? 'Hide' : 'Show'} items">${svg(f.open ? 'down' : 'chev')}</button>` : '';
 const meter = f => `<div class="meter"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
@@ -580,6 +582,44 @@ const worlds = LISTS.map(s => {
     if (e.target.dataset.r === 'query') { e.preventDefault(); search(); }
     if (e.target.dataset.r === 'link') { e.preventDefault(); settleTrack({ cmd: 'review-use', url: e.target.value.trim() }); }
   });
+  // A new link for a download whose old one stopped working.
+  const renew = sheetOf('pick', 'Refresh expired link', `<h3>Refresh expired link</h3><div class="sub2" data-l="name"></div>
+    <div class="note">The saved link no longer gives Syphon access to this file. Reopen the download page in your browser, sign in if needed, and send the same direct link to Syphon again.</div>
+    <div class="note">Your downloaded parts are still saved.</div>
+    <div class="field">${svg('link')}<input type="text" data-l="url" placeholder="Paste a fresh file link" aria-label="Fresh file link" spellcheck="false"></div>
+    <div class="sub2" data-l="status" role="status"></div><div class="row"><span class="grow"></span>${button('close', 'Cancel')}${button('go', 'Update link', 'pri')}</div>`);
+  let renewing = { turn: 0, task: '', busy: false };
+  const link2 = name => renew.querySelector(`[data-l=${name}]`);
+  const renewStatus = text => link2('status').textContent = text;
+  const renewBusy = on => { renewing.busy = on; renew.querySelector('[data-k=go]').disabled = on; link2('url').disabled = on; };
+  function openRenew(f) {
+    if (renewing.busy) return;
+    renewing = { turn: renewing.turn + 1, task: f.id, busy: false };
+    link2('name').textContent = f.name; link2('url').value = ''; renewStatus(''); renewBusy(false);
+    renew.hidden = false; link2('url').focus();
+  }
+  function closeRenew() {
+    // While a link is being checked, Cancel stops the check and the answer says what was kept.
+    if (renewing.busy) return send({ cmd: 'replace-link-cancel' });
+    renew.hidden = true; renewing.turn++;
+  }
+  function updateLink() {
+    if (renewing.busy) return;
+    const turn = renewing.turn;
+    renewBusy(true); renewStatus('Checking the new link\u2026');
+    request({ cmd: 'replace-link', task: renewing.task, url: link2('url').value.trim() }).then(
+      () => { if (turn === renewing.turn) { renewBusy(false); renew.hidden = true; say('Link updated. Resume the download when ready.'); } },
+      error => { if (turn === renewing.turn) { renewBusy(false); renewStatus(error); } });
+  }
+  renew.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'close') closeRenew();
+    if (k === 'go') updateLink();
+  });
+  renew.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeRenew();
+    if (e.key === 'Enter' && e.target.dataset.l === 'url') { e.preventDefault(); updateLink(); }
+  });
   // An offer from the browser stays on top of these.
   ask.style.zIndex = 6;
 
@@ -684,6 +724,7 @@ const worlds = LISTS.map(s => {
         send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
         return;
       }
+      if (k === 'refresh') return openRenew(f);
       if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
       if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
@@ -721,14 +762,14 @@ const worlds = LISTS.map(s => {
       const all = r.total || Math.max(est, r.received);
       const p = r.state === 'Completed' ? 100 : all && (r.total || est) ? Math.min(r.total ? 100 : 99, r.received * 100 / all) : 0;
       return { id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file', mb: all / 1048576, p,
-        got: r.received / 1048576, est, approx: !r.total, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
+        got: r.received / 1048576, est, approx: !r.total, refreshable: r.refreshable, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
     };
     const group = r => ({ id: r.id, name: r.name, icon: 'list', group: r.group.kind, action: r.action, msg: r.message, mb: 0,
       p: r.group.expected ? r.group.saved * 100 / r.group.expected : 0, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued',
       count: [r.group.saved, r.group.expected], kids: r.members.map(one), open: opened.has(r.id) });
     const next = rows.slice().reverse().map(r => r.group ? group(r) : one(r));
     // A video takes its title while it runs, so a new name rebuilds the list too.
-    const sig = a => a.map(f => f.id + f.kind + f.name + (f.group ? f.action + f.count + sig(f.kids) : '')).join('\n');
+    const sig = a => a.map(f => f.id + f.kind + f.name + f.refreshable + (f.group ? f.action + f.count + sig(f.kids) : '')).join('\n');
     const same = sig(next) === sig(full);
     full.splice(0, full.length, ...next);
     if (same) patch(); else build();

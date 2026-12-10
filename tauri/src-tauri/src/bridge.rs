@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, Task, TransferOptions};
+use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, State, Task, TransferOptions};
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
@@ -100,6 +101,8 @@ pub struct Engine {
     downloads: PathBuf,
     offers: Arc<Offers>,
     sheets: Sheets,
+    /// The replacement-link check under way; only one at a time.
+    link_check: Mutex<CancellationToken>,
     /// Something the person should know, such as browser handoff being off.
     pub notice: Option<String>,
 }
@@ -107,7 +110,7 @@ pub struct Engine {
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
-        Self { coordinator, downloads, offers, sheets: Sheets::default(), notice: None }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), notice: None }
     }
 
     /// What answers the browser's requests.
@@ -194,6 +197,16 @@ impl Engine {
                 }
                 Value::Null
             }
+            Some("replace-link") => {
+                let cancel = CancellationToken::new();
+                *self.link_check.lock().unwrap_or_else(|e| e.into_inner()) = cancel.clone();
+                coordinator.replace_link(task()?, text("url"), cancel).await?;
+                Value::Null
+            }
+            Some("replace-link-cancel") => {
+                self.link_check.lock().unwrap_or_else(|e| e.into_inner()).cancel();
+                Value::Null
+            }
             Some("collection-load") => self.sheets.load(text("url")).await?,
             Some("collection-queue") => {
                 let keys: Vec<String> = message["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect();
@@ -231,6 +244,8 @@ pub(crate) fn row(task: &Task) -> Value {
         "total": task.total,
         "estimatedTotal": task.estimated_total,
         "bytesPerSecond": task.bytes_per_second,
+        // Only an unfinished ordinary file can be given a new link.
+        "refreshable": task.media_format.is_none() && task.state != State::Completed,
         "message": task.message,
         "failure": task.failure_code,
         "destination": task.destination,
@@ -241,6 +256,7 @@ pub(crate) fn row(task: &Task) -> Value {
 mod tests {
     use super::*;
     use crate::sheets::candidate_rows;
+    use syphon_engine::testserver::{start, Behavior};
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -389,7 +405,7 @@ mod tests {
         assert_eq!(added["ok"], true, "{added}");
         let mut keys: Vec<&String> = added["result"].as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["bytesPerSecond", "destination", "estimatedTotal", "failure", "id", "message", "name", "received", "state", "total", "url"]);
+        assert_eq!(keys, ["bytesPerSecond", "destination", "estimatedTotal", "failure", "id", "message", "name", "received", "refreshable", "state", "total", "url"]);
         assert_eq!(added["result"]["name"], "file.bin");
         let task = added["result"]["id"].as_str().unwrap().to_string();
 
@@ -443,6 +459,22 @@ mod tests {
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("yt-dlp"), "{reply}");
         assert_eq!(e.rows(), json!([]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paused_file_takes_a_new_link() {
+        let e = engine(&temp("link")).await;
+        let server = start(Behavior::new(1024), 0).await;
+        let c = e.coordinator().unwrap();
+        let id = c.add("http://127.0.0.1:9/old.bin", &temp("link-file").join("a.bin"), true).unwrap().id;
+        assert_eq!(e.rows()[0]["refreshable"], true);
+        let line = |url: &str| json!({ "id": 1, "cmd": "replace-link", "task": id, "url": url }).to_string();
+        let reply = send(&e, &line("nonsense")).await;
+        assert_eq!(reply, json!({ "id": 1, "ok": false, "error": "Paste a fresh HTTP or HTTPS file link." }));
+        let reply = send(&e, &line(&server.url())).await;
+        assert_eq!(reply, json!({ "id": 1, "ok": true, "result": null }));
+        assert_eq!(c.get(id).unwrap().url, server.url());
+        assert_eq!(send(&e, r#"{"cmd":"replace-link-cancel"}"#).await["ok"], true);
     }
 
     #[tokio::test(flavor = "multi_thread")]
