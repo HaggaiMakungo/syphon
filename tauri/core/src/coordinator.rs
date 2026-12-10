@@ -114,6 +114,7 @@ fn engine_options(options: &TransferOptions, task: &Task, limiter: Arc<Limiter>)
         range_retries: options.maximum_retries.saturating_sub(task.retry_count),
         limiter: Some((limiter, task.id)),
         connections_per_origin: options.maximum_connections_per_origin as usize,
+        context: None,
         segmentation_threshold: options.segmentation_threshold,
         // The coordinator is the only retrier: a wait must not hold a download slot.
         max_retries: 0,

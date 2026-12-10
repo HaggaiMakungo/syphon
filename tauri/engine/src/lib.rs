@@ -8,11 +8,13 @@
 
 pub mod testserver;
 mod checkpoint;
+mod context;
 mod limiter;
 mod transfer;
 pub use checkpoint::{Block, Segment};
+pub use context::{Cookie, RequestContext};
 pub use limiter::Limiter;
-pub use transfer::{segment_path, transfer, Checkpoint, Sink};
+pub use transfer::{segment_path, transfer, Checkpoint, ResponseInfo, Sink};
 
 use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -87,6 +89,8 @@ pub struct Options {
     /// Speed limits and the per-server cap, shared across downloads, and the task they count against.
     pub limiter: Option<(Arc<Limiter>, uuid::Uuid)>,
     pub connections_per_origin: usize,
+    /// The browser's sign-in, sent only to the origin it came from.
+    pub context: Option<Arc<RequestContext>>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -105,6 +109,7 @@ impl Default for Options {
             range_retries: 0,
             limiter: None,
             connections_per_origin: 4,
+            context: None,
         }
     }
 }
@@ -126,7 +131,7 @@ pub struct Outcome {
 }
 
 enum Probe {
-    Ranged { total: u64, etag: String, effective_url: String, digest: Option<String> },
+    Ranged { total: u64, etag: String, info: ResponseInfo, digest: Option<String> },
     Stream(Response),
 }
 
@@ -185,7 +190,8 @@ impl Paths {
 fn client(opts: &Options) -> Result<Client, DownloadError> {
     Client::builder()
         .connect_timeout(opts.connect_timeout)
-        .redirect(reqwest::redirect::Policy::limited(10))
+        // Followed by hand in `send`, so each hop gets only the headers it may have.
+        .redirect(reqwest::redirect::Policy::none())
         .no_gzip()
         .no_brotli()
         .no_deflate()
@@ -227,19 +233,54 @@ fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
     Some((from.parse().ok()?, to.parse().ok()?, total.parse().ok()?))
 }
 
+const MOST_REDIRECTS: usize = 10;
+
+/// Where a redirect leads, if it may be followed.
+fn next_hop(current: &reqwest::Url, location: &str) -> Result<reqwest::Url, DownloadError> {
+    let next = current.join(location).map_err(|_| bad_redirects())?;
+    validate_url(next.as_str())?;
+    if current.scheme() == "https" && next.scheme() != "https" {
+        return Err(DownloadError::new(Failure::UnexpectedResponse, "The server tried to redirect a secure download to an insecure connection."));
+    }
+    Ok(next)
+}
+
+fn bad_redirects() -> DownloadError {
+    DownloadError::new(Failure::UnexpectedResponse, "The server returned an invalid or excessive redirect chain.")
+}
+
 async fn send(client: &Client, url: &str, range: Option<(u64, u64)>, if_range: Option<&str>, opts: &Options) -> Result<Response, Attempt> {
-    let mut request = client.get(url).header(header::ACCEPT_ENCODING, "identity");
-    if let Some((a, b)) = range {
-        request = request.header(header::RANGE, format!("bytes={a}-{b}"));
-        if let Some(tag) = if_range {
-            request = request.header(header::IF_RANGE, tag);
+    let mut current = validate_url(url)?;
+    for redirect in 0.. {
+        let mut request = client.get(current.clone()).header(header::ACCEPT_ENCODING, "identity");
+        let mut agent = "Syphon/0.1";
+        if let Some(context) = &opts.context {
+            let (signed, browser) = context.apply(request, &current);
+            request = signed;
+            agent = browser.unwrap_or(agent);
+        }
+        request = request.header(header::USER_AGENT, agent);
+        if let Some((a, b)) = range {
+            request = request.header(header::RANGE, format!("bytes={a}-{b}"));
+            if let Some(tag) = if_range {
+                request = request.header(header::IF_RANGE, tag);
+            }
+        }
+        let response = match tokio::time::timeout(opts.header_timeout, request.send()).await {
+            Err(_) => return Err(Attempt::Transient { failure: Failure::Timeout, message: "The server is taking too long to respond.".into(), retry_after: None }),
+            Ok(Err(e)) => return Err(net_error(&e)),
+            Ok(Ok(r)) => r,
+        };
+        if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        let location = response.headers().get(header::LOCATION).map(|l| String::from_utf8_lossy(l.as_bytes()).into_owned());
+        match location {
+            Some(location) if redirect < MOST_REDIRECTS => current = next_hop(&current, &location)?,
+            _ => break,
         }
     }
-    match tokio::time::timeout(opts.header_timeout, request.send()).await {
-        Err(_) => Err(Attempt::Transient { failure: Failure::Timeout, message: "The server is taking too long to respond.".into(), retry_after: None }),
-        Ok(Err(e)) => Err(net_error(&e)),
-        Ok(Ok(r)) => Ok(r),
-    }
+    Err(bad_redirects().into())
 }
 
 /// 408/429/5xx retry; other 4xx fail; mirrors `CheckSegmentStatus`.
@@ -277,7 +318,7 @@ async fn probe(client: &Client, url: &str, opts: &Options) -> Result<Probe, Down
                     match (range, etag) {
                         (Some((0, 0, total)), Some(etag)) if encoding_ok(&resp) && length == Some(1) && total > 0 => {
                             let digest = transfer::declared_sha256(&resp);
-                            Ok(Probe::Ranged { total, etag, effective_url: resp.url().to_string(), digest })
+                            Ok(Probe::Ranged { total, etag, info: transfer::ResponseInfo::of(&resp), digest })
                         }
                         // Ranges without a strong validator cannot be trusted for resume: fetch plainly.
                         _ => Ok(Probe::Stream(send(client, url, None, None, opts).await?)),
@@ -500,4 +541,22 @@ pub async fn download(url: &str, destination: &Path, opts: &Options, cancel: Can
     clear(&paths);
     progress(Progress { received: total, total: Some(total) });
     Ok(Outcome { path: destination, bytes: total, sha256: digest, connections: done.segments.len().min(opts.connections).max(1), resumed_bytes: resumed })
+}
+
+#[cfg(test)]
+mod redirect_tests {
+    use super::*;
+
+    #[test]
+    fn a_redirect_never_leaves_https_or_the_web() {
+        let from: reqwest::Url = "https://a.example/x/y".parse().unwrap();
+        assert_eq!(next_hop(&from, "z").unwrap().as_str(), "https://a.example/x/z");
+        assert_eq!(next_hop(&from, "https://b.example/").unwrap().as_str(), "https://b.example/");
+        assert_eq!(next_hop(&from, "http://a.example/").unwrap_err().message, "The server tried to redirect a secure download to an insecure connection.");
+        for bad in ["ftp://a.example/", "https://user:pw@a.example/", "file:///c:/x"] {
+            assert!(next_hop(&from, bad).is_err(), "{bad}");
+        }
+        let plain: reqwest::Url = "http://a.example/".parse().unwrap();
+        assert!(next_hop(&plain, "http://b.example/").is_ok());
+    }
 }
