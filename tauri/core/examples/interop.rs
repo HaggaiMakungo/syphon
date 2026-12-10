@@ -1,9 +1,22 @@
-// Driver for ci/interop.ps1: one coordinator action per run, reported on stdout.
+// Driver for ci/interop.ps1 and ci/handoff.ps1: one coordinator action per run, reported on stdout.
 //   download <store> <url> <file> [connections] | resume <store> | open <store> | hold <store>
+//   serve <store> <pipe> <downloads>
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
-use syphon_coordinator::{Coordinator, State, TransferOptions};
+use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, State, TransferOptions};
+#[cfg(windows)]
+use syphon_coordinator::serve;
 use uuid::Uuid;
+
+/// There is no window here to ask.
+struct Declines;
+impl Desktop for Declines {
+    fn activate(&self) {}
+    fn confirm(&self, _: Offer) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+}
 
 #[tokio::main]
 async fn main() {
@@ -30,6 +43,14 @@ async fn main() {
             let task = coordinator.tasks().remove(0);
             coordinator.resume(task.id).expect("resume");
             follow(&coordinator, task.id).await;
+        }
+        // Answers browser requests until killed.
+        #[cfg(windows)]
+        "serve" => {
+            let receiver = Receiver::new(Ok(coordinator.clone()), args[3].clone().into(), Arc::new(Declines));
+            let _server = serve(&args[2], Arc::new(receiver)).expect("serve");
+            println!("serving");
+            std::future::pending::<()>().await;
         }
         "hold" => {
             println!("open");
