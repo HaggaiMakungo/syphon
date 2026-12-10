@@ -244,7 +244,7 @@ mod tests {
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use syphon_coordinator::{Candidate, Coordinator, SpotifyCollection, State, TransferOptions, YoutubePlaylistDownload};
+    use syphon_coordinator::{Album, AlbumTrack, Candidate, Coordinator, SpotifyCollection, State, TransferOptions, YoutubePlaylistDownload};
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("syphon-app-{name}-{}", Uuid::new_v4().simple()));
@@ -429,6 +429,20 @@ mod tests {
         let mut task: Task = serde_json::from_value(json!({ "Id": Uuid::new_v4(), "Url": "https://www.youtube.com/watch?v=abcdefghijk", "Destination": format!("C:\\music\\Mix\\{name}.mp3"), "PartPath": ".x.part" })).unwrap();
         (task.state, task.spotify_collection) = (state, Some(group.clone()));
         task
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn matching_that_cannot_run_says_why() {
+        let dir = temp("no-tools");
+        let mut e = engine(&dir).await;
+        e.sheets.tools = syphon_coordinator::media::Lookup { directory: None, base: dir.join("none"), fixed: Vec::new(), path: Vec::new() };
+        let link = "https://open.spotify.com/album/2222222222222222222222";
+        let track = AlbumTrack { title: "Song".into(), url: "https://open.spotify.com/track/1111111111111111111111".into(), artist: "Artist".into(), duration_ms: 200_000, track_number: None, disc_number: None, explicit: None };
+        e.sheets.remember(link, Album { title: "Road".into(), tracks: vec![track.clone()], artwork: Some("https://example.com/a.jpg".into()), kind: "album".into(), artist: None, release_date: None });
+        let reply = send(&e, &json!({ "id": 1, "cmd": "collection-queue", "url": link, "format": "mp3", "keys": [track.url] }).to_string()).await;
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("yt-dlp"), "{reply}");
+        assert_eq!(e.rows(), json!([]));
     }
 
     #[tokio::test(flavor = "multi_thread")]

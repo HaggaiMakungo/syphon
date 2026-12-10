@@ -104,6 +104,11 @@ impl Sheets {
         work.clone()
     }
 
+    #[cfg(test)]
+    pub fn remember(&self, link: &str, album: Album) {
+        *lock(&self.loaded) = Some((link.into(), Loaded::Collection(album)));
+    }
+
     pub fn cancel(&self) {
         lock(&self.work).cancel();
     }
@@ -152,15 +157,22 @@ impl Sheets {
                 if chosen.is_empty() {
                     return Err("Select at least one track to download.".into());
                 }
-                let (mut matches, mut unmatched) = (Vec::new(), Vec::new());
+                let (mut matches, mut unmatched, mut failure) = (Vec::new(), Vec::new(), None);
                 for (i, track) in chosen.iter().enumerate() {
                     say(format!("Matching {} of {}: {}\u{2026}", i + 1, chosen.len(), track.title));
                     let found = find_album_track(&self.spotify, &self.tools, &album, &track.url, &cancel).await;
                     stopped()?;
                     match found {
                         Ok(Some(matched)) => matches.push(matched),
-                        _ => unmatched.push(track.title.clone()),
+                        other => {
+                            unmatched.push(track.title.clone());
+                            failure = failure.or(other.err());
+                        }
                     }
+                }
+                // With nothing matched, why is worth more than "nothing matched".
+                if let Some(reason) = failure.filter(|_| matches.is_empty()) {
+                    return Err(reason);
                 }
                 coordinator.queue_spotify_collection(&album, &matches, &unmatched, link, folder, format, true)?;
             }
