@@ -330,24 +330,22 @@ impl Engine {
                 }
                 Value::Null
             }
+            // A group's members are all tried; the first one that could not is what gets said.
             Some("resume") => {
-                for id in tasks()? {
-                    coordinator.resume(id)?;
-                }
-                Value::Null
+                let stuck: Vec<String> = tasks()?.into_iter().filter_map(|id| coordinator.resume(id).err()).collect();
+                stuck.into_iter().next().map_or(Ok(Value::Null), Err)?
             }
             Some("retry") => {
-                let mut retried = false;
-                for id in tasks()? {
-                    retried |= coordinator.retry_failed(id)?;
-                }
-                retried.into()
+                let results: Vec<_> = tasks()?.into_iter().map(|id| coordinator.retry_failed(id)).collect();
+                let retried = results.into_iter().collect::<Result<Vec<bool>, _>>()?;
+                retried.contains(&true).into()
             }
             Some("remove") => {
+                let mut stuck = None;
                 for id in tasks()? {
-                    coordinator.remove(id, false).await?;
+                    stuck = stuck.or(coordinator.remove(id, false).await.err());
                 }
-                Value::Null
+                stuck.map_or(Ok(Value::Null), Err)?
             }
             Some("replace-link") => {
                 let cancel = CancellationToken::new();
@@ -744,6 +742,37 @@ mod tests {
         }
         assert_eq!(e.rows(), json!([]));
         assert_eq!(send(&e, r#"{"cmd":"collection-cancel"}"#).await["ok"], true);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_stuck_member_does_not_stop_the_rest_of_its_group() {
+        let dir = temp("stuck-member");
+        let server = start(Behavior::new(10_000), 0).await;
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "Road".into(), track_count: 2, unmatched: Vec::new(), source_url: None, positions: None };
+        for command in ["resume", "retry"] {
+            let store = dir.join(command);
+            let ids = {
+                let saved = syphon_coordinator::Store::open(&store).unwrap();
+                ["a", "b"].map(|name| {
+                    let mut task = member(&group, name, State::Failed);
+                    task.url = server.url();
+                    task.destination = dir.join("downloads").join(format!("{command}-{name}.bin"));
+                    task.part_path = dir.join("downloads").join(format!(".{command}-{name}.part"));
+                    // The first needs the browser's sign-in again, which only the browser can give.
+                    task.requires_browser_context = name == "a";
+                    saved.save(&task).unwrap();
+                    task.id
+                })
+            };
+            let (offers, _) = page();
+            let engine = Engine::open(&store, dir.join("downloads"), offers).await;
+            let reply = send(&engine, &json!({ "id": 1, "cmd": command, "task": group.id }).to_string()).await;
+            assert_eq!(reply["ok"], false, "{command}: {reply}");
+            let coordinator = engine.coordinator().unwrap();
+            coordinator.wait_idle(ids[1]).await;
+            assert_eq!(coordinator.get(ids[1]).unwrap().state, State::Completed, "{command}: {:?}", coordinator.get(ids[1]));
+            engine.close().await;
+        }
     }
 
     #[test]

@@ -161,7 +161,42 @@ async fn a_replacement_left_unfinished_is_finished_on_reopening() {
     c.close().await;
 
     let c = open(&d).await;
+    finalized(&c, id).await;
     let new = c.get(id).unwrap();
     assert_eq!((&new.destination, new.message.as_str()), (&first.destination, REPLACED));
     assert_eq!(c.get(first.id).unwrap().destination, backup(id, &first.destination));
+}
+
+async fn finalized(c: &Coordinator, id: Uuid) {
+    for _ in 0..2000 {
+        if c.get(id).unwrap().replacement_target.is_none() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the replacement was never finished: {:?}", c.get(id));
+}
+
+/// Hashing what is left over can take minutes; the window must not wait for it.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn opening_does_not_wait_for_a_leftover_replacement() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let d = temp("startup");
+    let mut large = Behavior::new(96 * 1024 * 1024);
+    large.salt = 1;
+    let (c, server, newer) = (open(&d).await, serve(0).await, start(large, 0).await);
+    let first = download(&c, &d.join("in"), &server.url(), "file.bin").await;
+    let id = staged(&c, &first, &newer.url());
+    {
+        let _in_use = fs::OpenOptions::new().read(true).share_mode(0).open(&first.destination).unwrap();
+        c.resume(id).unwrap();
+        c.wait_idle(id).await;
+    }
+    c.close().await;
+
+    let c = open(&d).await;
+    assert!(c.get(id).unwrap().replacement_target.is_some(), "open() waited for the files to be hashed and swapped");
+    finalized(&c, id).await;
+    assert_eq!(c.get(id).unwrap().destination, first.destination);
 }
