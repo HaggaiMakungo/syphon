@@ -364,9 +364,14 @@ impl Walk {
 
 /// `InspectDurationAsync`: reads every playlist, refusing protected and live streams, and returns
 /// the length they agree on. No segment is fetched.
-pub async fn manifest_duration(url: &Url) -> Result<Option<f64>, MediaError> {
+pub async fn manifest_duration(url: &Url, cancel: &CancellationToken) -> Result<Option<f64>, MediaError> {
     let mut walk = Walk { client: client(10).map_err(unreachable_server)?, visited: HashSet::new(), durations: Vec::new() };
-    tokio::time::timeout(Duration::from_secs(12), walk.visit(url.clone(), 0)).await.map_err(|_| MediaError {
+    let walking = tokio::time::timeout(Duration::from_secs(12), walk.visit(url.clone(), 0));
+    let walked = tokio::select! {
+        walked = walking => walked,
+        _ = cancel.cancelled() => return Err(MediaError { category: "cancelled".into(), ..refused("Download cancelled.") }),
+    };
+    walked.map_err(|_| MediaError {
         category: "network".into(),
         ..refused("The media server did not finish sending its stream manifest in time. Try again or get a fresh link.")
     })??;
@@ -505,7 +510,7 @@ fn probed(json: &str, manifest: Option<f64>) -> Result<MediaInfo, String> {
 /// The manifest checks and then FFprobe, within 12 seconds. The failure keeps its category.
 pub async fn probe_stream(lookup: &Lookup, url: &Url, bounded: bool, cancel: &CancellationToken) -> Result<MediaInfo, MediaError> {
     let inspect = async {
-        let manifest = manifest_duration(url).await?;
+        let manifest = manifest_duration(url, cancel).await?;
         let mut args = input_options(url, false);
         if bounded {
             args.extend(["-probesize", "262144", "-analyzeduration", "1000000"].map(String::from));

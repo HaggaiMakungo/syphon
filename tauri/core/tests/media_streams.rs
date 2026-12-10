@@ -1,3 +1,4 @@
+use tokio_util::sync::CancellationToken;
 use std::path::{Path, PathBuf};
 use syphon_coordinator::media::*;
 use syphon_engine::testserver::{start, Behavior, Server};
@@ -102,11 +103,11 @@ async fn manifests_are_checked_before_anything_is_fetched() {
     put("big.m3u8", &format!("#EXTM3U\n{}", "#".repeat(3 * 1024 * 1024)));
     put("odd.mpd", "<other/>");
     let server = serve(&dir).await;
-    assert_eq!(manifest_duration(&at(&server, "master.m3u8")).await.unwrap(), Some(4.0));
+    assert_eq!(manifest_duration(&at(&server, "master.m3u8"), &CancellationToken::new()).await.unwrap(), Some(4.0));
     assert!(server.heads.lock().unwrap().iter().all(|head| !head.contains(".ts")), "a segment was fetched");
     let refused = |name: &'static str| {
         let url = at(&server, name);
-        async move { manifest_duration(&url).await.unwrap_err().message }
+        async move { manifest_duration(&url, &CancellationToken::new()).await.unwrap_err().message }
     };
     assert_eq!(refused("live.m3u8").await, "Live HLS recording is not supported. Choose an on-demand stream.");
     assert_eq!(refused("key.m3u8").await, "Encrypted or protected HLS is not supported. No keys or licenses are extracted.");
@@ -116,13 +117,13 @@ async fn manifests_are_checked_before_anything_is_fetched() {
     assert_eq!(refused("gone.m3u8").await, "The media server returned HTTP 404. Get a fresh link or try again later.");
     // A file that is not a manifest is left to FFprobe.
     put("plain.mp4", "not a playlist");
-    assert_eq!(manifest_duration(&at(&server, "plain.mp4")).await.unwrap(), None);
+    assert_eq!(manifest_duration(&at(&server, "plain.mp4"), &CancellationToken::new()).await.unwrap(), None);
 }
 
 #[tokio::test]
 async fn an_unreachable_manifest_may_be_tried_again() {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let error = manifest_duration(&Url::parse(&format!("http://127.0.0.1:{port}/a.m3u8")).unwrap()).await.unwrap_err();
+    let error = manifest_duration(&Url::parse(&format!("http://127.0.0.1:{port}/a.m3u8")).unwrap(), &CancellationToken::new()).await.unwrap_err();
     assert!(error.transient(), "{error:?}");
 }
 
