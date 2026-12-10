@@ -189,7 +189,7 @@ fn seal(path: &Path, cancel: &CancellationToken) -> Result<(u64, Vec<Block>, Str
 /// FFmpeg from the link to the part file.
 async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conversion, url: &Url, tags: &mut Option<BTreeMap<String, String>>, cancel: &CancellationToken) -> Result<(), DownloadError> {
     // Refuses protected and live streams before anything is fetched.
-    manifest_duration(url).await.map_err(|e| e.into_download_error())?;
+    manifest_duration(url, cancel).await.map_err(|e| e.into_download_error())?;
     if selected.format == "mp4" && selected.video_stream.is_none() {
         let info = probe_stream(lookup, url, false, cancel).await.map_err(|e| e.into_download_error())?;
         *tags = info.tags.clone();

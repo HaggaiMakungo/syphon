@@ -377,3 +377,27 @@ async fn failures_from_yt_dlp_are_retried_only_when_temporary() {
     let t = finish(&c, gone).await;
     assert_eq!(t.message, "That video quality is no longer available. Refresh the video menu and choose again.");
 }
+
+/// A stream server that takes the connection and never answers must not hold up a pause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pause_does_not_wait_for_a_silent_manifest_server() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = silent.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let held: Vec<_> = silent.incoming().take(4).collect();
+        std::thread::sleep(Duration::from_secs(60));
+        drop(held);
+    });
+    let dir = temp("silent");
+    let c = open(&dir).await;
+    let request = BrowserDownload { request_id: Uuid::new_v4(), url: format!("http://{addr}/talk.m3u8"), folder: dir.join("in"), format: Some("mp3".into()), ..Default::default() };
+    let id = c.accept(request).unwrap().task_id;
+    while c.get(id).unwrap().state != State::Downloading {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let started = std::time::Instant::now();
+    c.pause(id, false).await;
+    assert!(started.elapsed() < Duration::from_secs(2), "pause took {:?}", started.elapsed());
+    assert_eq!(c.get(id).unwrap().state, State::Paused);
+}
