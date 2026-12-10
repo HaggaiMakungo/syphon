@@ -13,6 +13,9 @@ use uuid::Uuid;
 struct Slow(Duration);
 impl Desktop for Slow {
     fn activate(&self) {}
+    fn duplicate(&self, _: DuplicateOffer) -> BoxFuture<'_, Resolution> {
+        Box::pin(async { Resolution::SaveNumbered })
+    }
     fn confirm(&self, _: Offer) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             tokio::time::sleep(self.0).await;

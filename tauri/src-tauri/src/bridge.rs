@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, Offer, Receiver, State, Task, TransferOptions};
+use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, Task, TransferOptions};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -20,6 +20,10 @@ type Pending = BTreeMap<u64, (Offer, oneshot::Sender<bool>, Option<Value>)>;
 /// Browser downloads waiting for the person's yes or no, and the way to the window.
 pub struct Offers {
     pending: Mutex<(u64, Pending)>,
+    /// Duplicate prompts waiting, numbered from the same counter as `pending`.
+    duplicates: Mutex<BTreeMap<u64, (Value, oneshot::Sender<Resolution>)>>,
+    /// `settings.json`, once the data directory is known.
+    settings: Mutex<Option<PathBuf>>,
     /// Sends one message to the page.
     emit: Box<dyn Fn(String) + Send + Sync>,
     /// Brings the window forward.
@@ -28,11 +32,31 @@ pub struct Offers {
 
 impl Offers {
     pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { pending: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
+        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
     }
 
     fn pending(&self) -> MutexGuard<'_, (u64, Pending)> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn duplicates(&self) -> MutexGuard<'_, BTreeMap<u64, (Value, oneshot::Sender<Resolution>)>> {
+        self.duplicates.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn settings(&self) -> Option<PathBuf> {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Answers a duplicate prompt, saving the choice for the next one when asked to.
+    fn resolve(&self, id: u64, choice: &str, remember: bool) -> Result<(), String> {
+        let (_, waiting) = self.duplicates().remove(&id).ok_or("That request is no longer waiting.")?;
+        let found = CHOICES.iter().find(|(name, _)| *name == choice);
+        let saved = match (found, remember, self.settings()) {
+            (Some((name, _)), true, Some(path)) => std::fs::write(path, json!({ "DuplicateAction": name }).to_string()),
+            _ => Ok(()),
+        };
+        let _ = waiting.send(found.map_or(Resolution::Cancel, |(_, resolution)| *resolution));
+        saved.map_err(|e| format!("The choice could not be remembered: {e}"))
     }
 
     fn send(&self, message: Value) {
@@ -53,8 +77,12 @@ impl Offers {
     /// existed to come forward.
     fn repeat(&self) {
         let waiting: Vec<(u64, Offer, Option<Value>)> = self.pending().1.iter().map(|(id, (offer, _, preview))| (*id, offer.clone(), preview.clone())).collect();
-        if !waiting.is_empty() {
+        let prompts: Vec<Value> = self.duplicates().values().map(|(event, _)| event.clone()).collect();
+        if !waiting.is_empty() || !prompts.is_empty() {
             (self.front)();
+        }
+        for prompt in prompts {
+            self.send(prompt);
         }
         for (id, offer, preview) in waiting {
             self.ask(id, &offer);
@@ -65,12 +93,65 @@ impl Offers {
     }
 }
 
+/// The sheet of `DuplicateDownloadDialog`, as the page shows it.
+fn duplicate_event(id: u64, offer: &DuplicateOffer) -> Value {
+    let found = &offer.duplicate;
+    let task = found.task.as_ref();
+    let name = found.destination.file_name().unwrap_or_default().to_string_lossy();
+    let size = |bytes: u64| match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.0),
+        1_048_576..1_073_741_824 => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+        _ => format!("{:.2} GB", bytes as f64 / 1_073_741_824.0),
+    };
+    let detail = match task {
+        Some(t) => {
+            let state = match t.state {
+                State::Publishing => "Finalizing".to_string(),
+                State::RetryWaiting => "Retrying".to_string(),
+                state => format!("{state:?}"),
+            };
+            let held = match (t.total.filter(|total| *total > 0), t.received) {
+                (Some(total), _) => format!(" \u{b7} {}", size(total)),
+                (None, 0) => String::new(),
+                (None, received) => format!(" \u{b7} {} saved", size(received)),
+            };
+            state + &held
+        }
+        None => match std::fs::metadata(&found.destination) {
+            Ok(data) if data.is_file() => format!("Existing file on disk \u{b7} {}", size(data.len())),
+            _ => "A matching download already exists.".into(),
+        },
+    };
+    let existing = match task.map(|t| t.state) {
+        Some(State::Paused | State::Failed) => Some("Resume existing download"),
+        Some(_) => Some("Use existing download"),
+        None => found.on_disk.then_some("Keep existing file"),
+    };
+    json!({
+        "event": "duplicate",
+        "offer": id,
+        "headline": if task.is_some() { "Already in your downloads" } else { "This file already exists on disk" },
+        "name": name,
+        "folder": found.destination.parent().map(|p| p.to_string_lossy()),
+        "detail": detail,
+        "existingLabel": existing,
+        "numberedLabel": format!("Save as \"{}\"", offer.numbered_name),
+        "canReplace": found.can_replace,
+        "replaceLabel": if found.can_replace { "Replace existing file after download verifies" } else { "Replace existing file (finish or remove active download first)" },
+    })
+}
+
+/// The values of `DuplicateAction`, as the C# app saves them.
+const CHOICES: [(&str, Resolution); 3] = [("existing", Resolution::UseExisting), ("numbered", Resolution::SaveNumbered), ("replace", Resolution::Replace)];
+
 /// Takes the sheet down when the request stops waiting for it: timed out, or the app is closing.
 struct Waiting<'a>(&'a Offers, u64);
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        if self.0.pending().1.remove(&self.1).is_some() {
+        let offered = self.0.pending().1.remove(&self.1).is_some();
+        if offered | self.0.duplicates().remove(&self.1).is_some() {
             self.0.send(json!({ "event": "dismiss", "offer": self.1 }));
         }
     }
@@ -79,6 +160,28 @@ impl Drop for Waiting<'_> {
 impl Desktop for Offers {
     fn activate(&self) {
         (self.front)();
+    }
+
+    fn duplicate_choice(&self) -> Option<Resolution> {
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(self.settings()?).ok()?).ok()?;
+        CHOICES.iter().find(|(name, _)| saved["DuplicateAction"] == *name).map(|(_, resolution)| *resolution)
+    }
+
+    fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution> {
+        Box::pin(async move {
+            let (answer, answered) = oneshot::channel();
+            let id = {
+                let mut pending = self.pending();
+                pending.0 += 1;
+                pending.0
+            };
+            let event = duplicate_event(id, &offer);
+            self.duplicates().insert(id, (event.clone(), answer));
+            let _sheet = Waiting(self, id);
+            (self.front)();
+            self.send(event);
+            answered.await.unwrap_or(Resolution::Cancel)
+        })
     }
 
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
@@ -134,6 +237,7 @@ pub struct Engine {
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
+        *offers.settings.lock().unwrap_or_else(|e| e.into_inner()) = store.parent().map(|data| data.join("settings.json"));
         Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), notice: None }
     }
 
@@ -168,6 +272,11 @@ impl Engine {
         match message["cmd"].as_str() {
             Some("confirm") => {
                 self.offers.answer(message["offer"].as_u64().unwrap_or_default(), message["accept"] == true)?;
+                return Ok(Value::Null);
+            }
+            Some("duplicate") => {
+                let text = message["choice"].as_str().unwrap_or_default();
+                self.offers.resolve(message["offer"].as_u64().unwrap_or_default(), text, message["remember"] == true)?;
                 return Ok(Value::Null);
             }
             // The page asks for the list once it is listening.
@@ -555,6 +664,39 @@ mod tests {
         assert_eq!(seen.lock().unwrap()[3], preview);
         offers.answer(id, true).unwrap();
         assert!(waiting.await.unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_duplicate_is_asked_about_and_the_choice_remembered() {
+        let dir = temp("duplicate");
+        let (offers, seen) = page();
+        let _engine = Engine::open(&dir.join("store"), temp("duplicate-files"), offers.clone()).await;
+        let found = syphon_coordinator::Duplicate { destination: dir.join("a<b>.bin"), task: None, on_disk: true, can_replace: false };
+        std::fs::write(dir.join("a<b>.bin"), vec![0; 2 * 1024 * 1024]).ok();
+        let offer = DuplicateOffer { duplicate: found, numbered_name: "a (2).bin".into() };
+        assert_eq!(offers.duplicate_choice(), None);
+
+        let asking = offers.clone();
+        let waiting = tokio::spawn(async move { asking.duplicate(offer).await });
+        while seen.lock().unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let said = seen.lock().unwrap()[0].clone();
+        let id = said["offer"].as_u64().unwrap();
+        assert_eq!(said["event"], "duplicate");
+        assert_eq!(said["headline"], "This file already exists on disk");
+        assert_eq!(said["existingLabel"], "Keep existing file");
+        assert_eq!(said["numberedLabel"], "Save as \"a (2).bin\"");
+        assert_eq!((&said["canReplace"], &said["replaceLabel"]), (&json!(false), &json!("Replace existing file (finish or remove active download first)")));
+        offers.repeat();
+        assert_eq!(seen.lock().unwrap()[1], said);
+
+        let answer = json!({ "id": 1, "cmd": "duplicate", "offer": id, "choice": "numbered", "remember": true }).to_string();
+        assert_eq!(send(&_engine, &answer).await["ok"], true);
+        assert_eq!(waiting.await.unwrap(), Resolution::SaveNumbered);
+        assert_eq!(offers.duplicate_choice(), Some(Resolution::SaveNumbered));
+        assert_eq!(std::fs::read_to_string(dir.join("settings.json")).unwrap(), r#"{"DuplicateAction":"numbered"}"#);
+        assert_eq!(send(&_engine, &answer).await["ok"], false);
     }
 
     #[tokio::test(flavor = "multi_thread")]

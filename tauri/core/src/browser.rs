@@ -1,14 +1,15 @@
 //! One browser request to one reply, ported from `BrowserIntegrationService.cs`.
-//! The "use the existing file or replace it" question is not ported: a repeat gets a numbered name.
+//! A plain file that repeats a download asks what to do first.
 
 use crate::media::{inspect_page, inspect_stream, is_known_video_page, is_page_candidate, is_youtube_playlist, Lookup, MediaInfo};
 use crate::names::{leaf_filename, media_filename, suggested_filename};
-use crate::{AcceptError, Acceptance, BrowserDownload, Cookie, Coordinator, RequestContext};
+use crate::{category, AcceptError, Acceptance, BrowserDownload, Cookie, Coordinator, Duplicate, RequestContext, State};
 use reqwest::Url;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 use syphon_host::{validate, BrowserReply, BrowserRequest, Context};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -29,18 +30,44 @@ pub struct Offer {
     pub media: bool,
 }
 
+/// What to do with a download that repeats one already here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Cancel,
+    UseExisting,
+    SaveNumbered,
+    Replace,
+}
+
+#[derive(Debug, Clone)]
+pub struct DuplicateOffer {
+    pub duplicate: Duplicate,
+    /// The name a second copy would get.
+    pub numbered_name: String,
+}
+
 /// What a request can ask of the app's window.
 pub trait Desktop: Send + Sync {
     fn activate(&self);
     /// Resolves to whether the person pressed Add.
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool>;
+    /// The answer the person asked to have remembered.
+    fn duplicate_choice(&self) -> Option<Resolution> {
+        None
+    }
+    fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution>;
 }
+
+/// How long the browser is kept waiting for the duplicate prompt.
+const PROMPT_LIMIT: Duration = Duration::from_secs(12);
+const PROMPT_TIMED_OUT: &str = "Duplicate prompt timed out. Retry from the extension or Syphon.";
 
 pub struct Receiver {
     /// The reason, when the engine could not be opened.
     coordinator: Result<Coordinator, String>,
     downloads: PathBuf,
     desktop: Arc<dyn Desktop>,
+    prompt_limit: Duration,
 }
 
 fn reply(id: Uuid, status: &str, message: &str) -> BrowserReply {
@@ -73,6 +100,24 @@ fn sign_in(context: Context) -> RequestContext {
         expires: c.expires,
     });
     RequestContext { url: context.url, referrer: context.referrer, user_agent: context.user_agent, cookies: cookies.collect() }
+}
+
+/// Downloads beside the old file under a numbered name, to be swapped in once verified.
+fn replace(coordinator: &Coordinator, download: &BrowserDownload, found: &Duplicate) -> Result<Acceptance, AcceptError> {
+    let staged = coordinator.next_numbered(&found.destination, true, 120).map_err(AcceptError::Rejected)?;
+    let unusable = || AcceptError::Rejected("Choose a destination filename.".into());
+    let request = BrowserDownload {
+        folder: staged.parent().ok_or_else(unusable)?.to_path_buf(),
+        filename: Some(staged.file_name().and_then(|n| n.to_str()).ok_or_else(unusable)?.to_string()),
+        categorize: false,
+        ..download.clone()
+    };
+    let accepted = coordinator.accept_paused(request)?;
+    let task = accepted.task_id;
+    coordinator.configure_replacement(task, &found.destination, found.task.as_ref().map(|t| t.id)).map_err(AcceptError::Rejected)?;
+    // A failure to start belongs on the task.
+    let _ = coordinator.resume(task);
+    Ok(Acceptance { task_id: task, task: coordinator.get(task) })
 }
 
 /// Spotify links and YouTube playlists are still the C# app's.
@@ -124,7 +169,65 @@ async fn media_menu(coordinator: &Coordinator, id: Uuid, url: &str, context: Opt
 
 impl Receiver {
     pub fn new(coordinator: Result<Coordinator, String>, downloads: PathBuf, desktop: Arc<dyn Desktop>) -> Self {
-        Self { coordinator, downloads, desktop }
+        Self { coordinator, downloads, desktop, prompt_limit: PROMPT_LIMIT }
+    }
+
+    pub fn prompt_limit(mut self, limit: Duration) -> Self {
+        self.prompt_limit = limit;
+        self
+    }
+
+    /// For a plain file that repeats a download or a file: asks what to do and does it. `None`
+    /// carries on with an ordinary, numbered download.
+    async fn resolve_duplicate(&self, coordinator: &Coordinator, download: &BrowserDownload, link: &Url) -> Option<BrowserReply> {
+        let id = download.request_id;
+        let name = download.filename.clone().unwrap_or_else(|| suggested_filename(link, download.title.as_deref()));
+        let destination = self.downloads.join(category(&name, None)).join(&name);
+        let mut found = coordinator.find_duplicate(&download.url, &destination)?;
+        // A fresh sign-in for a waiting job is not a second copy.
+        if download.context.is_some() && found.task.as_ref().is_some_and(|t| coordinator.awaits_sign_in(t.id)) {
+            return None;
+        }
+        let remembered = self.desktop.duplicate_choice().filter(|choice| match choice {
+            Resolution::UseExisting | Resolution::SaveNumbered => true,
+            Resolution::Replace => found.can_replace,
+            Resolution::Cancel => false,
+        });
+        let resolution = match remembered {
+            Some(choice) => choice,
+            None => {
+                let numbered = coordinator.next_numbered(&found.destination, true, 120).ok()?;
+                let numbered_name = numbered.file_name()?.to_string_lossy().into_owned();
+                let asked = self.desktop.duplicate(DuplicateOffer { duplicate: found.clone(), numbered_name });
+                match tokio::time::timeout(self.prompt_limit, asked).await {
+                    Ok(answer) => answer,
+                    Err(_) => return Some(reply(id, "cancelled", PROMPT_TIMED_OUT)),
+                }
+            }
+        };
+        // Things may have moved on while the person decided.
+        found = coordinator.find_duplicate(&download.url, &destination).unwrap_or(found);
+        match resolution {
+            Resolution::Cancel => Some(reply(id, "cancelled", "Download cancelled.")),
+            Resolution::SaveNumbered => None,
+            Resolution::UseExisting => {
+                let Some(task) = found.task else { return Some(reply(id, "cancelled", "Existing file was kept on disk.")) };
+                Some(match coordinator.use_existing(task.id, download.clone()) {
+                    Ok(accepted) => {
+                        if matches!(task.state, State::Paused | State::Failed) {
+                            // A download that cannot resume keeps its own explanation.
+                            let _ = coordinator.resume(task.id);
+                        }
+                        receipt(id, accepted)
+                    }
+                    Err(error) => refusal(id, error),
+                })
+            }
+            Resolution::Replace => Some(match replace(coordinator, download, &found) {
+                Ok(accepted) => receipt(id, accepted),
+                Err(error) => refusal(id, error),
+            }),
+        }
     }
 
     pub async fn handle(&self, request: BrowserRequest) -> BrowserReply {
@@ -199,6 +302,11 @@ impl Receiver {
             categorize: true,
         
         };
+        if let (false, true, Some(link)) = (media, known.is_none(), Url::parse(&download.url).ok()) {
+            if let Some(reply) = self.resolve_duplicate(coordinator, &download, &link).await {
+                return reply;
+            }
+        }
         match coordinator.accept(download) {
             Ok(accepted) => receipt(id, accepted),
             Err(error) => refusal(id, error),

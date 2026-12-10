@@ -175,6 +175,17 @@ pub struct Task {
     pub approved_spotify_version: bool,
     #[serde(default)]
     pub spotify_track: Option<crate::music::SpotifyTrack>,
+    /// Where this download goes once verified, when it replaces a file.
+    #[serde(default)]
+    pub replacement_target: Option<PathBuf>,
+    /// Where the replaced file is kept.
+    #[serde(default)]
+    pub replacement_backup: Option<PathBuf>,
+    /// The replaced file as it was when confirmed: its SHA-256, or `metadata:length:ticks`.
+    #[serde(default)]
+    pub replacement_expected_sha256: Option<String>,
+    #[serde(default)]
+    pub replacement_old_task_id: Option<Uuid>,
     /// Fields this port does not model; kept as they were.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

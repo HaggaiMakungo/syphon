@@ -124,6 +124,17 @@ impl Coordinator {
         self.accept_with(request, true, |_| {})
     }
 
+    /// `accept`, leaving the new task paused for what has to happen before it starts.
+    pub fn accept_paused(&self, request: BrowserDownload) -> Result<Acceptance, AcceptError> {
+        self.accept_with(request, false, |_| {})
+    }
+
+    /// Whether `url` already has a task that only waits for the browser's sign-in again.
+    pub(crate) fn awaits_sign_in(&self, task: Uuid) -> bool {
+        let inner = self.shared.lock();
+        inner.tasks.get(&task).is_some_and(|t| inner.signed_out(t) && matches!(t.state, State::Paused | State::Failed))
+    }
+
     /// `accept` for the app's own queuing: a new task can be left paused, and `mark` records the
     /// group it belongs to before it is first saved.
     pub(super) fn accept_with(&self, request: BrowserDownload, start: bool, mark: impl FnOnce(&mut Task)) -> Result<Acceptance, AcceptError> {

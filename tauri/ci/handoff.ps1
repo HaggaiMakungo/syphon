@@ -132,13 +132,13 @@ try {
                     $reply = Send-Native $good @{ action = 'status'; requestId = $id }
                 }
                 Assert ($reply.taskState -eq 'Completed') "still $($reply.taskState)"
-                $actual = (Get-FileHash -LiteralPath (Join-Path $data 'downloads\file.bin') -Algorithm SHA256).Hash.ToLowerInvariant()
+                $actual = (Get-FileHash -LiteralPath (Join-Path $data 'downloads\Misc\file.bin') -Algorithm SHA256).Hash.ToLowerInvariant()
                 Assert ($actual -eq $sha256) "hash $actual, expected $sha256"
             }
             'a repeat is the same task' = {
                 $reply = Send-Native $good @{ action = 'download'; requestId = $id; url = $url }
                 Assert ($reply.status -eq 'accepted' -and $reply.taskId -eq $script:taskId) "$($reply.status) $($reply.taskId)"
-                $count = @(Get-ChildItem -File -LiteralPath (Join-Path $data 'downloads')).Count
+                $count = @(Get-ChildItem -Recurse -File -LiteralPath (Join-Path $data 'downloads')).Count
                 Assert ($count -eq 1) "$count files"
             }
             'another program gets nothing' = {

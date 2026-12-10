@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use syphon_coordinator::media::{Lookup, Tool};
 use syphon_coordinator::*;
 use syphon_engine::testserver::{start, Behavior, Server};
@@ -16,6 +17,11 @@ struct Window {
     accept: bool,
     activations: Mutex<u32>,
     offers: Mutex<Vec<Offer>>,
+    /// The answer to the duplicate prompt; without one it is never answered.
+    answer: Option<Resolution>,
+    choice: Option<Resolution>,
+    /// The numbered name each prompt offered.
+    duplicates: Mutex<Vec<String>>,
 }
 impl Desktop for Window {
     fn activate(&self) {
@@ -24,6 +30,18 @@ impl Desktop for Window {
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
         self.offers.lock().unwrap().push(offer);
         Box::pin(async move { self.accept })
+    }
+    fn duplicate_choice(&self) -> Option<Resolution> {
+        self.choice
+    }
+    fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution> {
+        self.duplicates.lock().unwrap().push(offer.numbered_name);
+        Box::pin(async move {
+            match self.answer {
+                Some(answer) => answer,
+                None => std::future::pending().await,
+            }
+        })
     }
 }
 
@@ -36,10 +54,15 @@ struct App {
 }
 
 async fn app(accept: bool) -> App {
+    app_choosing(accept, Resolution::SaveNumbered, None).await
+}
+
+/// An app whose window answers the duplicate prompt with `answer`, or already has a `choice`.
+async fn app_choosing(accept: bool, answer: Resolution, choice: Option<Resolution>) -> App {
     let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("browser-{}", Uuid::new_v4().simple()));
     fs::create_dir_all(&dir).unwrap();
     let coordinator = Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap();
-    let window = Arc::new(Window { accept, ..Window::default() });
+    let window = Arc::new(Window { accept, answer: Some(answer), choice, ..Window::default() });
     let receiver = Receiver::new(Ok(coordinator.clone()), dir.join("in"), window.clone());
     let server = start(Behavior::new(MB), 0).await;
     App { dir, coordinator, window, receiver, server }
@@ -274,4 +297,57 @@ async fn thirty_two_qualities_fit_in_one_reply() {
     let reply = a.send(&request("media-inspect", json!({ "url": format!("http://{}/many.mp4", a.server.addr) }))).await;
     assert_eq!(reply.media.as_ref().unwrap()["qualities"].as_array().unwrap().len(), 32);
     syphon_host::write_frame(&mut Vec::new(), &reply).unwrap();
+}
+
+const PROMPT_TIMED_OUT: &str = "Duplicate prompt timed out. Retry from the extension or Syphon.";
+
+/// Downloads the test file once, so the next request for it is a duplicate.
+async fn once(a: &App) -> Uuid {
+    let id = a.send(&a.download(json!({}))).await.task_id.unwrap();
+    a.coordinator.wait_idle(id).await;
+    id
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_repeated_link_asks_and_does_what_was_chosen() {
+    let a = app_choosing(true, Resolution::UseExisting, None).await;
+    let first = once(&a).await;
+    let reply = a.send(&a.download(json!({}))).await;
+    assert_eq!((reply.status.as_str(), reply.task_id, a.coordinator.tasks().len()), ("accepted", Some(first), 1));
+    assert_eq!(*a.window.duplicates.lock().unwrap(), ["file (2).bin"]);
+
+    let a = app_choosing(true, Resolution::SaveNumbered, None).await;
+    once(&a).await;
+    let second = once(&a).await;
+    assert_eq!(a.coordinator.get(second).unwrap().destination, a.folder().join("Misc").join("file (2).bin"));
+
+    let a = app_choosing(true, Resolution::Replace, None).await;
+    let first = once(&a).await;
+    let second = once(&a).await;
+    let new = a.coordinator.get(second).unwrap();
+    assert_eq!((new.destination, new.message.as_str()), (a.folder().join("Misc").join("file.bin"), "Download complete. Replaced the previous file."));
+    assert!(a.coordinator.get(first).unwrap().destination.to_string_lossy().contains("(replaced "));
+
+    let a = app_choosing(true, Resolution::Cancel, None).await;
+    once(&a).await;
+    assert_eq!(said(&a.send(&a.download(json!({}))).await), ("cancelled", "Download cancelled."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_remembered_choice_asks_nothing() {
+    let a = app_choosing(true, Resolution::Cancel, Some(Resolution::SaveNumbered)).await;
+    once(&a).await;
+    once(&a).await;
+    assert_eq!(a.coordinator.tasks().len(), 2);
+    assert!(a.window.duplicates.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unanswered_prompt_times_out() {
+    let mut a = app_choosing(true, Resolution::Cancel, None).await;
+    once(&a).await;
+    let window = Arc::new(Window { accept: true, ..Window::default() });
+    a.receiver = Receiver::new(Ok(a.coordinator.clone()), a.folder(), window).prompt_limit(Duration::from_millis(100));
+    assert_eq!(said(&a.send(&a.download(json!({}))).await), ("cancelled", PROMPT_TIMED_OUT));
+    assert_eq!(a.coordinator.tasks().len(), 1);
 }

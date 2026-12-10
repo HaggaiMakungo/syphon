@@ -261,6 +261,7 @@
   .sheet.pick, .sheet.review { max-height: calc(100% - 24px); display: flex; flex-direction: column; }
   .sheet.review { top: 12px; }
   .sheet.pick[hidden], .sheet.review[hidden] { display: none; }
+  .sheet .keep { display: flex; gap: 8px; align-items: center; font-size: 12px; }
   .sheet .rows { display: grid; grid-auto-rows: max-content; align-content: start; gap: 3px; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
   .sheet.review .rows { flex: 1; }
   .sheet .rows:empty { display: none; }
@@ -438,16 +439,44 @@ const worlds = LISTS.map(s => {
   ask.className = 'sheet'; ask.hidden = true; ask.setAttribute('role', 'dialog'); ask.setAttribute('aria-label', 'Download from your browser');
   ask.innerHTML = `<h3>New download</h3><div class="sub2" data-ask="name"></div><div class="sub2" data-ask="host"></div><div class="sub2" data-ask="details"></div><div class="row"><span class="grow count">From your browser</span>${btn('deny', 'Cancel')}${btn('allow', 'Add', 'pri')}</div>`;
   page.append(ask);
+  // A browser download that repeats one already here; it waits in the same queue.
+  const twin = document.createElement('div');
+  twin.className = 'sheet'; twin.hidden = true; twin.setAttribute('role', 'dialog'); twin.setAttribute('aria-label', 'Duplicate download');
+  twin.innerHTML = `<h3 data-dup="headline"></h3><div class="sub2" data-dup="name"></div><div class="sub2" data-dup="folder"></div><div class="sub2" data-dup="detail"></div>
+    <button type="button" class="btn pri" data-go="dup-existing"></button><button type="button" class="btn" data-go="dup-numbered"></button><button type="button" class="btn" data-go="dup-replace"></button>
+    <label class="keep"><input type="checkbox"> Remember this choice for future duplicates</label><div class="row"><span class="grow count">From your browser</span>${btn('dup-cancel', 'Cancel')}</div>`;
+  page.append(twin);
+  const dupPart = name => twin.querySelector(`[data-dup=${name}]`);
+  const dupButton = choice => twin.querySelector(`[data-go=dup-${choice}]`);
+  function showTwin(next) {
+    if (!twin.hidden) return;
+    for (const name of ['headline', 'name', 'folder', 'detail']) dupPart(name).textContent = next[name] || '';
+    dupButton('existing').hidden = !next.existingLabel;
+    dupButton('existing').textContent = next.existingLabel || '';
+    dupButton('numbered').textContent = next.numberedLabel;
+    dupButton('replace').textContent = next.replaceLabel;
+    dupButton('replace').disabled = !next.canReplace;
+    twin.querySelector('input').checked = false;
+    twin.hidden = false; dupButton('cancel').focus();
+  }
+  function answerTwin(choice) {
+    const id = asking[0]?.offer;
+    if (id === undefined) return;
+    send({ cmd: 'duplicate', offer: id, choice, remember: choice !== 'cancel' && twin.querySelector('input').checked });
+    settle(id);
+  }
   function offer() {
     const next = asking[0];
-    if (!next) { ask.hidden = true; return; }
+    if (!next) { ask.hidden = twin.hidden = true; return; }
+    if (next.headline) { ask.hidden = true; return showTwin(next); }
+    twin.hidden = true;
     ask.querySelector('[data-ask=name]').textContent = next.name;
     ask.querySelector('[data-ask=host]').textContent = next.host;
     ask.querySelector('[data-ask=details]').textContent = next.details || 'Checking the link\u2026';
     // Cancel has the keyboard, so a stray Enter adds nothing.
     if (ask.hidden) { ask.hidden = false; ask.querySelector('[data-go=deny]').focus(); }
   }
-  function settle(id) { const i = asking.findIndex(o => o.offer === id); if (i >= 0) { asking.splice(i, 1); ask.hidden = true; offer(); } }
+  function settle(id) { const i = asking.findIndex(o => o.offer === id); if (i >= 0) { asking.splice(i, 1); ask.hidden = twin.hidden = true; offer(); } }
   function answer(accept) { const id = asking[0]?.offer; if (id === undefined) return; send({ cmd: 'confirm', offer: id, accept }); settle(id); }
 
   // The tracks behind a playlist or Spotify link.
@@ -725,6 +754,7 @@ const worlds = LISTS.map(s => {
   page.addEventListener('keydown', e => {
     const kind = e.target.dataset?.in;
     if (e.key === 'Enter' && (kind === 'linkbar' || kind === 'sheetlink' || (kind === 'command' && isLink(e.target.value)))) { e.preventDefault(); return submit(e.target); }
+    if (e.key === 'Escape' && !twin.hidden) return answerTwin('cancel');
     if (e.key === 'Escape' && !ask.hidden) return answer(false);
     if (e.key === 'Escape' && panel && !panel.hidden) { panel.hidden = true; return page.querySelector('[data-go=open]').focus(); }
     const r = e.target.closest('.item'); if (!r || e.target !== r) return;
@@ -748,6 +778,7 @@ const worlds = LISTS.map(s => {
       e.preventDefault();
       const k = go.dataset.go;
       if (k === 'allow' || k === 'deny') return answer(k === 'allow');
+      if (k.startsWith('dup-')) return answerTwin(k.slice(4));
       if (k === 'link') return submit(page.querySelector('[data-in=linkbar]'));
       if (k === 'cmd') return submit(page.querySelector('[data-in=command]'));
       if (k === 'sheet') return submit(page.querySelector('[data-in=sheetlink]'));
@@ -855,7 +886,7 @@ if (REAL) {
     if (waiting) { replies.delete(m.id); return m.ok ? waiting.resolve(m.result) : waiting.reject(m.error); }
     if (m.event === 'sheet-status') worlds.forEach(t => t.status(m.text));
     else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
-    else if (m.event === 'confirm') worlds.forEach(t => t.ask(m));
+    else if (m.event === 'confirm' || m.event === 'duplicate') worlds.forEach(t => t.ask(m));
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
     else if (m.event === 'preview') worlds.forEach(t => t.preview(m));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));

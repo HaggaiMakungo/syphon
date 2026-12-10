@@ -147,6 +147,15 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
+    /// Remembers that `request` was answered with `task`.
+    pub fn register_receipt(&self, request: Uuid, task: Uuid, hash: &str) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT INTO browser_receipts(request_id,url_hash,task_id) VALUES(?1,?2,?3) ON CONFLICT(request_id) DO NOTHING",
+            params![request.to_string(), hash, task.to_string()],
+        )?;
+        Ok(())
+    }
+
     pub fn save_many(&self, tasks: &[Task]) -> Result<(), StoreError> {
         let transaction = self.connection.unchecked_transaction()?;
         for task in tasks {
