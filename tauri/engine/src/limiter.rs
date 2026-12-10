@@ -141,7 +141,8 @@ impl Limiter {
 
     /// The slots for one server, shared by every download from it.
     pub(crate) fn origin(&self, url: &str, slots: usize) -> Arc<Semaphore> {
-        let key = reqwest::Url::parse(url).map(|u| u.origin().ascii_serialization()).unwrap_or_else(|_| url.into());
+        let origin = reqwest::Url::parse(url).map(|u| u.origin().ascii_serialization()).unwrap_or_else(|_| url.into());
+        let key = format!("{origin} {slots}");
         self.origins.lock().unwrap_or_else(|e| e.into_inner()).entry(key).or_insert_with(|| Arc::new(Semaphore::new(slots.max(1)))).clone()
     }
 }

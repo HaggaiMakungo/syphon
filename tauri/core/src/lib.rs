@@ -6,7 +6,7 @@ mod policy;
 mod recovery;
 mod store;
 
-pub use coordinator::Coordinator;
+pub use coordinator::{Clock, Coordinator};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use store::{Store, StoreError};
 pub use policy::{classify, ensure_space, mark_of_the_web, required_space, retry_delay};

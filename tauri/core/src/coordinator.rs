@@ -3,7 +3,8 @@
 
 use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay};
 use crate::recovery::{assemble, delete_partials, publish, recover};
-use crate::{State, Store, StoreError, Task, TransferOptions};
+use crate::{QueueSchedule, State, Store, StoreError, Task, TransferOptions};
+use chrono::Timelike;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -18,6 +19,9 @@ use uuid::Uuid;
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
 const GONE: &str = "That download no longer exists.";
 const CLOSING: &str = "Syphon is closing.";
+const BUSY: &str = "A selected record changed or is busy. Reopen Clear downloads and try again.";
+const WAITING: &str = "Waiting for a download slot…";
+const HELD: &str = "Waiting for the scheduled start. Keep Syphon open.";
 const UNSAVED: &str = "Progress could not be saved. Check free space and folder access before resuming.";
 
 struct Worker {
@@ -38,10 +42,27 @@ struct Inner {
     active: HashSet<Uuid>,
     removing: HashSet<Uuid>,
     options: TransferOptions,
+    /// Settings that change how connections are made, held until nothing is transferring.
+    pending_options: Option<TransferOptions>,
+    /// Set while everything is being paused, so no waiting download slips into a freed slot.
+    suspended: bool,
+    /// Minute of the local day, for the schedule.
+    clock: Clock,
+    /// The schedule and window last acted on.
+    observed: Option<(QueueSchedule, bool)>,
+    schedule_error: Option<&'static str>,
     closing: bool,
 }
 
+pub type Clock = Arc<dyn Fn() -> u16 + Send + Sync>;
+
+fn local_minute() -> u16 {
+    let now = chrono::Local::now();
+    (now.hour() * 60 + now.minute()) as u16
+}
+
 struct Shared {
+    stopping: CancellationToken,
     inner: Mutex<Inner>,
     changed: watch::Sender<u64>,
     limiter: Arc<Limiter>,
@@ -108,6 +129,19 @@ fn can_retain_progress(task: &Task) -> bool {
 }
 
 impl Inner {
+    /// The settings as last asked for, applied or not.
+    fn effective(&self) -> &TransferOptions {
+        self.pending_options.as_ref().unwrap_or(&self.options)
+    }
+
+    fn schedule(&self) -> QueueSchedule {
+        self.effective().schedule.unwrap_or_default()
+    }
+
+    fn window_open(&self) -> bool {
+        self.schedule().is_open((self.clock)())
+    }
+
     fn next_queue_order(&self) -> u64 {
         self.tasks.values().map(|t| t.queue_order).max().unwrap_or(0) + 1
     }
@@ -173,6 +207,18 @@ impl Inner {
 
     /// Hands free slots to the highest priority, then oldest, waiting task.
     fn pump(&mut self) {
+        if self.suspended {
+            return;
+        }
+        if self.pending_options.is_some() {
+            if !self.active.is_empty() {
+                return;
+            }
+            self.options = self.pending_options.take().unwrap_or_else(|| self.options.clone());
+        }
+        if !self.window_open() {
+            return;
+        }
         while !self.closing && self.active.len() < self.options.maximum_concurrent_downloads as usize {
             let next = self.pending.iter().enumerate().min_by_key(|(_, id)| self.tasks.get(id).map_or((0, u64::MAX), |t| (-t.priority, t.queue_order)));
             let Some((index, _)) = next else { return };
@@ -363,7 +409,7 @@ fn requeue(shared: &Shared, id: Uuid, cancel: &CancellationToken) -> Result<ones
             t.state = State::Queued;
             t.retry_at = None;
             t.queue_order = order;
-            t.message = "Waiting for a download slot\u{2026}".into();
+            t.message = WAITING.into();
         })
         .map_err(|reason| DownloadError::new(Failure::FileSystem, reason))?;
     let (permit, granted) = oneshot::channel();
@@ -563,6 +609,40 @@ fn recover_marked(task: Task, marking: bool) -> Task {
     recovered
 }
 
+/// Marks one download as pausing and returns what completes when its progress is saved.
+fn begin_pause(inner: &mut Inner, id: Uuid, cancel: bool) -> Option<CancellationToken> {
+    if let Some(worker) = inner.workers.get_mut(&id) {
+        worker.cancelled = cancel;
+        let (token, done) = (worker.cancel.clone(), worker.done.clone());
+        let _ = inner.change(id, |t| {
+            t.state = State::Pausing;
+            t.retry_at = None;
+            t.message = "Saving progress…".into();
+        });
+        token.cancel();
+        return Some(done);
+    }
+    if inner.tasks.get(&id).is_some_and(|t| t.state != State::Completed) {
+        let _ = inner.change(id, |t| {
+            t.state = if cancel { State::Cancelled } else { State::Paused };
+            t.retry_at = None;
+            t.message = if cancel { "Cancelled. Partial data retained.".into() } else { "Paused.".into() };
+        });
+    }
+    None
+}
+
+/// Lifts `pause_all`'s hold on the queue, however it ends.
+struct Unsuspend(Arc<Shared>);
+
+impl Drop for Unsuspend {
+    fn drop(&mut self) {
+        let mut inner = self.0.lock();
+        inner.suspended = false;
+        inner.pump();
+    }
+}
+
 fn open_store(directory: &Path) -> Result<Store, StoreError> {
     let mut attempt = 0;
     loop {
@@ -578,7 +658,7 @@ fn open_store(directory: &Path) -> Result<Store, StoreError> {
 }
 
 /// Loads the history and brings each record back in line with its files.
-fn load(directory: &Path, options: TransferOptions) -> Result<Inner, StoreError> {
+fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inner, StoreError> {
     let store = open_store(directory)?;
     let saved = store.load()?;
     let mut inner = Inner {
@@ -590,6 +670,11 @@ fn load(directory: &Path, options: TransferOptions) -> Result<Inner, StoreError>
         active: HashSet::new(),
         removing: HashSet::new(),
         options,
+        pending_options: None,
+        suspended: false,
+        clock,
+        observed: None,
+        schedule_error: None,
         closing: false,
     };
     let mut position = 0;
@@ -613,16 +698,25 @@ fn load(directory: &Path, options: TransferOptions) -> Result<Inner, StoreError>
 
 impl Coordinator {
     pub async fn open(directory: &Path, options: TransferOptions) -> Result<Self, StoreError> {
+        Self::open_with_clock(directory, options, Arc::new(local_minute)).await
+    }
+
+    /// `open` with the schedule's idea of the time supplied, as minutes after local midnight.
+    pub async fn open_with_clock(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Self, StoreError> {
         options.validate().map_err(StoreError::Io)?;
         let directory = directory.to_path_buf();
-        let inner = tokio::task::spawn_blocking(move || load(&directory, options)).await.map_err(|e| StoreError::Io(e.to_string()))??;
+        let inner = tokio::task::spawn_blocking(move || load(&directory, options, clock)).await.map_err(|e| StoreError::Io(e.to_string()))??;
         let limiter = Arc::new(Limiter::new());
         limiter.set_global(inner.options.global_bytes_per_second).map_err(|e| StoreError::Io(e.message))?;
         for task in inner.tasks.values() {
             // A stored rate outside the allowed range is ignored rather than failing the whole history.
             let _ = limiter.set_task(task.id, task.speed_limit_bytes_per_second);
         }
-        Ok(Self { shared: Arc::new(Shared { inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() }) })
+        let shared = Shared { stopping: CancellationToken::new(), inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() };
+        let coordinator = Self { shared: Arc::new(shared) };
+        coordinator.refresh_schedule().await;
+        coordinator.follow_schedule();
+        Ok(coordinator)
     }
 
     pub fn get(&self, id: Uuid) -> Option<Task> {
@@ -689,9 +783,10 @@ impl Coordinator {
         if task.restart_required {
             return Err(task.message.clone());
         }
+        let open = inner.window_open();
         inner.change(id, |t| {
             t.state = State::Queued;
-            t.message = "Waiting for a download slot…".into();
+            t.message = if open { WAITING.into() } else { HELD.into() };
             t.bytes_per_second = 0.0;
             t.retry_at = None;
             t.retry_count = 0;
@@ -739,29 +834,7 @@ impl Coordinator {
 
     /// Returns once progress is saved.
     pub async fn pause(&self, id: Uuid, cancel: bool) {
-        let done = {
-            let mut inner = self.shared.lock();
-            if let Some(worker) = inner.workers.get_mut(&id) {
-                worker.cancelled = cancel;
-                let (token, done) = (worker.cancel.clone(), worker.done.clone());
-                let _ = inner.change(id, |t| {
-                    t.state = State::Pausing;
-                    t.retry_at = None;
-                    t.message = "Saving progress…".into();
-                });
-                token.cancel();
-                Some(done)
-            } else {
-                if inner.tasks.get(&id).is_some_and(|t| t.state != State::Completed) {
-                    let _ = inner.change(id, |t| {
-                        t.state = if cancel { State::Cancelled } else { State::Paused };
-                        t.retry_at = None;
-                        t.message = if cancel { "Cancelled. Partial data retained.".into() } else { "Paused.".into() };
-                    });
-                }
-                None
-            }
-        };
+        let done = begin_pause(&mut self.shared.lock(), id, cancel);
         self.shared.notify();
         if let Some(done) = done {
             done.cancelled().await;
@@ -862,7 +935,11 @@ impl Coordinator {
     /// Bytes per second for one task, kept with it; 0 is unlimited. Applies to a running download.
     pub fn set_speed_limit(&self, id: Uuid, bytes_per_second: u64) -> Result<(), String> {
         let mut inner = self.shared.lock();
-        let previous = inner.tasks.get(&id).ok_or(GONE)?.speed_limit_bytes_per_second;
+        let task = inner.tasks.get(&id).ok_or(GONE)?;
+        if task.media_format.is_some() {
+            return Err("Speed caps currently apply to ordinary file downloads. Media tools manage their own bandwidth.".into());
+        }
+        let previous = task.speed_limit_bytes_per_second;
         self.shared.limiter.set_task(id, bytes_per_second).map_err(|e| e.message)?;
         let saved = inner.change(id, |t| t.speed_limit_bytes_per_second = bytes_per_second);
         if saved.is_err() {
@@ -873,11 +950,209 @@ impl Coordinator {
         saved
     }
 
+    /// Pauses every running or waiting download, returning once their progress is saved.
+    pub async fn pause_all(&self) -> Result<(), String> {
+        let (running, _resume) = {
+            let mut inner = self.shared.lock();
+            if inner.closing {
+                return Err(CLOSING.into());
+            }
+            if inner.suspended {
+                return Ok(());
+            }
+            inner.suspended = true;
+            let ids: Vec<Uuid> = inner.workers.keys().copied().collect();
+            let running: Vec<CancellationToken> = ids.into_iter().filter_map(|id| begin_pause(&mut inner, id, false)).collect();
+            (running, Unsuspend(self.shared.clone()))
+        };
+        self.shared.notify();
+        for done in running {
+            done.cancelled().await;
+        }
+        Ok(())
+    }
+
+    /// Resumes every paused download this app can run.
+    pub fn resume_all(&self) -> Result<(), String> {
+        if self.shared.lock().suspended {
+            return Ok(());
+        }
+        for task in self.tasks() {
+            if !task.restart_required && !unsupported(&task) && matches!(task.state, State::Paused | State::Queued) {
+                self.resume(task.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies new settings. Ones that change how connections are made wait for active downloads.
+    pub fn configure(&self, options: TransferOptions) -> Result<(), String> {
+        options.validate()?;
+        let mut inner = self.shared.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
+        if options == *inner.effective() {
+            return Ok(());
+        }
+        self.shared.limiter.set_global(options.global_bytes_per_second).map_err(|e| e.message)?;
+        let same_transport = TransferOptions {
+            maximum_concurrent_downloads: inner.options.maximum_concurrent_downloads,
+            maximum_retries: inner.options.maximum_retries,
+            global_bytes_per_second: inner.options.global_bytes_per_second,
+            schedule: inner.options.schedule,
+            ..options.clone()
+        } == inner.options;
+        if same_transport {
+            inner.options = options;
+            inner.pending_options = None;
+        } else {
+            inner.pending_options = Some(options);
+        }
+        inner.pump();
+        drop(inner);
+        self.shared.notify();
+        Ok(())
+    }
+
+    pub fn options(&self) -> TransferOptions {
+        self.shared.lock().effective().clone()
+    }
+
+    pub fn settings_pending(&self) -> bool {
+        self.shared.lock().pending_options.is_some()
+    }
+
+    pub fn schedule_status(&self) -> &'static str {
+        let inner = self.shared.lock();
+        match inner.schedule_error {
+            Some(error) => error,
+            None if !inner.schedule().enabled => "Schedule off",
+            None if inner.window_open() => "Scheduled window open",
+            None => "Waiting for scheduled start",
+        }
+    }
+
+    /// Resumes when the window opens and pauses when it closes. Runs by itself every second.
+    pub async fn refresh_schedule(&self) {
+        let open = {
+            let mut inner = self.shared.lock();
+            if inner.closing || inner.suspended {
+                return;
+            }
+            let schedule = inner.schedule();
+            if !schedule.enabled {
+                (inner.observed, inner.schedule_error) = (None, None);
+                inner.pump();
+                return;
+            }
+            let open = inner.window_open();
+            if inner.observed == Some((schedule, open)) {
+                return;
+            }
+            (inner.observed, inner.schedule_error) = (Some((schedule, open)), None);
+            open
+        };
+        let outcome = match open {
+            true => self.resume_all().map(|()| self.shared.lock().pump()),
+            false => self.pause_all().await,
+        };
+        if outcome.is_err() {
+            let mut inner = self.shared.lock();
+            (inner.observed, inner.schedule_error) = (None, Some("The schedule could not update downloads. Check storage and task errors."));
+        }
+        self.shared.notify();
+    }
+
+    fn follow_schedule(&self) {
+        // Weak, so the loop never keeps a dropped coordinator and its database open.
+        let (shared, stopping) = (Arc::downgrade(&self.shared), self.shared.stopping.clone());
+        self.shared.runtime.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = stopping.cancelled() => return,
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+                let Some(shared) = shared.upgrade() else { return };
+                Coordinator { shared }.refresh_schedule().await;
+            }
+        });
+    }
+
+    /// Moves a waiting or paused download one place within its priority.
+    pub fn move_in_queue(&self, id: Uuid, direction: i32) -> Result<(), String> {
+        if direction != -1 && direction != 1 {
+            return Err("Choose a direction of -1 or 1.".into());
+        }
+        let mut inner = self.shared.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
+        let priority = inner.tasks.get(&id).ok_or(GONE)?.priority;
+        let mut queue: Vec<Task> = inner.tasks.values().filter(|t| t.priority == priority && matches!(t.state, State::Queued | State::Paused)).cloned().collect();
+        queue.sort_by_key(|t| (t.queue_order, t.id));
+        let Some(index) = queue.iter().position(|t| t.id == id) else { return Ok(()) };
+        let Some(target) = index.checked_add_signed(direction as isize).filter(|t| *t < queue.len()) else { return Ok(()) };
+        let positions: Vec<u64> = queue.iter().map(|t| t.queue_order).collect();
+        queue.swap(index, target);
+        for (task, position) in queue.iter_mut().zip(positions) {
+            task.queue_order = position;
+        }
+        inner.store.as_ref().ok_or(CLOSING)?.save_many(&queue).map_err(|e| e.to_string())?;
+        for task in queue {
+            inner.tasks.insert(task.id, task);
+        }
+        drop(inner);
+        self.shared.notify();
+        Ok(())
+    }
+
+    /// Forgets finished records, all of them or none. Downloaded files stay.
+    pub fn clear_history(&self, selection: &[Uuid]) -> Result<usize, String> {
+        let ids: Vec<Uuid> = selection.iter().copied().collect::<HashSet<_>>().into_iter().collect();
+        let mut inner = self.shared.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
+        let finished = |id: &Uuid| {
+            inner.tasks.get(id).is_some_and(|t| matches!(t.state, State::Completed | State::Cancelled | State::Failed))
+                && !inner.workers.contains_key(id)
+                && !inner.removing.contains(id)
+        };
+        if !ids.iter().all(finished) {
+            return Err(BUSY.into());
+        }
+        inner.store.as_ref().ok_or(CLOSING)?.remove_many(&ids).map_err(|e| e.to_string())?;
+        for id in &ids {
+            inner.tasks.remove(id);
+            let _ = self.shared.limiter.set_task(*id, 0);
+        }
+        drop(inner);
+        self.shared.notify();
+        Ok(ids.len())
+    }
+
+    /// The checksum the person expects; blank clears it.
+    pub fn set_expected_sha256(&self, id: Uuid, sha256: Option<&str>) -> Result<(), String> {
+        let expected = sha256.map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase);
+        if expected.as_ref().is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Err("Enter a 64-character SHA-256 hex checksum.".into());
+        }
+        let mut inner = self.shared.lock();
+        if inner.tasks.contains_key(&id) {
+            inner.change(id, |t| t.expected_sha256 = expected)?;
+        }
+        drop(inner);
+        self.shared.notify();
+        Ok(())
+    }
+
     /// Pauses active work, saves it, and releases the database.
     pub async fn close(&self) {
         let running: Vec<CancellationToken> = {
             let mut inner = self.shared.lock();
             inner.closing = true;
+            self.shared.stopping.cancel();
             inner
                 .workers
                 .values()
