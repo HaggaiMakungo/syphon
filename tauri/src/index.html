@@ -302,7 +302,8 @@ const sub = f => f.kind === 'failed' ? (f.msg || 'Link expired · send it again 
   : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
   : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.approx && f.kind !== 'queued' ? running(f) : f.kind === 'queued' ? `${f.approx && f.est ? '~' : ''}${size(f.mb)} · waiting for a free slot`
   : `${PHASE.test(f.msg) && f.kind === 'active' ? f.msg + ' · ' : ''}${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
-const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : Math.floor(f.p) + '%';
+const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : f.approx && !f.est ? '…' : Math.floor(f.p) + '%';
+const big = f => f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>` : state(f);
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
   if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
@@ -368,7 +369,7 @@ const worlds = LISTS.map(s => {
   const wave = live => { const d = hist.map((v, i) => `${i ? 'L' : 'M'}${(i * 600 / 59).toFixed(1)} ${(100 - (live ? v : 3)).toFixed(1)}`).join('');
     return `<path d="${d}L600 100L0 100Z" fill="url(#weave-${s.key})"/><path d="${d}" fill="none" stroke="#cfc4ff" stroke-opacity=".75" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`; };
   const hero = f => `<div class="panel hero ${f.kind}"><svg class="wave" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="weave-${s.key}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#8f85f0" fill-opacity=".12"/><rect width="2" height="6" fill="#bcadff" fill-opacity=".28"/></pattern></defs><g data-wave>${wave(f.kind === 'active')}</g></svg>
-    <div class="in"><div style="min-width:0"><h3>${f.name}</h3><div class="sub2" data-sub="${f.id}">${sub(f)}</div></div><div class="big-n">${f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>` : state(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
+    <div class="in"><div style="min-width:0"><h3>${f.name}</h3><div class="sub2" data-sub="${f.id}">${sub(f)}</div></div><div class="big-n" data-speed="${f.id}">${big(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
 
   const field = (cls, icon, label, extra = '') => `<div class="field ${cls}">${svg(icon)}<input type="text" data-in="${cls.split(' ')[0]}" placeholder="${label}" aria-label="${label}" spellcheck="false">${extra}</div>`;
   const btn = (go, label, cls = '', icon = '') => `<button type="button" class="btn ${cls}" data-go="${go}">${icon ? svg(icon) : ''}${label}</button>`;
@@ -521,6 +522,7 @@ const worlds = LISTS.map(s => {
       page.querySelectorAll(`[data-bar="${f.id}"]`).forEach(n => n.style.width = f.p + '%');
       page.querySelectorAll(`[data-sub="${f.id}"]`).forEach(n => n.textContent = sub(f));
       page.querySelectorAll(`[data-state="${f.id}"]`).forEach(n => n.textContent = state(f));
+      page.querySelectorAll(`[data-speed="${f.id}"]`).forEach(n => n.innerHTML = big(f));
     });
   };
   const tick = () => {
@@ -542,7 +544,8 @@ const worlds = LISTS.map(s => {
       return { id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file', mb: all / 1048576, p,
         got: r.received / 1048576, est, approx: !r.total, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
     });
-    const sig = a => a.map(f => f.id + f.kind).join();
+    // A video takes its title while it runs, so a new name rebuilds the list too.
+    const sig = a => a.map(f => f.id + f.kind + f.name).join('\n');
     const same = sig(next) === sig(full);
     full.splice(0, full.length, ...next);
     if (same) patch(); else build();
