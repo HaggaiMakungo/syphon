@@ -49,9 +49,12 @@ async Task<string> HostFolder(string pipe, object? settings = null)
 
 async Task<BrowserReply> Native(string folder, BrowserRequest request, string caller = origin, bool fragmented = false)
 {
-    var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true,
+    // SYPHON_NATIVE_HOST_EXE=1 runs <folder>/Syphon.NativeHost.exe directly (for example a non-.NET host) instead of `dotnet Syphon.NativeHost.dll`.
+    var direct = Environment.GetEnvironmentVariable("SYPHON_NATIVE_HOST_EXE") == "1";
+    var start = new ProcessStartInfo(direct ? Path.Combine(folder, "Syphon.NativeHost.exe") : Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true,
         RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-    start.ArgumentList.Add(Path.Combine(folder, "Syphon.NativeHost.dll")); start.ArgumentList.Add(caller);
+    if (!direct) start.ArgumentList.Add(Path.Combine(folder, "Syphon.NativeHost.dll"));
+    start.ArgumentList.Add(caller);
     using var process = Process.Start(start)!;
     var stderr = process.StandardError.ReadToEndAsync();
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));

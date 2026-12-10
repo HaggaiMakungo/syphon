@@ -1,0 +1,111 @@
+name: Tauri spike
+
+on:
+  push:
+    branches: [spike/tauri]
+    paths: ['tauri/**', '.github/workflows/tauri-spike.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test and screenshot (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, label: Windows, exe: tauri/src-tauri/target/release/syphon-tauri-spike.exe }
+          - { os: macos-latest, label: macOS, exe: tauri/src-tauri/target/release/syphon-tauri-spike }
+          - { os: ubuntu-latest, label: Linux, exe: tauri/src-tauri/target/release/syphon-tauri-spike }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: tauri/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            tauri/src-tauri
+            tauri/engine
+            tauri/host
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev xvfb imagemagick
+      - name: Python packages
+        run: python -m pip install pillow
+      - name: Engine tests
+        working-directory: tauri/engine
+        run: cargo test --release
+      - name: Host tests
+        working-directory: tauri/host
+        run: cargo test --release
+      - name: Build the Tauri app
+        working-directory: tauri
+        run: |
+          npm ci
+          npx tauri build --no-bundle
+      - name: Sizes
+        shell: bash
+        run: |
+          size=$(wc -c < "${{ matrix.exe }}")
+          echo "### ${{ matrix.label }} build" >> "$GITHUB_STEP_SUMMARY"
+          echo "App executable: $((size / 1024)) KB" >> "$GITHUB_STEP_SUMMARY"
+      - name: Screenshot (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tauri/ci/capture.ps1 -Exe "${{ matrix.exe }}" -Out shots
+      - name: Screenshot (macOS)
+        if: runner.os == 'macOS'
+        run: tauri/ci/capture.sh macOS "${{ matrix.exe }}" shots
+      - name: Screenshot (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" tauri/ci/capture.sh Linux "${{ matrix.exe }}" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.label }}
+          path: shots
+          if-no-files-found: warn
+
+  reference:
+    name: Chromium reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          python -m pip install pillow playwright
+          python -m playwright install --with-deps chromium
+          python tauri/ci/reference.py reference.png
+      - uses: actions/upload-artifact@v4
+        with: { name: reference, path: reference.png }
+
+  compare:
+    name: Compare renderings
+    needs: [build, reference]
+    if: always() && needs.reference.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Diff
+        run: |
+          python -m pip install pillow
+          args=()
+          for label in Windows macOS Linux; do
+            [ -f "artifacts/shots-$label/shot.png" ] && args+=("$label=artifacts/shots-$label/shot.png")
+          done
+          python tauri/ci/compare.py artifacts/reference/reference.png compare "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: compare, path: compare }

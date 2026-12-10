@@ -1,0 +1,30 @@
+[package]
+name = "syphon-tauri-spike"
+version = "0.0.0"
+description = "Syphon Tauri feasibility spike"
+edition = "2021"
+
+[lib]
+name = "syphon_tauri_spike_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+syphon-coordinator = { path = "../core" }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+syphon-engine = { path = "../engine" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

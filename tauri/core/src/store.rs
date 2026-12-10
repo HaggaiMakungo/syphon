@@ -1,0 +1,174 @@
+//! The task database, as `DownloadStore.cs`: one owner per folder, one JSON snapshot per task.
+
+use crate::Task;
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::path::Path;
+use uuid::Uuid;
+
+const SCHEMA: i64 = 9;
+const UPSERT: &str = "INSERT INTO tasks(id,snapshot) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot";
+
+#[derive(Debug)]
+pub enum StoreError {
+    /// Another Syphon (this app or the C# one) holds the folder.
+    InUse,
+    Newer,
+    Damaged,
+    Io(String),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            StoreError::InUse => "Syphon's download history is already open in another window.",
+            StoreError::Newer => "This download database needs a newer Syphon version.",
+            StoreError::Damaged => "Syphon's saved history database is damaged. The original files have been left in place. Preserve tasks.db and its journal files before attempting recovery.",
+            StoreError::Io(message) => message,
+        })
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => StoreError::Damaged,
+            _ => StoreError::Io(e.to_string()),
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(e: std::io::Error) -> Self {
+        StoreError::Io(e.to_string())
+    }
+}
+
+pub struct Store {
+    // Declared first so the database closes before the folder is released.
+    connection: Connection,
+    _ownership: File,
+}
+
+/// The C# app opens `session.lock` with `FileShare.None`; share mode 0 is the same lock.
+#[cfg(windows)]
+fn own(path: &Path) -> Result<File, StoreError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(path).map_err(|e| match e.raw_os_error() {
+        Some(32 | 33) => StoreError::InUse,
+        _ => e.into(),
+    })
+}
+
+#[cfg(not(windows))]
+fn own(path: &Path) -> Result<File, StoreError> {
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(StoreError::InUse),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+fn snapshot(task: &Task) -> Result<String, StoreError> {
+    // Only committed bytes are trusted after a restart.
+    let saved = Task { received: task.committed, bytes_per_second: 0.0, ..task.clone() };
+    serde_json::to_string(&saved).map_err(|e| StoreError::Io(e.to_string()))
+}
+
+/// `BrowserIdentityHash`: the link plus the media choices that make it a different download.
+fn identity_hash(task: &Task) -> String {
+    let text = |key: &str| match task.extra.get(key) {
+        Some(serde_json::Value::String(s)) => Some(s.clone()),
+        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    let mut identity = task.url.clone();
+    if let Some(format) = &task.media_format {
+        identity += &format!("\nmedia:{format}:{}:{}", text("VideoStream").unwrap_or_default(), text("AudioStream").unwrap_or_default());
+    }
+    if let Some(youtube) = text("YoutubeFormat") {
+        identity += &format!("\nyoutube:{youtube}");
+    }
+    if let Some(height) = text("QualityHeight") {
+        identity += &format!("\nheight:{height}");
+    }
+    hex::encode(Sha256::digest(identity.as_bytes()))
+}
+
+impl Store {
+    pub fn open(directory: &Path) -> Result<Self, StoreError> {
+        fs::create_dir_all(directory)?;
+        let ownership = own(&directory.join("session.lock"))?;
+        let connection = Connection::open(directory.join("tasks.db"))?;
+        let check: String = connection.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(StoreError::Damaged);
+        }
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > SCHEMA {
+            return Err(StoreError::Newer);
+        }
+        connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        connection.execute_batch(
+            "BEGIN;
+             CREATE TABLE IF NOT EXISTS tasks (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, snapshot TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS browser_receipts (request_id TEXT PRIMARY KEY, url_hash TEXT NOT NULL, task_id TEXT NOT NULL);
+             PRAGMA user_version=9;
+             COMMIT;",
+        )?;
+        Ok(Self { connection, _ownership: ownership })
+    }
+
+    pub fn load(&self) -> Result<Vec<Task>, StoreError> {
+        let mut query = self.connection.prepare("SELECT snapshot FROM tasks ORDER BY position")?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|row| serde_json::from_str(&row?).map_err(|_| StoreError::Io("A saved task could not be read.".into())))
+            .collect()
+    }
+
+    /// The task and its browser receipt commit together.
+    pub fn save(&self, task: &Task) -> Result<(), StoreError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute(UPSERT, params![task.id.to_string(), snapshot(task)?])?;
+        if let Some(request) = task.browser_request_id {
+            transaction.execute(
+                "INSERT INTO browser_receipts(request_id,url_hash,task_id) VALUES(?1,?2,?3) ON CONFLICT(request_id) DO NOTHING",
+                params![request.to_string(), identity_hash(task), task.id.to_string()],
+            )?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    pub fn save_many(&self, tasks: &[Task]) -> Result<(), StoreError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        for task in tasks {
+            transaction.execute("UPDATE tasks SET snapshot=?2 WHERE id=?1", params![task.id.to_string(), snapshot(task)?])?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    pub fn remove(&self, id: Uuid) -> Result<(), StoreError> {
+        self.remove_many(&[id])
+    }
+
+    pub fn remove_many(&self, ids: &[Uuid]) -> Result<(), StoreError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        for id in ids {
+            transaction.execute("DELETE FROM tasks WHERE id=?1", params![id.to_string()])?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    /// The task and link hash first accepted for a browser request.
+    pub fn find_browser_request(&self, request: Uuid) -> Result<Option<(Uuid, String)>, StoreError> {
+        let row: Option<(String, String)> = self
+            .connection
+            .query_row("SELECT task_id,url_hash FROM browser_receipts WHERE request_id=?1", params![request.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        row.map(|(task, hash)| Ok((Uuid::parse_str(&task).map_err(|_| StoreError::Damaged)?, hash))).transpose()
+    }
+}

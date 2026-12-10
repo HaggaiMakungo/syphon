@@ -1,0 +1,7 @@
+node_modules
+src-tauri/target
+src-tauri/gen
+engine/target
+host/target
+src-tauri/payload
+core/target
