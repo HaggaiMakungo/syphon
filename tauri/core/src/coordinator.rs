@@ -20,6 +20,7 @@ use crate::media::{Lookup, MediaInfo};
 use inspections::Inspections;
 
 mod accept;
+mod collections;
 mod inspections;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
@@ -100,8 +101,7 @@ fn in_flight(state: State) -> bool {
 /// Records only the current C# app can carry on with.
 /// Spotify and playlist downloads stay with the C# app.
 fn unsupported(task: &Task) -> bool {
-    let set = |key: &str| task.extra.get(key).is_some_and(|v| !v.is_null() && *v != Value::Bool(false));
-    ["SpotifyTrack", "SpotifyCollection", "YoutubePlaylist", "ApprovedSpotifyVersion"].into_iter().any(set)
+    task.spotify_track.is_some() || task.spotify_collection.is_some() || task.youtube_playlist.is_some() || task.approved_spotify_version
 }
 
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
@@ -999,7 +999,12 @@ impl Coordinator {
 
     /// Explicit user action that discards only this task's unfinished data.
     pub fn restart(&self, id: Uuid, single_connection: Option<bool>) -> Result<(), String> {
-        {
+        self.restart_from(id, single_connection, None)
+    }
+
+    /// `restart`, or the same from a new video for a failed collection track (`RestartCore`).
+    fn restart_from(&self, id: Uuid, single_connection: Option<bool>, spotify_source: Option<String>) -> Result<(), String> {
+        let start = {
             let mut inner = self.shared.lock();
             if inner.closing {
                 return Err(CLOSING.into());
@@ -1014,8 +1019,13 @@ impl Coordinator {
             if task.state == State::Completed {
                 return Err("This download is already complete.".into());
             }
-            // Refused before anything is deleted: this port could not download it again.
-            if unsupported(task) {
+            if spotify_source.is_some() && (task.spotify_collection.is_none() || task.spotify_track.is_none() || !matches!(task.state, State::Failed | State::Cancelled)) {
+                return Err("Only a failed Spotify collection track can use a replacement link.".into());
+            }
+            // Refused before anything is deleted: this port could not download it again. A replaced
+            // source is only recorded, and waits until this port can download Spotify tracks.
+            let waits = unsupported(task);
+            if waits && spotify_source.is_none() {
                 return Err(NEEDS_CURRENT_APP.into());
             }
             if inner.signed_out(task) {
@@ -1034,11 +1044,20 @@ impl Coordinator {
                 t.single_connection = single_connection.unwrap_or(t.single_connection);
                 (t.publication_pending, t.restart_required, t.has_timing) = (false, false, true);
                 (t.active_seconds, t.started_at, t.finished_at) = (0.0, None, None);
+                if let Some(url) = spotify_source {
+                    t.url = url;
+                    t.approved_spotify_version = true;
+                }
                 t.state = State::Queued;
                 t.message = "Ready to restart.".into();
             })?;
+            !waits
+        };
+        if start {
+            return self.resume(id);
         }
-        self.resume(id)
+        self.shared.notify();
+        Ok(())
     }
 
     pub async fn remove(&self, id: Uuid, delete_partial: bool) -> Result<(), String> {

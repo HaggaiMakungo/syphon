@@ -4,6 +4,7 @@ mod browser;
 mod coordinator;
 pub mod media;
 mod model;
+mod music;
 mod names;
 #[cfg(windows)]
 mod pipe;
@@ -16,6 +17,7 @@ mod store;
 pub use browser::{BoxFuture, Desktop, Offer, Receiver};
 pub use coordinator::{AcceptError, Acceptance, BrowserDownload, Clock, Coordinator};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
+pub use music::*;
 pub use store::{Store, StoreError};
 pub use names::{disposition_filename, free_destination, media_filename, safe_filename, suggested_filename, url_filename};
 #[cfg(windows)]
