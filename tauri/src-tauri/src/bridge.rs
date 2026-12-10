@@ -46,9 +46,13 @@ impl Offers {
         Ok(())
     }
 
-    /// For a page that was not listening yet when an offer was made.
+    /// For a page that was not listening yet when an offer was made, in a window that may not have
+    /// existed to come forward.
     fn repeat(&self) {
         let waiting: Vec<(u64, Offer)> = self.pending().1.iter().map(|(id, (offer, _))| (*id, offer.clone())).collect();
+        if !waiting.is_empty() {
+            (self.front)();
+        }
         for (id, offer) in waiting {
             self.ask(id, &offer);
         }
@@ -200,6 +204,7 @@ fn row(task: &Task) -> Value {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use syphon_coordinator::{Coordinator, State, TransferOptions};
 
@@ -217,10 +222,18 @@ mod tests {
     type Seen = Arc<Mutex<Vec<Value>>>;
 
     fn page() -> (Arc<Offers>, Seen) {
-        let seen = Seen::default();
-        let log = seen.clone();
-        let offers = Offers::new(move |line| log.lock().unwrap().push(serde_json::from_str(&line).unwrap()), || {});
-        (Arc::new(offers), seen)
+        let (offers, seen, _) = window();
+        (offers, seen)
+    }
+
+    /// Also counts the times the window is brought forward.
+    fn window() -> (Arc<Offers>, Seen, Arc<AtomicUsize>) {
+        let (seen, fronts) = (Seen::default(), Arc::new(AtomicUsize::new(0)));
+        let (log, count) = (seen.clone(), fronts.clone());
+        let offers = Offers::new(move |line| log.lock().unwrap().push(serde_json::from_str(&line).unwrap()), move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        (Arc::new(offers), seen, fronts)
     }
 
     fn offer() -> Offer {
@@ -267,6 +280,25 @@ mod tests {
         seen.lock().unwrap().clear();
         send(&e, r#"{"cmd":"list"}"#).await;
         assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com"})]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_window_that_opens_after_an_offer_comes_forward() {
+        let (offers, seen, fronts) = window();
+        let e = Engine::open(&temp("cold").join("store"), temp("cold-files"), offers.clone()).await;
+        // Before the window exists: nothing to bring forward yet.
+        let (_waiting, _) = asked(&offers, &seen).await;
+        let before = fronts.load(Ordering::SeqCst);
+        send(&e, r#"{"cmd":"list"}"#).await;
+        assert_eq!(fronts.load(Ordering::SeqCst), before + 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_list_with_nothing_waiting_leaves_the_window_alone() {
+        let (offers, _, fronts) = window();
+        let e = Engine::open(&temp("idle").join("store"), temp("idle-files"), offers).await;
+        send(&e, r#"{"cmd":"list"}"#).await;
+        assert_eq!(fronts.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]
