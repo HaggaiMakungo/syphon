@@ -7,6 +7,7 @@ use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, Task, TransferOptions};
 use tokio::sync::oneshot;
@@ -24,6 +25,10 @@ pub struct Offers {
     duplicates: Mutex<BTreeMap<u64, (Value, oneshot::Sender<Resolution>)>>,
     /// `settings.json`, once the data directory is known.
     settings: Mutex<Option<PathBuf>>,
+    /// Whether the page has asked for the list, so messages reach it.
+    listening: AtomicBool,
+    /// A link to list once it does: the browser may have started the app for it.
+    early_sheet: Mutex<Option<String>>,
     /// Sends one message to the page.
     emit: Box<dyn Fn(String) + Send + Sync>,
     /// Brings the window forward.
@@ -32,7 +37,7 @@ pub struct Offers {
 
 impl Offers {
     pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
+        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
     }
 
     fn pending(&self) -> MutexGuard<'_, (u64, Pending)> {
@@ -83,6 +88,11 @@ impl Offers {
         }
         for prompt in prompts {
             self.send(prompt);
+        }
+        let mut early = self.early_sheet.lock().unwrap_or_else(|e| e.into_inner());
+        self.listening.store(true, Ordering::SeqCst);
+        if let Some(url) = early.take() {
+            self.send(json!({ "event": "sheet", "url": url }));
         }
         for (id, offer, preview) in waiting {
             self.ask(id, &offer);
@@ -160,6 +170,15 @@ impl Drop for Waiting<'_> {
 impl Desktop for Offers {
     fn activate(&self) {
         (self.front)();
+    }
+
+    fn sheet(&self, url: &str) {
+        let mut early = self.early_sheet.lock().unwrap_or_else(|e| e.into_inner());
+        (self.front)();
+        match self.listening.load(Ordering::SeqCst) {
+            true => self.send(json!({ "event": "sheet", "url": url })),
+            false => *early = Some(url.into()),
+        }
     }
 
     fn duplicate_choice(&self) -> Option<Resolution> {
@@ -664,6 +683,23 @@ mod tests {
         assert_eq!(seen.lock().unwrap()[3], preview);
         offers.answer(id, true).unwrap();
         assert!(waiting.await.unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_link_from_the_browser_waits_for_the_page_to_listen() {
+        let (offers, seen) = page();
+        let engine = Engine::open(&temp("early-sheet"), temp("early-sheet-files"), offers.clone()).await;
+        let link = "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy";
+        let said = json!({ "event": "sheet", "url": link });
+        offers.sheet(link);
+        assert!(seen.lock().unwrap().is_empty());
+        send(&engine, r#"{"id":1,"cmd":"list"}"#).await;
+        assert_eq!(*seen.lock().unwrap(), [said.clone()]);
+        // Delivered once; from then on it goes straight to the page.
+        send(&engine, r#"{"id":2,"cmd":"list"}"#).await;
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        offers.sheet(link);
+        assert_eq!(*seen.lock().unwrap(), [said.clone(), said]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
