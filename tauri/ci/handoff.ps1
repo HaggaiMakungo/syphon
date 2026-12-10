@@ -7,6 +7,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $work = Join-Path $env:TEMP ('syphon-handoff-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = $utf8
 $origin = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'
 
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'

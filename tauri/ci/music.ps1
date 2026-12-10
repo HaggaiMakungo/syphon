@@ -25,7 +25,7 @@ $fake = Join-Path $coreTarget 'debug\fake-media-tool.exe'
 $dotnetRoot = Join-Path $repo '.tools\dotnet'
 $dotnet = Join-Path $dotnetRoot 'dotnet.exe'
 if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet'; $dotnetRoot = $null }
-& $dotnet build (Join-Path $repo 'src\Syphon.Sidecar') -c Release --nologo -v quiet
+& $dotnet build (Join-Path $repo 'src\Syphon.Sidecar') -c Release -r win-x64 --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'The C# sidecar did not build.' }
 $sidecar = Join-Path $repo 'src\Syphon.Sidecar\bin\Release\net10.0\win-x64\Syphon.Sidecar.exe'
 
@@ -107,7 +107,7 @@ function Get-Groups {
     $reader = Start-Piped $receiver "groups `"$data\store`""
     $lines = @()
     while (($line = Read-Line $reader) -ne 'open') {
-        Assert ($null -ne $line) "The store did not open: $($reader.Errors.Result)"
+        if ($null -eq $line) { throw "The store did not open: $($reader.Errors.Result)" }
         $lines += $line
     }
     [void]$reader.Process.WaitForExit(10000)
@@ -118,7 +118,7 @@ function Test-Collections {
     $run = Start-Piped $receiver "collection `"$data`" $port" @{ SYPHON_MEDIA_DIRECTORY = $tools }
     $finished = @()
     while (($line = Read-Line $run) -ne 'done') {
-        Assert ($null -ne $line) "The run stopped: $($finished -join '; ') $($run.Errors.Result)"
+        if ($null -eq $line) { throw "The run stopped: $($finished -join '; ') $($run.Errors.Result)" }
         $finished += $line
     }
     Assert ($finished.Count -eq 3 -and @($finished -like 'finished Completed *').Count -eq 3) ($finished -join '; ')
@@ -132,7 +132,7 @@ function Test-CSharpReads {
     Assert ($before -match 'Road trip' -and $before -match 'The Record') "no groups: $before"
     $csharp = Start-Piped $sidecar '' @{ SYPHON_SPIKE_DATA = $data; SYPHON_SPIKE_DOWNLOADS = (Join-Path $data 'downloads') }
     $line = Read-Line $csharp
-    Assert ($line -match '"event":"ready"') "The C# engine did not open: $line $($csharp.Errors.Result)"
+    if ($line -notmatch '"event":"ready"') { throw "The C# engine did not open: $line $($csharp.Errors.Result)" }
     $csharp.Process.StandardInput.WriteLine('{"id":1,"cmd":"list"}')
     do {
         $line = Read-Line $csharp
