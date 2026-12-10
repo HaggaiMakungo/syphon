@@ -2,6 +2,7 @@
 
 mod cookies;
 mod pages;
+mod playlists;
 mod streams;
 mod tags;
 mod tools;
@@ -11,6 +12,8 @@ use std::collections::BTreeMap;
 
 pub use cookies::CookieFile;
 pub use pages::*;
+pub use playlists::*;
+pub(crate) use pages::PLAYLIST_1080;
 pub use streams::*;
 pub use tags::apply_tags;
 pub(crate) use tags::tags_from_json;

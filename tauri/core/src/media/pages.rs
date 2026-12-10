@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 const NOT_ONE_VIDEO: &str = "This page did not resolve to a single video. Use an individual video link.";
 const PROTECTED: &str = "This video is encrypted or protected and cannot be downloaded.";
-const PLAYLIST_1080: &str = "syphon-max-1080";
+pub(crate) const PLAYLIST_1080: &str = "syphon-max-1080";
 const PRINTED: &str = "%(.{id,title,artist,album,track_number,release_year,live_status,is_live,duration,availability,has_drm,formats})j";
 const TIERS: [&str; 9] = ["144", "240", "360", "480", "720", "1080", "1440", "2160", "4320"];
 
@@ -268,7 +268,7 @@ pub fn parse_info(json: &str, youtube: bool) -> Result<MediaInfo, String> {
 }
 
 /// `CommonArguments`, with the extractor limited to YouTube for a YouTube link.
-fn common_arguments(url: &Url, node: &Path) -> Vec<String> {
+pub(super) fn common_arguments(url: &Url, node: &Path) -> Vec<String> {
     let mut args: Vec<String> = ["--ignore-config", "--no-config-locations", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--js-runtimes"].map(String::from).to_vec();
     args.push(format!("node:{}", node.to_string_lossy()));
     args.extend(["--no-cache-dir", "--no-playlist"].map(String::from));

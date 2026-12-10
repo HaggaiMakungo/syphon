@@ -24,6 +24,7 @@ mod collections;
 mod inspections;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
+pub use collections::unique_subfolder;
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
 const GONE: &str = "That download no longer exists.";
@@ -99,9 +100,9 @@ fn in_flight(state: State) -> bool {
 }
 
 /// Records only the current C# app can carry on with.
-/// Spotify and playlist downloads stay with the C# app.
+/// Spotify downloads stay with the C# app.
 fn unsupported(task: &Task) -> bool {
-    task.spotify_track.is_some() || task.spotify_collection.is_some() || task.youtube_playlist.is_some() || task.approved_spotify_version
+    task.spotify_track.is_some() || task.spotify_collection.is_some() || task.approved_spotify_version
 }
 
 const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
