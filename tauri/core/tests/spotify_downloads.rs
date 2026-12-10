@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use syphon_coordinator::media::{Lookup, Tool};
 use syphon_coordinator::*;
 use syphon_engine::testserver::{start, Behavior, Server};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const ART: &str = "https://i.scdn.co/image/abcdef0123456789abcdef01";
@@ -63,6 +64,20 @@ impl Rig {
         let info = json!({ "title": "Upload", "duration": seconds, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920 }] });
         let script = json!({ "stdout": info.to_string(), "download": { "write": { "ext": format, "from": tone } } });
         fs::write(self.dir.join("tools").join("fake.json"), script.to_string()).unwrap();
+    }
+
+    /// Makes the video page offer sound, as a page chosen during review must.
+    fn audible(&self) {
+        let path = self.dir.join("tools").join("fake.json");
+        let script = fs::read_to_string(&path).unwrap().replace("\\\"acodec\\\":\\\"none\\\"", "\\\"acodec\\\":\\\"aac\\\"");
+        fs::write(path, script).unwrap();
+    }
+
+    /// Two tracks queued but not started, and one title nothing was found for.
+    fn collection(&self) -> (Uuid, Vec<Task>) {
+        let album = Album { title: "The Record".into(), tracks: Vec::new(), artwork: Some(ART.into()), kind: "album".into(), artist: None, release_date: None };
+        let tasks = self.c.queue_spotify_collection(&album, &[matched("Song A", "The Band")], &["Song C".into()], "https://open.spotify.com/album/2222222222222222222222", &self.dir.join("music"), "mp3", false).unwrap();
+        (tasks[0].spotify_collection.as_ref().unwrap().id, tasks)
     }
 
     fn calls(&self) -> String {
@@ -161,4 +176,87 @@ async fn a_collection_is_one_group_in_its_own_folder() {
     assert_eq!((group.name.as_str(), group.track_count, group.unmatched.clone(), group.source_url.as_deref()), ("The Record", 3, vec!["Song C".to_string()], Some(source)));
     assert_eq!(tasks[1].spotify_collection.as_ref().unwrap().id, group.id);
     assert!(tasks.iter().all(|t| t.state == State::Paused && t.destination.parent().unwrap() == root.join("The Record") && t.spotify_track.is_some()));
+}
+
+/// An album with nothing to match by title, so nothing is asked of Spotify.
+fn bare() -> Album {
+    Album { title: "The Record".into(), tracks: Vec::new(), artwork: None, kind: "album".into(), artist: Some("The Band".into()), release_date: None }
+}
+
+fn video() -> reqwest::Url {
+    reqwest::Url::parse("https://youtu.be/ccccccccccc").unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn review_lists_failed_tracks_first_and_approving_both_completes_them() {
+    // The page claims 19 seconds for a 10 second track, so the first attempt fails.
+    let rig = Rig::new(19.0).await;
+    let (collection, tasks) = rig.collection();
+    rig.c.resume(tasks[0].id).unwrap();
+    rig.finish(tasks[0].id).await;
+    rig.audible();
+
+    let review = rig.c.review(collection).unwrap();
+    assert_eq!((review.name.as_str(), review.source_url.as_deref()), ("The Record", Some("https://open.spotify.com/album/2222222222222222222222")));
+    let seen: Vec<_> = review.items.iter().map(|i| (i.failed_task, i.title.as_str(), i.artist.as_str(), i.duration_ms, i.unmatched)).collect();
+    assert_eq!(seen, [(Some(tasks[0].id), "Song A", "The Band", Some(10_000), false), (None, "Song C", "The Band", None, true)]);
+    assert_eq!(review.items[0].reason.as_deref(), Some("The matched video's duration changed. Find the Spotify track match again."));
+    assert_eq!(review.items[1].reason.as_deref(), Some("No automatic YouTube match within \u{b1}5s"));
+    assert!(rig.c.review(Uuid::new_v4()).is_none());
+
+    let cancel = CancellationToken::new();
+    rig.c.approve(collection, &review.items[0], &video(), None, &cancel).await.unwrap();
+    let done = rig.finish(tasks[0].id).await;
+    assert_eq!((done.state, done.url.as_str(), done.approved_spotify_version), (State::Completed, "https://www.youtube.com/watch?v=ccccccccccc", true), "{done:?}");
+
+    rig.c.approve(collection, &review.items[1], &video(), Some(&bare()), &cancel).await.unwrap();
+    let added = rig.c.tasks().into_iter().find(|t| t.id != tasks[0].id).unwrap();
+    let added = rig.finish(added.id).await;
+    assert_eq!(added.state, State::Completed, "{added:?}");
+    let track = added.spotify_track.clone().unwrap();
+    assert_eq!((track.title.as_str(), track.duration_ms, track.artwork.as_str(), track.album.as_deref(), track.primary_artist.as_deref()), ("Song C", 19_000, ART, Some("The Record"), Some("The Band")));
+    assert!(added.approved_spotify_version);
+    assert_eq!(added.destination.parent(), done.destination.parent());
+    for task in rig.c.tasks() {
+        let group = task.spotify_collection.unwrap();
+        assert_eq!((group.unmatched.len(), group.track_count), (0, 2));
+    }
+    assert!(rig.c.review(collection).unwrap().items.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn skipping_removes_the_track_and_expects_one_fewer() {
+    let rig = Rig::new(10.0).await;
+    let (collection, tasks) = rig.collection();
+    let other = rig.c.queue_spotify_track(&matched("Alone", "The Band"), &rig.dir.join("music"), "mp3", false).unwrap();
+    rig.c.pause(tasks[0].id, true).await;
+    fs::create_dir_all(tasks[0].part_path.parent().unwrap()).unwrap();
+    fs::write(&tasks[0].part_path, b"partial").unwrap();
+
+    let review = rig.c.review(collection).unwrap();
+    assert_eq!(review.items.len(), 2, "a cancelled track is reviewed too");
+    rig.c.skip(collection, &review.items[1]).await.unwrap();
+    let group = rig.c.get(tasks[0].id).unwrap().spotify_collection.unwrap();
+    assert_eq!((group.unmatched.len(), group.track_count), (0, 1));
+
+    rig.c.skip(collection, &review.items[0]).await.unwrap();
+    assert!(rig.c.get(tasks[0].id).is_none() && !tasks[0].part_path.exists());
+    assert!(rig.c.get(other.id).is_some());
+    assert!(rig.c.review(collection).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_that_is_not_one_video_with_sound_is_refused() {
+    let rig = Rig::new(10.0).await;
+    let (collection, _tasks) = rig.collection();
+    let item = rig.c.review(collection).unwrap().items.remove(0);
+    let cancel = CancellationToken::new();
+    for bad in ["https://www.youtube.com/playlist?list=PL1234567890", "https://example.com/watch?v=ccccccccccc", "http://youtu.be/ccccccccccc"] {
+        let link = reqwest::Url::parse(bad).unwrap();
+        assert_eq!(rig.c.approve(collection, &item, &link, Some(&bare()), &cancel).await.unwrap_err(), "Paste an individual YouTube watch link first.", "{bad}");
+    }
+    assert_eq!(rig.c.approve(collection, &item, &video(), Some(&bare()), &cancel).await.unwrap_err(), "This video does not expose audio and a duration.");
+    assert_eq!(rig.c.approve(Uuid::new_v4(), &item, &video(), Some(&bare()), &cancel).await.unwrap_err(), "Spotify collection could not be found.");
+    assert_eq!(rig.c.tasks().len(), 1);
+    assert_eq!(rig.c.tasks()[0].spotify_collection.as_ref().unwrap().unmatched, ["Song C"]);
 }

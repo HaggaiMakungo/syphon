@@ -1,13 +1,37 @@
 //! Playlists and Spotify collections: the group rules of `DownloadCoordinator.cs`.
 
 use super::{BrowserDownload, Coordinator, CLOSING, GONE};
-use crate::media::{Playlist, PlaylistVideo, PLAYLIST_1080};
-use crate::model::Task;
-use crate::music::{Album, MusicMatch, SpotifyCollection, YoutubePlaylistDownload};
+use crate::media::{inspect_page, youtube_video_id, Playlist, PlaylistVideo, PLAYLIST_1080};
+use crate::model::{State, Task};
+use crate::music::{inspect_reviewed, Album, MusicMatch, SpotifyCollection, SpotifyTrack, YoutubePlaylistDownload};
 use crate::names::leaf_filename;
 use reqwest::Url;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+/// A collection track that still needs the person: one that failed, or one never matched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReviewItem {
+    pub failed_task: Option<Uuid>,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: Option<i32>,
+    pub spotify_url: Option<String>,
+    pub reason: Option<String>,
+    pub unmatched: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Review {
+    pub collection: Uuid,
+    pub name: String,
+    pub source_url: Option<String>,
+    pub items: Vec<ReviewItem>,
+}
+
+const UNMATCHED: &str = "No automatic YouTube match within \u{b1}5s";
 
 /// A new folder under `root` named after a playlist or collection (`CreateUniqueSubfolder`).
 pub fn unique_subfolder(root: &Path, title: Option<&str>, fallback: &str) -> std::io::Result<PathBuf> {
@@ -93,6 +117,125 @@ impl Coordinator {
             ..Default::default()
         };
         self.queue_member(request, |t| (t.spotify_track, t.spotify_collection) = (Some(matched.track.clone()), group.cloned()))
+    }
+
+    /// The tracks in list order.
+    fn members(&self, collection: Uuid) -> Vec<Task> {
+        let mut members = self.tasks();
+        members.retain(|t| t.spotify_collection.as_ref().is_some_and(|g| g.id == collection));
+        members
+    }
+
+    /// What is left to review (`GetSpotifyReviewSnapshot`): failed tracks, then unmatched titles.
+    pub fn review(&self, collection: Uuid) -> Option<Review> {
+        let members = self.members(collection);
+        let group = members.first()?.spotify_collection.clone()?;
+        let artist = |t: &Task| t.spotify_track.as_ref().map(|s| s.primary_artist.clone().unwrap_or_else(|| s.artist.clone()));
+        let fallback = members.iter().filter_map(artist).find(|a| !a.trim().is_empty()).unwrap_or_else(|| group.name.clone());
+        let mut items: Vec<ReviewItem> = members
+            .iter()
+            .filter(|t| matches!(t.state, State::Failed | State::Cancelled))
+            .map(|member| {
+                let track = member.spotify_track.as_ref();
+                let filename = || member.destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                ReviewItem {
+                    failed_task: Some(member.id),
+                    title: track.map_or_else(filename, |t| t.title.clone()),
+                    artist: track.map_or_else(|| fallback.clone(), |t| t.artist.clone()),
+                    duration_ms: track.map(|t| t.duration_ms),
+                    spotify_url: track.and_then(|t| t.spotify_url.clone()),
+                    reason: Some(if member.message.trim().is_empty() { format!("{:?}", member.state) } else { member.message.clone() }),
+                    unmatched: false,
+                }
+            })
+            .collect();
+        let mut seen = HashSet::new();
+        for title in group.unmatched.iter().filter(|title| seen.insert(title.to_uppercase())) {
+            items.push(ReviewItem { failed_task: None, title: title.clone(), artist: fallback.clone(), duration_ms: None, spotify_url: None, reason: Some(UNMATCHED.into()), unmatched: true });
+        }
+        Some(Review { collection, name: group.name, source_url: group.source_url, items })
+    }
+
+    /// Downloads the video the person chose for a reviewed track
+    /// (`ApproveSpotifyReviewCandidateAsync`). Its length is not held against it.
+    pub async fn approve(&self, collection: Uuid, item: &ReviewItem, video: &Url, album: Option<&Album>, cancel: &CancellationToken) -> Result<(), String> {
+        let chosen = Some(video)
+            .filter(|v| v.scheme() == "https")
+            .and_then(|v| youtube_video_id(v).ok())
+            .and_then(|id| Url::parse(&format!("https://www.youtube.com/watch?v={id}")).ok())
+            .ok_or("Paste an individual YouTube watch link first.")?;
+        if let Some(failed) = item.failed_task {
+            return self.replace_failed_spotify_source(failed, &chosen);
+        }
+        let members = self.members(collection);
+        let (Some(first), Some(group)) = (members.first(), members.first().and_then(|t| t.spotify_collection.clone())) else {
+            return Err("Spotify collection could not be found.".into());
+        };
+        let folder = first.destination.parent().ok_or("Choose a destination filename.")?.to_path_buf();
+        let format = first.media_format.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| "mp3".into());
+        let (lookup, spotify) = {
+            let inner = self.shared.lock();
+            (inner.tools.clone(), inner.spotify.clone())
+        };
+
+        let mut album = album.cloned();
+        if let (None, Some(source)) = (&album, group.source_url.as_deref().filter(|s| !s.trim().is_empty())) {
+            album = Some(spotify.read_album(source, cancel).await?);
+        }
+        let wanted = item.title.to_uppercase();
+        let row = album.as_ref().and_then(|a| Some((a, a.tracks.iter().find(|t| t.title.to_uppercase() == wanted)?)));
+        let matched = match row {
+            Some((album, row)) => inspect_reviewed(&spotify, &lookup, album, &row.title, chosen.as_str(), cancel).await?,
+            None => {
+                let info = inspect_page(&lookup, &chosen, None, cancel).await.map_err(|e| e.message)?;
+                let seconds = info.duration.filter(|s| info.has_audio && s.is_finite() && *s > 0.0).ok_or("This video does not expose audio and a duration.")?;
+                let sample = members.iter().find_map(|m| m.spotify_track.as_ref());
+                let artwork = album.as_ref().and_then(|a| a.artwork.clone()).or_else(|| sample.map(|t| t.artwork.clone())).ok_or("Spotify collection metadata could not be loaded for this track.")?;
+                let track = SpotifyTrack {
+                    title: item.title.clone(),
+                    artist: item.artist.clone(),
+                    duration_ms: (seconds * 1000.0).round() as i32,
+                    artwork,
+                    album: album.as_ref().map(|a| a.title.clone()).or_else(|| sample.and_then(|t| t.album.clone())).or_else(|| Some(group.name.clone())),
+                    album_artist: album.as_ref().and_then(|a| a.artist.clone()).or_else(|| sample.and_then(|t| t.album_artist.clone())),
+                    release_date: album.as_ref().and_then(|a| a.release_date.clone()).or_else(|| sample.and_then(|t| t.release_date.clone())),
+                    track_number: None,
+                    disc_number: None,
+                    spotify_url: None,
+                    primary_artist: Some(item.artist.split(',').next().unwrap_or_default().trim().into()),
+                    explicit: None,
+                };
+                MusicMatch { track, video: chosen.clone(), video_title: info.title.unwrap_or_else(|| item.title.clone()), video_seconds: seconds }
+            }
+        };
+
+        let mut updated = group.clone();
+        updated.unmatched.retain(|t| t.to_uppercase() != wanted);
+        updated.track_count = updated.track_count.max(members.len() as i32 + 1);
+        let request = BrowserDownload {
+            request_id: Uuid::new_v4(),
+            url: matched.video.to_string(),
+            folder,
+            title: Some(format!("{} - {}", matched.track.artist, matched.track.title)),
+            format: Some(format),
+            ..Default::default()
+        };
+        let id = self.queue_member(request, |t| {
+            (t.spotify_track, t.spotify_collection, t.approved_spotify_version) = (Some(matched.track.clone()), Some(updated), true);
+        })?;
+        self.start_members(&[id], true)?;
+        self.resolve_unmatched(collection, &item.title, false)
+    }
+
+    /// Gives up on a reviewed track (`SkipSpotifyReviewItemAsync`): the group expects one fewer.
+    pub async fn skip(&self, collection: Uuid, item: &ReviewItem) -> Result<(), String> {
+        match item.failed_task {
+            Some(failed) => {
+                self.remove(failed, true).await?;
+                self.shrink_collection(collection)
+            }
+            None => self.resolve_unmatched(collection, &item.title, true),
+        }
     }
 
     /// Records one member of a group, paused until the whole group is in the list.

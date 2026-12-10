@@ -25,7 +25,7 @@ mod collections;
 mod inspections;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
-pub use collections::unique_subfolder;
+pub use collections::{unique_subfolder, Review, ReviewItem};
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
 const GONE: &str = "That download no longer exists.";
