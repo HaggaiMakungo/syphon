@@ -25,7 +25,6 @@ impl Inspections {
     }
 
     /// The answer for `id`, while it is fresh and still about the same link.
-    #[cfg_attr(not(test), allow(dead_code))] // The media transfer reads it.
     pub(crate) fn get(&self, id: Uuid, url: &Url, now: Instant) -> Option<MediaInfo> {
         let (kept, at, info) = self.0.get(&id)?;
         let same = canonical_url(url).is_ok_and(|url| url == *kept);

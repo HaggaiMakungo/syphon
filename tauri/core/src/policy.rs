@@ -36,6 +36,7 @@ pub fn classify(error: &DownloadError) -> (String, String) {
         Failure::ServerChanged if error.message.to_lowercase().contains("checksum") => ("integrity".into(), &error.message),
         Failure::FileSystem if error.message.starts_with(NO_SPACE) => ("disk-full".into(), &error.message),
         Failure::UnexpectedResponse if error.message == PAGE_INSTEAD => ("account-required".into(), &error.message),
+        Failure::MediaTool => (error.code.clone().unwrap_or_else(|| "unknown".into()), &error.message),
         _ => ("unknown".into(), &error.message),
     };
     (code, message.to_string())
