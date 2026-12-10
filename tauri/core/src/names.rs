@@ -75,9 +75,20 @@ pub fn disposition_filename(header: &str) -> Option<String> {
             plain = Some(value.trim_matches('"').to_string());
         }
     }
-    [extended, plain].into_iter().flatten().find_map(|value| {
-        let leaf = value.rsplit(['/', '\\']).next().unwrap_or_default().trim();
-        (!leaf.trim_matches('.').is_empty()).then(|| safe_filename(leaf))
+    [extended, plain].into_iter().flatten().find_map(|value| leaf_filename(&value))
+}
+
+/// The last part of a name that may carry a path, made safe; nothing if none is left.
+pub(crate) fn leaf_filename(value: &str) -> Option<String> {
+    let leaf = value.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+    (!leaf.trim_matches('.').is_empty()).then(|| safe_filename(leaf))
+}
+
+/// The name a response asks for: its header, else the last segment of the link that answered.
+pub(crate) fn response_filename(url: &str, disposition: Option<&str>) -> Option<String> {
+    disposition.and_then(disposition_filename).or_else(|| {
+        let url = Url::parse(url).ok()?;
+        leaf_filename(&unescape(url.path().rsplit('/').next().unwrap_or_default()))
     })
 }
 
