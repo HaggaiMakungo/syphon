@@ -35,10 +35,14 @@ pub fn classify(error: &DownloadError) -> (String, String) {
         Failure::SecureConnection => ("tls".into(), "A secure connection could not be verified. Check your clock and the website\u{2019}s certificate."),
         Failure::ServerChanged if error.message.to_lowercase().contains("checksum") => ("integrity".into(), &error.message),
         Failure::FileSystem if error.message.starts_with(NO_SPACE) => ("disk-full".into(), &error.message),
+        Failure::UnexpectedResponse if error.message == PAGE_INSTEAD => ("account-required".into(), &error.message),
         _ => ("unknown".into(), &error.message),
     };
     (code, message.to_string())
 }
+
+/// A signed-in download answered with a web page.
+pub(crate) const PAGE_INSTEAD: &str = "The site returned a web page instead of the file. Send a fresh direct link from your browser.";
 
 const RETRIED: &str = "The connection is still unavailable after retrying. Resume to try again.";
 

@@ -179,7 +179,9 @@ fn recover_checked(task: Task, cancel: &CancellationToken) -> Task {
         }
     }
     // A drive that is not plugged in: the progress may be intact, so keep it for when it is back.
-    if !task.part_path.parent().is_some_and(Path::is_dir) {
+    // With nothing saved yet, the transfer simply creates the folder.
+    let started = task.committed > 0 || !task.segments.is_empty();
+    if started && !task.part_path.parent().is_some_and(Path::is_dir) {
         task.state = State::Failed;
         task.received = task.committed;
         task.bytes_per_second = 0.0;

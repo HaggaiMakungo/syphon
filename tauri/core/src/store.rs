@@ -96,6 +96,10 @@ fn identity_hash(task: &Task) -> String {
     if let Some(height) = text("QualityHeight") {
         identity += &format!("\nheight:{height}");
     }
+    url_hash(&identity)
+}
+
+pub(crate) fn url_hash(identity: &str) -> String {
     hex::encode(Sha256::digest(identity.as_bytes()))
 }
 
