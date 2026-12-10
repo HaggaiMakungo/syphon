@@ -261,6 +261,7 @@
   .sheet.pick, .sheet.review { max-height: calc(100% - 24px); display: flex; flex-direction: column; }
   .sheet.review { top: 12px; }
   .sheet.pick[hidden], .sheet.review[hidden] { display: none; }
+  .sheet > .sub2 { flex: none; } /* A long list scrolls; it never squeezes the line above it. */
   .sheet .keep { display: flex; gap: 8px; align-items: center; font-size: 12px; }
   .sheet .rows { display: grid; grid-auto-rows: max-content; align-content: start; gap: 3px; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
   .sheet.review .rows { flex: 1; }
