@@ -2,7 +2,7 @@
 //! One lock guards the tasks and the database; it is never held across an `.await`.
 
 use crate::names::{free_destination, leaf_filename, response_filename, url_filename};
-use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay};
+use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay, PAGE_INSTEAD};
 use crate::recovery::{assemble, delete_partials, publish, recover_until};
 use crate::{QueueSchedule, State, Store, StoreError, Task, TransferOptions};
 use chrono::Timelike;
@@ -11,11 +11,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, ResponseInfo, Sink};
+use syphon_engine::{segment_path, transfer, validate_url, Checkpoint, DownloadError, Failure, Limiter, Options, RequestContext, ResponseInfo, Sink};
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+mod accept;
+pub use accept::{AcceptError, Acceptance, BrowserDownload};
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
 const GONE: &str = "That download no longer exists.";
@@ -53,6 +56,8 @@ struct Inner {
     observed: Option<(QueueSchedule, bool)>,
     schedule_error: Option<&'static str>,
     closing: bool,
+    /// Browser sign-ins, never saved: a reopened download asks for them again.
+    contexts: HashMap<Uuid, Arc<RequestContext>>,
 }
 
 pub type Clock = Arc<dyn Fn() -> u16 + Send + Sync>;
@@ -87,8 +92,10 @@ fn in_flight(state: State) -> bool {
 
 /// Records only the current C# app can carry on with.
 fn unsupported(task: &Task) -> bool {
-    task.media_format.is_some() || task.requires_browser_context
+    task.media_format.is_some()
 }
+
+const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
 
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
 fn is_video_page(url: &str) -> bool {
@@ -190,6 +197,11 @@ impl Inner {
         Ok(())
     }
 
+    /// A signed-in download whose sign-in was lost when the app closed.
+    fn signed_out(&self, task: &Task) -> bool {
+        task.requires_browser_context && !self.contexts.contains_key(&task.id)
+    }
+
     /// Where every other download saves to.
     fn destinations_besides(&self, id: Uuid) -> Vec<PathBuf> {
         self.tasks.values().filter(|t| t.id != id).map(|t| t.destination.clone()).collect()
@@ -272,8 +284,16 @@ impl Shared {
     }
 }
 
+/// A sign-in page, most likely, where a file was expected.
+fn is_web_page(info: &ResponseInfo, destination: &Path) -> bool {
+    let first = |header: &Option<String>| header.as_deref().and_then(|h| h.split(';').next()).unwrap_or_default().trim().to_ascii_lowercase();
+    let wanted = destination.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|ext| e.eq_ignore_ascii_case(ext)));
+    matches!(first(&info.content_type).as_str(), "text/html" | "application/xhtml+xml") && first(&info.disposition) != "attachment" && !wanted
+}
+
 fn diagnostic(error: &DownloadError) -> String {
     match error.failure {
+        Failure::UnexpectedResponse if error.message == PAGE_INSTEAD => "Browser returned a page instead of a file".into(),
         Failure::HttpStatus(code) => format!("HTTP {code}"),
         Failure::Network | Failure::Timeout | Failure::SecureConnection => format!("Network: {}", error.message),
         _ => error.message.clone(),
@@ -323,7 +343,13 @@ impl Sink for TaskSink {
     /// A download still waiting for its server name takes it here, saved before any byte is written.
     fn response(&self, info: &ResponseInfo) -> Result<(), DownloadError> {
         let mut inner = self.shared.lock();
-        let Some(task) = inner.tasks.get(&self.id).filter(|t| t.resolve_filename_from_response) else { return Ok(()) };
+        let Some(task) = inner.tasks.get(&self.id) else { return Ok(()) };
+        if task.requires_browser_context && is_web_page(info, &task.destination) {
+            return Err(DownloadError::new(Failure::UnexpectedResponse, PAGE_INSTEAD));
+        }
+        if !task.resolve_filename_from_response {
+            return Ok(());
+        }
         let refused = |reason: String| DownloadError::new(Failure::FileSystem, reason);
         let current = task.destination.file_name().and_then(|n| n.to_str()).unwrap_or("download.bin");
         let name = response_filename(&info.url, info.disposition.as_deref()).unwrap_or_else(|| current.to_string());
@@ -563,7 +589,8 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
             single_file: task.single_file,
             server_sha256: task.server_sha256.clone(),
         };
-        let options = engine_options(&shared.lock().options, &task, shared.limiter.clone());
+        let mut options = engine_options(&shared.lock().options, &task, shared.limiter.clone());
+        options.context = shared.lock().contexts.get(&id).cloned();
         let sink = Arc::new(TaskSink { shared: shared.clone(), id, started: Instant::now(), base: task.committed, space: Mutex::new(None) });
         let outcome = transfer(&task.url, &task.part_path, from, &options, sink.clone(), cancel.clone()).await;
         if let Some(Err(full)) = sink.space.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -725,6 +752,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         observed: None,
         schedule_error: None,
         closing: false,
+        contexts: HashMap::new(),
     };
     let mut position = 0;
     for record in saved {
@@ -855,6 +883,9 @@ impl Coordinator {
         if task.restart_required {
             return Err(task.message.clone());
         }
+        if inner.signed_out(task) {
+            return Err(SIGN_IN_FIRST.into());
+        }
         let open = inner.window_open();
         inner.change(id, |t| {
             t.state = State::Queued;
@@ -890,6 +921,9 @@ impl Coordinator {
             }
             if unsupported(task) {
                 return Err(NEEDS_CURRENT_APP.into());
+            }
+            if inner.signed_out(task) {
+                return Err("Open the original page and send it again with browser sign-in enabled in Syphon This.".into());
             }
             if inner.workers.contains_key(&id) || inner.removing.contains(&id) {
                 return Err("This item is still finishing an operation. Try again shortly.".into());
@@ -942,6 +976,9 @@ impl Coordinator {
             if unsupported(task) {
                 return Err(NEEDS_CURRENT_APP.into());
             }
+            if inner.signed_out(task) {
+                return Err(SIGN_IN_FIRST.into());
+            }
             delete_partials(task).map_err(|e| e.to_string())?;
             inner.change(id, |t| {
                 for key in ["EstimatedTotal", "SizeEstimateSource", "MediaDurationSeconds"] {
@@ -986,6 +1023,7 @@ impl Coordinator {
             }
             inner.store.as_ref().ok_or(CLOSING)?.remove(id).map_err(|e| e.to_string())?;
             inner.tasks.remove(&id);
+            inner.contexts.remove(&id);
             let _ = self.shared.limiter.set_task(id, 0);
             Ok(())
         })();
@@ -1050,7 +1088,8 @@ impl Coordinator {
             return Ok(());
         }
         for task in self.tasks() {
-            if !task.restart_required && !unsupported(&task) && matches!(task.state, State::Paused | State::Queued) {
+            let signed_out = self.shared.lock().signed_out(&task);
+            if !task.restart_required && !unsupported(&task) && !signed_out && matches!(task.state, State::Paused | State::Queued) {
                 self.resume(task.id)?;
             }
         }

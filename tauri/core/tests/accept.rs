@@ -1,0 +1,213 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use syphon_coordinator::*;
+use syphon_engine::testserver::{expected_sha256, start, Behavior, Server};
+use uuid::Uuid;
+
+const MB: u64 = 1024 * 1024;
+const SIGN_IN_AGAIN: &str = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
+const PAGE: &str = "The site returned a web page instead of the file. Send a fresh direct link from your browser.";
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("accept-{name}-{}", Uuid::new_v4().simple()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn open(dir: &Path) -> Coordinator {
+    Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap()
+}
+
+async fn serve(total: u64, change: impl FnOnce(&mut Behavior)) -> Server {
+    let mut behavior = Behavior::new(total);
+    change(&mut behavior);
+    start(behavior, 0).await
+}
+
+fn download(dir: &Path, url: &str) -> BrowserDownload {
+    BrowserDownload { request_id: Uuid::new_v4(), url: url.into(), folder: dir.join("in"), filename: None, title: None, source_page: None, context: None }
+}
+
+fn sign_in(url: &str) -> RequestContext {
+    let cookie = Cookie { name: "session".into(), value: "topsecretvalue".into(), domain: "127.0.0.1".into(), path: "/".into(), secure: false, host_only: true, expires: None };
+    RequestContext { url: url.into(), referrer: None, user_agent: None, cookies: vec![cookie] }
+}
+
+fn signed(dir: &Path, url: &str) -> BrowserDownload {
+    BrowserDownload { context: Some(sign_in(url)), ..download(dir, url) }
+}
+
+async fn finish(c: &Coordinator, id: Uuid) -> Task {
+    c.wait_idle(id).await;
+    c.get(id).unwrap()
+}
+
+fn files(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir).map(|entries| entries.map(|e| e.unwrap().path()).collect()).unwrap_or_default()
+}
+
+/// No file the store keeps may hold any of the cookie.
+fn assert_not_saved(store: &Path) {
+    let all = files(store);
+    assert!(!all.is_empty());
+    for file in all {
+        let Ok(bytes) = fs::read(&file) else { continue };
+        assert!(!bytes.windows(9).any(|w| w == b"topsecret"), "{file:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn one_request_makes_one_task_however_often_it_arrives() {
+    let d = temp("once");
+    let c = open(&d).await;
+    let server = serve(MB, |_| {}).await;
+    let request = download(&d, &server.url());
+    let calls: Vec<_> = (0..8)
+        .map(|_| {
+            let (c, request) = (c.clone(), request.clone());
+            tokio::task::spawn_blocking(move || c.accept(request).unwrap().task_id)
+        })
+        .collect();
+    let mut ids = Vec::new();
+    for call in calls {
+        ids.push(call.await.unwrap());
+    }
+    ids.dedup();
+    assert_eq!((ids.len(), c.tasks().len()), (1, 1));
+    let task = finish(&c, ids[0]).await;
+    assert_eq!((task.state, task.browser_request_id), (State::Completed, Some(request.request_id)), "{task:?}");
+    assert_eq!(files(&d.join("in")), [d.join("in").join("file.bin")]);
+    c.close().await;
+
+    let c = open(&d).await;
+    let again = c.accept(request.clone()).unwrap();
+    assert_eq!((again.task_id, again.task.unwrap().state), (ids[0], State::Completed));
+    assert_eq!(c.browser_status(request.request_id).unwrap().unwrap().task_id, ids[0]);
+    assert!(c.browser_status(Uuid::new_v4()).unwrap().is_none());
+    let other = BrowserDownload { url: format!("http://{}/other", server.addr), ..request.clone() };
+    assert_eq!(c.accept(other).unwrap_err(), AcceptError::Rejected("This request ID already belongs to a different link.".into()));
+
+    c.remove(ids[0], true).await.unwrap();
+    let removed = c.accept(request.clone()).unwrap();
+    assert_eq!((removed.task_id, removed.task.is_none()), (ids[0], true));
+    assert!(c.browser_status(request.request_id).unwrap().unwrap().task.is_none());
+    assert!(c.tasks().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_name_page_and_title_are_taken_from_the_request() {
+    let d = temp("names");
+    let c = open(&d).await;
+    let server = serve(MB, |b| b.disposition = Some("attachment; filename=served.bin".into())).await;
+    let chosen = BrowserDownload { filename: Some("chosen.bin".into()), source_page: Some("https://example.com/page".into()), ..download(&d, &server.url()) };
+    let task = finish(&c, c.accept(chosen).unwrap().task_id).await;
+    assert_eq!((task.state, &task.destination), (State::Completed, &d.join("in").join("chosen.bin")), "{task:?}");
+    assert_eq!(task.extra["SourcePage"], "https://example.com/page");
+    // A title only names the file until the server answers.
+    let titled = BrowserDownload { title: Some("My notes".into()), ..download(&d, &server.url()) };
+    let task = finish(&c, c.accept(titled).unwrap().task_id).await;
+    assert_eq!(task.destination, d.join("in").join("served.bin"), "{task:?}");
+
+    let rejected = |request: BrowserDownload| match c.accept(request) {
+        Err(AcceptError::Rejected(message)) => message,
+        other => panic!("{other:?}"),
+    };
+    assert!(rejected(BrowserDownload { filename: Some("..\\x".into()), ..download(&d, &server.url()) }).starts_with("Choose a filename"));
+    assert_eq!(rejected(BrowserDownload { source_page: Some("file:///c:/x".into()), ..download(&d, &server.url()) }), "Invalid original download page.");
+    assert_eq!(rejected(BrowserDownload { request_id: Uuid::nil(), ..download(&d, &server.url()) }), "Invalid browser request.");
+    assert_eq!(rejected(download(&d, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")), "This download needs the current Syphon app for now.");
+    assert_eq!(c.tasks().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_is_reported_as_unavailable_not_refused() {
+    let d = temp("closing");
+    let c = open(&d).await;
+    c.close().await;
+    assert!(matches!(c.accept(download(&d, "http://127.0.0.1:9/a")), Err(AcceptError::Unavailable(_))));
+    assert!(matches!(c.browser_status(Uuid::new_v4()), Err(AcceptError::Unavailable(_))));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signed_in_download_continues_after_signing_in_again() {
+    let d = temp("again");
+    let total = 8 * MB;
+    let server = serve(total, |b| b.chunk_delay = Some(Duration::from_millis(15))).await;
+    let c = open(&d).await;
+    let id = c.accept(signed(&d, &server.url())).unwrap().task_id;
+    for _ in 0..500 {
+        if c.get(id).unwrap().committed > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    c.close().await;
+    assert_not_saved(&d.join("store"));
+
+    let c = open(&d).await;
+    let paused = c.get(id).unwrap();
+    assert!(paused.requires_browser_context && paused.committed > 0 && paused.committed < total, "{paused:?}");
+    assert_eq!(c.resume(id).unwrap_err(), SIGN_IN_AGAIN);
+    c.resume_all().unwrap();
+    assert_eq!(c.get(id).unwrap().state, State::Paused);
+
+    let (before, asked) = (server.served.load(std::sync::atomic::Ordering::SeqCst), server.heads.lock().unwrap().len());
+    let again = c.accept(signed(&d, &server.url())).unwrap();
+    assert_eq!(again.task_id, id);
+    assert_eq!(again.task.unwrap().message, "Browser sign-in refreshed. Ready to resume.");
+    let task = finish(&c, id).await;
+    assert_eq!((task.state, c.tasks().len()), (State::Completed, 1), "{task:?}");
+    assert_eq!(task.sha256.as_deref(), Some(expected_sha256(total).as_str()));
+    // The saved bytes were not fetched again (the server may count a chunk or two sent as we paused).
+    assert!(server.served.load(std::sync::atomic::Ordering::SeqCst) - before <= total - paused.committed + 512 * 1024);
+    for head in &server.heads.lock().unwrap()[asked..] {
+        assert!(head.contains("cookie: session=topsecretvalue"), "{head}");
+    }
+    c.close().await;
+    assert_not_saved(&d.join("store"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeating_a_request_signs_the_same_task_in_again() {
+    let d = temp("replay");
+    let server = serve(8 * MB, |b| b.chunk_delay = Some(Duration::from_millis(10))).await;
+    let c = open(&d).await;
+    let request = signed(&d, &server.url());
+    let id = c.accept(request.clone()).unwrap().task_id;
+    c.close().await;
+    let c = open(&d).await;
+    assert_eq!(c.accept(request).unwrap().task_id, id);
+    c.resume(id).unwrap();
+    assert_eq!(finish(&c, id).await.state, State::Completed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_web_page_instead_of_the_file_fails_a_signed_in_download() {
+    let d = temp("page");
+    let c = open(&d).await;
+    for kind in ["text/html; charset=utf-8", "application/xhtml+xml"] {
+        let server = serve(MB, |b| b.content_type = Some(kind.into())).await;
+        let id = c.accept(signed(&d, &server.url())).unwrap().task_id;
+        let task = finish(&c, id).await;
+        assert_eq!((task.state, task.message.as_str()), (State::Failed, PAGE), "{task:?}");
+        assert_eq!(task.failure_code.as_deref(), Some("account-required"));
+        assert!(!task.destination.exists());
+        assert!(c.retry_failed(id).unwrap_err().starts_with("The source needs permission"));
+    }
+    // Saved on purpose, offered as a file, or asked for without sign-in: all fine.
+    let page = serve(MB, |b| b.content_type = Some("text/html".into())).await;
+    let attached = serve(MB, |b| {
+        b.content_type = Some("text/html".into());
+        b.disposition = Some("attachment".into());
+    })
+    .await;
+    for request in [
+        signed(&d, &format!("http://{}/saved.html", page.addr)),
+        signed(&d, &attached.url()),
+        download(&d, &page.url()),
+    ] {
+        let task = finish(&c, c.accept(request).unwrap().task_id).await;
+        assert_eq!(task.state, State::Completed, "{task:?}");
+    }
+}
