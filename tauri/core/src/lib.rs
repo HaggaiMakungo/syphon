@@ -1,6 +1,7 @@
 //! Syphon's download coordinator, ported from `Syphon.Engine`.
 
 mod browser;
+mod categories;
 mod coordinator;
 pub mod media;
 mod model;
@@ -9,6 +10,7 @@ mod names;
 #[cfg(windows)]
 mod pipe;
 mod policy;
+mod preview;
 mod recovery;
 #[cfg(windows)]
 mod security;
@@ -16,6 +18,8 @@ mod store;
 mod verify;
 
 pub use browser::{BoxFuture, Desktop, Offer, Receiver};
+pub use categories::{category, ensure_category_folders, CATEGORIES};
+pub use preview::{read_preview, Preview};
 pub use coordinator::{unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Review, ReviewItem};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use music::*;

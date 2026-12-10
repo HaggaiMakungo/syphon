@@ -215,6 +215,9 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     load.peak.fetch_max(now, Ordering::SeqCst);
     headers.push_str("\r\n");
     stream.write_all(headers.as_bytes()).await?;
+    if text.starts_with("HEAD ") {
+        return stream.shutdown().await;
+    }
 
     let cut = match (b.cut_after, parsed) {
         (Some(limit), Some((a, _))) if a > 0 => {

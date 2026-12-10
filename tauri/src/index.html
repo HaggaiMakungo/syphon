@@ -436,13 +436,14 @@ const worlds = LISTS.map(s => {
   // A download offered by the browser: one sheet at a time, text set as text.
   const asking = [], ask = document.createElement('div');
   ask.className = 'sheet'; ask.hidden = true; ask.setAttribute('role', 'dialog'); ask.setAttribute('aria-label', 'Download from your browser');
-  ask.innerHTML = `<h3>New download</h3><div class="sub2" data-ask="name"></div><div class="sub2" data-ask="host"></div><div class="row"><span class="grow count">From your browser</span>${btn('deny', 'Cancel')}${btn('allow', 'Add', 'pri')}</div>`;
+  ask.innerHTML = `<h3>New download</h3><div class="sub2" data-ask="name"></div><div class="sub2" data-ask="host"></div><div class="sub2" data-ask="details"></div><div class="row"><span class="grow count">From your browser</span>${btn('deny', 'Cancel')}${btn('allow', 'Add', 'pri')}</div>`;
   page.append(ask);
   function offer() {
     const next = asking[0];
     if (!next) { ask.hidden = true; return; }
     ask.querySelector('[data-ask=name]').textContent = next.name;
     ask.querySelector('[data-ask=host]').textContent = next.host;
+    ask.querySelector('[data-ask=details]').textContent = next.details || 'Checking the link\u2026';
     // Cancel has the keyboard, so a stray Enter adds nothing.
     if (ask.hidden) { ask.hidden = false; ask.querySelector('[data-go=deny]').focus(); }
   }
@@ -797,6 +798,12 @@ const worlds = LISTS.map(s => {
   tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
+  tick.preview = m => {
+    const waiting = asking.find(o => o.offer === m.offer);
+    if (!waiting) return;
+    waiting.details = `${m.bytes == null ? 'Size unavailable' : size(m.bytes / 1048576)} \u00b7 ${m.message}`;
+    offer();
+  };
   tick.apply = rows => {
     const one = r => {
       // Without a real total, an estimate stands in; it never fills the bar.
@@ -850,6 +857,7 @@ if (REAL) {
     else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     else if (m.event === 'confirm') worlds.forEach(t => t.ask(m));
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
+    else if (m.event === 'preview') worlds.forEach(t => t.preview(m));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));
     else if (Array.isArray(m.result)) worlds.forEach(t => t.apply(m.result));

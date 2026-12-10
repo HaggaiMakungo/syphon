@@ -1,6 +1,6 @@
 //! Downloads handed over by the browser, ported from `BrowserDownloads.cs`.
 
-use super::{new_task, page_url, Coordinator, Inner, CLOSING};
+use super::{new_task, page_url, sorted, Coordinator, Inner, CLOSING};
 use crate::media::{is_caption_format, is_known_video_page, is_page_candidate, valid_format};
 use crate::names::{free_destination, media_filename, safe_filename};
 use crate::store::browser_identity;
@@ -32,6 +32,8 @@ pub struct BrowserDownload {
     pub quality_height: Option<i32>,
     /// The menu lookup this choice came from.
     pub inspection_id: Option<Uuid>,
+    /// `folder` is the downloads folder: a plain file goes into the folder for its kind.
+    pub categorize: bool,
 }
 
 /// The task a browser request became. `task` is `None` once it has been removed.
@@ -176,6 +178,10 @@ impl Coordinator {
                 if let Some(wanted) = wanted.filter(|f| !name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(f))) {
                     return Err(rejected(format!("Keep the .{wanted} extension for this download.")));
                 }
+                let folder = match request.categorize && format.is_none() {
+                    true => sorted(&folder, &name).map_err(AcceptError::Unavailable)?,
+                    false => folder,
+                };
                 let destination = free_destination(&folder, &name, &inner.destinations_besides(Uuid::nil())).map_err(rejected)?;
                 let mut task = new_task(&url, &destination).map_err(rejected)?;
                 task.browser_request_id = Some(request.request_id);

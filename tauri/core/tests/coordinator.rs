@@ -582,16 +582,18 @@ async fn a_link_is_saved_under_the_name_the_server_gives() {
         let server = serve_as(total, "attachment; filename=\"report.pdf\"").await;
         let url = format!("http://{}/get?id=1", server.addr);
         let added = c.add_link(&url, &d, None).unwrap();
-        assert_eq!(added.destination, d.join("get"));
+        // Its folder is chosen by the link's name and stays when the server renames the file.
+        let sorted = d.join("Misc");
+        assert_eq!(added.destination, sorted.join("get"));
         c.resume(added.id).unwrap();
         let first = finish(&c, added.id).await;
-        assert_eq!((first.state, &first.destination), (State::Completed, &d.join("report.pdf")), "{first:?}");
+        assert_eq!((first.state, &first.destination), (State::Completed, &sorted.join("report.pdf")), "{first:?}");
         assert!(!first.resolve_filename_from_response);
         assert_eq!(first.part_path, added.part_path);
         let second = fetch(&c, &url, &d).await;
-        assert_eq!(second.destination, d.join("report (2).pdf"), "{second:?}");
+        assert_eq!(second.destination, sorted.join("report (2).pdf"), "{second:?}");
         assert_eq!(second.sha256, first.sha256);
-        assert_eq!(fs::metadata(d.join("report.pdf")).unwrap().len(), total);
+        assert_eq!(fs::metadata(sorted.join("report.pdf")).unwrap().len(), total);
         c.close().await;
     }
 }
@@ -605,7 +607,7 @@ async fn a_hostile_server_name_stays_in_the_folder() {
     for (given, expected) in [("..\\..\\evil.exe", "evil.exe"), ("CON", "_CON"), ("C:\\x:y?.txt", "x_y_.txt")] {
         let server = serve_as(MB, &format!("attachment; filename=\"{given}\"")).await;
         let t = fetch(&c, &server.url(), &folder).await;
-        assert_eq!((t.state, &t.destination), (State::Completed, &folder.join(expected)), "{t:?}");
+        assert_eq!((t.state, &t.destination), (State::Completed, &folder.join("Misc").join(expected)), "{t:?}");
     }
 }
 
@@ -618,11 +620,11 @@ async fn without_a_header_the_final_link_names_the_file() {
     behavior.redirect = Some(target.url());
     let site = start(behavior, 0).await;
     let t = fetch(&c, &format!("http://{}/get", site.addr), &d).await;
-    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("file.bin")), "{t:?}");
+    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("Misc").join("file.bin")), "{t:?}");
     // Neither gives a name: the one from the first link stays.
     let bare = format!("http://{}/", target.addr);
     let t = fetch(&c, &bare, &d).await;
-    assert_eq!(t.destination, d.join("download.bin"), "{t:?}");
+    assert_eq!(t.destination, d.join("Misc").join("download.bin"), "{t:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -654,7 +656,7 @@ async fn a_chosen_name_is_kept() {
     let id = c.add_link(&server.url(), &d, Some("..\\given.bin")).unwrap().id;
     c.resume(id).unwrap();
     let t = finish(&c, id).await;
-    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("given.bin")), "{t:?}");
+    assert_eq!((t.state, &t.destination), (State::Completed, &d.join("Misc").join("given.bin")), "{t:?}");
     assert_eq!(c.add_link("https://www.youtube.com/playlist?list=PL1", &d, None).unwrap_err(), NEEDS_CURRENT);
 }
 

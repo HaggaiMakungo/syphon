@@ -24,6 +24,9 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct Offer {
     pub name: String,
     pub host: String,
+    pub link: Url,
+    /// Video or audio, whose details are only known once it downloads.
+    pub media: bool,
 }
 
 /// What a request can ask of the app's window.
@@ -174,7 +177,7 @@ impl Receiver {
                     suggested_filename(&link, request.title.as_deref())
                 }
             });
-            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string() };
+            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string(), link, media };
             if !self.desktop.confirm(offer).await {
                 return reply(id, "cancelled", "Download cancelled.");
             }
@@ -193,6 +196,7 @@ impl Receiver {
             youtube_format: request.youtube_format,
             quality_height,
             inspection_id: request.inspection_id,
+            categorize: true,
         
         };
         match coordinator.accept(download) {

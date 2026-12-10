@@ -100,7 +100,7 @@ async fn a_download_is_accepted_and_its_status_follows_it() {
     assert_eq!(reply.task_state.as_deref(), Some("Queued"));
     let id = reply.task_id.unwrap();
     a.coordinator.wait_idle(id).await;
-    assert!(a.folder().join("chosen.bin").exists());
+    assert!(a.folder().join("Misc").join("chosen.bin").exists());
 
     for again in [&status, &download] {
         let reply = a.send(again).await;
@@ -116,7 +116,12 @@ async fn a_download_is_accepted_and_its_status_follows_it() {
 async fn a_suggested_name_is_made_safe() {
     let a = app(true).await;
     let reply = a.send(&a.download(json!({ "suggestedFilename": "CON" }))).await;
-    assert_eq!(a.coordinator.get(reply.task_id.unwrap()).unwrap().destination, a.folder().join("_CON"));
+    assert_eq!(a.coordinator.get(reply.task_id.unwrap()).unwrap().destination, a.folder().join("Misc").join("_CON"));
+}
+
+/// The offer for a plain file at the test server.
+fn offered(app: &App, name: &str) -> Offer {
+    Offer { name: name.into(), host: "127.0.0.1".into(), link: app.server.url().parse().unwrap(), media: false }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -125,7 +130,7 @@ async fn options_wait_for_the_person() {
     let request = declined.download(json!({ "showOptions": true, "title": "Notes" }));
     assert_eq!(said(&declined.send(&request).await), ("cancelled", "Download cancelled."));
     assert!(declined.coordinator.tasks().is_empty());
-    assert_eq!(*declined.window.offers.lock().unwrap(), [Offer { name: "Notes.bin".into(), host: "127.0.0.1".into() }]);
+    assert_eq!(*declined.window.offers.lock().unwrap(), [offered(&declined, "Notes.bin")]);
 
     let accepted = app(true).await;
     let request = accepted.download(json!({ "showOptions": true, "suggestedFilename": "pick.bin" }));
@@ -133,7 +138,7 @@ async fn options_wait_for_the_person() {
     assert_eq!((first.status.as_str(), accepted.coordinator.tasks().len()), ("accepted", 1));
     // A repeat of an accepted request never asks again.
     assert_eq!(accepted.send(&request).await.task_id, first.task_id);
-    assert_eq!(*accepted.window.offers.lock().unwrap(), [Offer { name: "pick.bin".into(), host: "127.0.0.1".into() }]);
+    assert_eq!(*accepted.window.offers.lock().unwrap(), [offered(&accepted, "pick.bin")]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

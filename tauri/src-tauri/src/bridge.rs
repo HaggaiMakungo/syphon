@@ -8,13 +8,14 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, State, Task, TransferOptions};
+use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, Offer, Receiver, State, Task, TransferOptions};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-type Pending = BTreeMap<u64, (Offer, oneshot::Sender<bool>)>;
+/// An offer waiting for its answer, and what its link's headers said once that is known.
+type Pending = BTreeMap<u64, (Offer, oneshot::Sender<bool>, Option<Value>)>;
 
 /// Browser downloads waiting for the person's yes or no, and the way to the window.
 pub struct Offers {
@@ -43,7 +44,7 @@ impl Offers {
     }
 
     fn answer(&self, id: u64, accept: bool) -> Result<(), String> {
-        let (_, waiting) = self.pending().1.remove(&id).ok_or("That request is no longer waiting.")?;
+        let (_, waiting, _) = self.pending().1.remove(&id).ok_or("That request is no longer waiting.")?;
         let _ = waiting.send(accept);
         Ok(())
     }
@@ -51,12 +52,15 @@ impl Offers {
     /// For a page that was not listening yet when an offer was made, in a window that may not have
     /// existed to come forward.
     fn repeat(&self) {
-        let waiting: Vec<(u64, Offer)> = self.pending().1.iter().map(|(id, (offer, _))| (*id, offer.clone())).collect();
+        let waiting: Vec<(u64, Offer, Option<Value>)> = self.pending().1.iter().map(|(id, (offer, _, preview))| (*id, offer.clone(), preview.clone())).collect();
         if !waiting.is_empty() {
             (self.front)();
         }
-        for (id, offer) in waiting {
+        for (id, offer, preview) in waiting {
             self.ask(id, &offer);
+            if let Some(preview) = preview {
+                self.send(preview);
+            }
         }
     }
 }
@@ -84,12 +88,30 @@ impl Desktop for Offers {
                 let mut pending = self.pending();
                 pending.0 += 1;
                 let id = pending.0;
-                pending.1.insert(id, (offer.clone(), answer));
+                pending.1.insert(id, (offer.clone(), answer, None));
                 id
             };
             let _sheet = Waiting(self, id);
             (self.front)();
             self.ask(id, &offer);
+            // The sheet does not wait for this, and an answer drops it.
+            let fill = async {
+                let found = match offer.media {
+                    true => Ok((None, "Video details and final size are resolved when downloading.".to_string())),
+                    false => read_preview(&offer.link, CancellationToken::new()).await.map(|p| (p.bytes, p.message)),
+                };
+                let Ok((bytes, message)) = found else { return };
+                let preview = json!({ "event": "preview", "offer": id, "bytes": bytes, "message": message });
+                if let Some(entry) = self.pending().1.get_mut(&id) {
+                    entry.2 = Some(preview.clone());
+                    self.send(preview);
+                }
+            };
+            let mut answered = std::pin::pin!(answered);
+            tokio::select! {
+                answer = &mut answered => return answer.unwrap_or(false),
+                _ = fill => {}
+            }
             answered.await.unwrap_or(false)
         })
     }
@@ -303,8 +325,11 @@ mod tests {
         (Arc::new(offers), seen, fronts)
     }
 
+    /// A plain download whose server never answers, so no preview arrives during a test.
     fn offer() -> Offer {
-        Offer { name: "<b>.zip".into(), host: "example.com".into() }
+        static SILENT: std::sync::LazyLock<std::net::TcpListener> = std::sync::LazyLock::new(|| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let link = Url::parse(&format!("http://{}/b.zip", SILENT.local_addr().unwrap())).unwrap();
+        Offer { name: "<b>.zip".into(), host: "example.com".into(), link, media: false }
     }
 
     /// A confirm sheet that has been asked for and not yet answered.
@@ -439,7 +464,7 @@ mod tests {
 
         assert_eq!(send(&e, &act("remove")).await["ok"], true);
         assert_eq!(e.rows().as_array().unwrap().len(), 1);
-        assert!(dir.join("downloads").join("file.bin").exists());
+        assert!(dir.join("downloads").join("Misc").join("file.bin").exists());
         e.close().await;
     }
 
@@ -506,6 +531,30 @@ mod tests {
         assert_eq!(send(&e, &line("abc")).await["ok"], false);
         assert_eq!(send(&e, r#"{"cmd":"verify-cancel"}"#).await["ok"], true);
         assert_eq!(serde_json::to_value(c.get(id).unwrap()).unwrap(), before);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_offer_is_filled_in_with_what_the_headers_say() {
+        let server = start(Behavior::new(5000), 0).await;
+        let (offers, seen) = page();
+        let offered = Offer { name: "file.bin".into(), host: "127.0.0.1".into(), link: Url::parse(&server.url()).unwrap(), media: false };
+        let asking = offers.clone();
+        let waiting = tokio::spawn(async move { asking.confirm(offered).await });
+        for _ in 0..500 {
+            if seen.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let said = seen.lock().unwrap().clone();
+        let id = said[0]["offer"].as_u64().unwrap();
+        let preview = json!({ "event": "preview", "offer": id, "bytes": 5000, "message": "Server preview; actual filename, size and resume support are checked when downloading." });
+        assert_eq!(said[1], preview);
+        // A page that connects late is told both again.
+        offers.repeat();
+        assert_eq!(seen.lock().unwrap()[3], preview);
+        offers.answer(id, true).unwrap();
+        assert!(waiting.await.unwrap());
     }
 
     #[tokio::test(flavor = "multi_thread")]

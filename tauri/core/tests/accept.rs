@@ -265,3 +265,29 @@ fn media_names_follow_the_c_sharp_app() {
     assert_eq!(name("https://www.youtube.com/api/timedtext?v=1&lang=fr", Some("srt"), Some("ignored"), None, None), "captions-fr.srt");
     assert_eq!(name("https://www.youtube.com/api/timedtext?v=1", None, None, None, None), "captions-subtitles.vtt");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plain_file_saved_to_the_downloads_folder_is_sorted_by_kind() {
+    let d = temp("sorted");
+    let c = open(&d).await;
+    let server = serve(MB, |_| {}).await;
+    let named = BrowserDownload { filename: Some("report.pdf".into()), categorize: true, ..download(&d, &server.url()) };
+    let task = c.accept(named.clone()).unwrap().task.unwrap();
+    assert_eq!(task.destination, d.join("in").join("Documents").join("report.pdf"));
+    assert!(CATEGORIES.iter().all(|kind| d.join("in").join(kind).is_dir()));
+    assert_eq!(finish(&c, task.id).await.state, State::Completed);
+    // The same request again keeps the record where it is.
+    assert_eq!(c.accept(named).unwrap().task.unwrap().destination, task.destination);
+
+    // A later name from the server stays in the folder chosen when the link was accepted.
+    let renaming = serve(MB, |b| b.disposition = Some("attachment; filename=\"song.mp3\"".into())).await;
+    let task = c.accept(BrowserDownload { categorize: true, ..download(&d, &renaming.url()) }).unwrap().task.unwrap();
+    assert_eq!(finish(&c, task.id).await.destination, d.join("in").join("Misc").join("song.mp3"));
+
+    // Media stays where it was asked to go.
+    let media = BrowserDownload { format: Some("mp3".into()), categorize: true, ..download(&d, &server.url()) };
+    assert_eq!(c.accept(media).unwrap().task.unwrap().destination.parent(), Some(d.join("in").as_path()));
+
+    let pasted = c.add_link(&server.url().replace("file.bin", "photo.png"), &d.join("in"), None).unwrap();
+    assert_eq!(pasted.destination, d.join("in").join("Images").join("photo.png"));
+}
