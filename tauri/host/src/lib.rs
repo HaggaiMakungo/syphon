@@ -1,6 +1,8 @@
 //! Browser handoff protocol: framing, request validation and the reply type.
 //! Mirrors Syphon.BrowserBridge/Protocol.cs and Syphon.Core/DownloadRequestContext.cs rule for rule.
 
+pub mod transport;
+
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use uuid::Uuid;

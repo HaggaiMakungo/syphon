@@ -4,6 +4,8 @@ mod browser;
 mod coordinator;
 mod model;
 mod names;
+#[cfg(windows)]
+mod pipe;
 mod policy;
 mod recovery;
 mod store;
@@ -13,6 +15,8 @@ pub use coordinator::{AcceptError, Acceptance, BrowserDownload, Clock, Coordinat
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use store::{Store, StoreError};
 pub use names::{disposition_filename, free_destination, safe_filename, suggested_filename, url_filename};
+#[cfg(windows)]
+pub use pipe::{default_pipe_name, serve, serve_within, PipeServer};
 pub use policy::{classify, ensure_space, mark_of_the_web, required_space, retry_delay};
 pub use recovery::{assemble, delete_partials, publish, recover, recover_until};
 pub use syphon_engine::{Block, Cookie, RequestContext, Segment};

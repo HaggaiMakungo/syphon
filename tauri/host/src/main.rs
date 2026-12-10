@@ -1,15 +1,13 @@
 //! Chrome/Edge native messaging host. One request in, one reply out, then exit.
 //! Port of Syphon.NativeHost/Program.cs (flow) and BrowserPipeClient (transport).
 
-mod transport;
-
 use serde::Deserialize;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use syphon_host::*;
+use syphon_host::{transport, *};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
