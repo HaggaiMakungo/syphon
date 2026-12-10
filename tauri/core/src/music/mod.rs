@@ -1,6 +1,7 @@
 //! Spotify tracks and collections, ported from `MusicMatching.cs` and the group records of `StoredDownload.cs`.
 //! The records keep the C# names; like C#, an unset member is written as `null`.
 
+mod matching;
 mod spotify;
 
 use reqwest::Url;
@@ -108,4 +109,5 @@ pub fn is_spotify_collection(url: &Url) -> bool {
     is_spotify(url, &["album", "playlist"])
 }
 
+pub use matching::*;
 pub use spotify::Spotify;
