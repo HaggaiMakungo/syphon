@@ -258,7 +258,7 @@ async fn media_and_signed_in_tasks_are_preserved_and_refused() {
     let media = saved(&d, "v.mp4", State::Downloading, |t| {
         t.media_format = Some("mp4".into());
         t.youtube_format = Some("137".into());
-        t.extra.insert("SpotifyTrack".into(), json!({ "Title": "x" }));
+        t.spotify_track = Some(serde_json::from_value(json!({ "Title": "x", "Artist": "y", "DurationMs": 1, "Artwork": "https://i.scdn.co/image/0123456789abcdef" })).unwrap());
     });
     let signed = saved(&d, "s.bin", State::Paused, |t| t.requires_browser_context = true);
     fs::write(d.join(".v.mp4.part"), b"partial").unwrap();

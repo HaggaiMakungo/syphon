@@ -166,7 +166,16 @@ pub struct Task {
     pub diagnostic: Option<String>,
     #[serde(default)]
     pub failure_code: Option<String>,
-    /// Fields this port does not model (Spotify, playlists and the like); kept as they were.
+    #[serde(default)]
+    pub spotify_collection: Option<crate::music::SpotifyCollection>,
+    #[serde(default)]
+    pub youtube_playlist: Option<crate::music::YoutubePlaylistDownload>,
+    /// The person chose this upload for the Spotify track, so its length is not checked.
+    #[serde(default)]
+    pub approved_spotify_version: bool,
+    #[serde(default)]
+    pub spotify_track: Option<crate::music::SpotifyTrack>,
+    /// Fields this port does not model; kept as they were.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

@@ -18,7 +18,8 @@ fn modelled_fields_read_the_csharp_names() {
     assert_eq!(task.etag.as_deref(), Some("\"v1\""));
     assert_eq!(task.segments.len(), 4);
     assert_eq!(task.segments[0].blocks[0].offset, 0);
-    assert!(task.extra.contains_key("SpotifyTrack"));
+    assert_eq!(task.spotify_track.as_ref().unwrap().title, "Fixture");
+    assert!(!task.extra.contains_key("SpotifyTrack"));
 }
 
 #[test]
@@ -91,4 +92,31 @@ fn a_csharp_media_record_round_trips_and_its_inspection_id_is_not_saved() {
     assert_eq!(task.media_duration_seconds, Some(212.0));
     task.media_inspection_id = Some(uuid::Uuid::new_v4());
     assert_eq!(serde_json::to_value(&task).unwrap(), original);
+}
+
+#[test]
+fn a_csharp_collection_record_round_trips() {
+    let text = include_str!("fixtures/csharp-collection-task.json");
+    let original: Value = serde_json::from_str(text).unwrap();
+    let task: Task = serde_json::from_str(text).unwrap();
+    assert!(task.approved_spotify_version);
+    assert_eq!(task.spotify_collection.as_ref().unwrap().unmatched, ["Song B", "Song C"]);
+    assert_eq!(task.spotify_track.as_ref().unwrap().duration_ms, 201_000);
+    assert!(task.youtube_playlist.is_none());
+    assert_eq!(serde_json::to_value(&task).unwrap(), original);
+}
+
+#[test]
+fn spotify_links_are_recognised_like_the_csharp_app() {
+    let url = |text: &str| reqwest::Url::parse(text).unwrap();
+    let id = "0123456789012345678901";
+    assert!(is_spotify_track(&url(&format!("https://open.spotify.com/track/{id}"))));
+    assert!(is_spotify_track(&url(&format!("https://open.spotify.com/track/{id}/?si=x"))));
+    for bad in [format!("http://open.spotify.com/track/{id}"), format!("https://open.spotify.com:8443/track/{id}"),
+        format!("https://u@open.spotify.com/track/{id}"), format!("https://open.spotify.com/track/{}", &id[1..]), format!("https://open.spotify.com/album/{id}")] {
+        assert!(!is_spotify_track(&url(&bad)), "{bad}");
+    }
+    assert!(is_spotify_collection(&url(&format!("https://open.spotify.com/album/{id}"))));
+    assert!(is_spotify_collection(&url(&format!("https://open.spotify.com/playlist/{id}"))));
+    assert!(!is_spotify_collection(&url(&format!("https://open.spotify.com/artist/{id}"))));
 }
