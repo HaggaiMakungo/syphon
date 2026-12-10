@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use syphon_coordinator::{BoxFuture, Coordinator, Desktop, Offer, Receiver, State, TransferOptions};
+use syphon_coordinator::{BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, TransferOptions};
 #[cfg(windows)]
 use syphon_coordinator::serve;
 use uuid::Uuid;
@@ -13,6 +13,9 @@ use uuid::Uuid;
 struct Declines;
 impl Desktop for Declines {
     fn activate(&self) {}
+    fn duplicate(&self, _: DuplicateOffer) -> BoxFuture<'_, Resolution> {
+        Box::pin(async { Resolution::SaveNumbered })
+    }
     fn confirm(&self, _: Offer) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }

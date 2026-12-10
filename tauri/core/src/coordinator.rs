@@ -22,10 +22,12 @@ use inspections::Inspections;
 
 mod accept;
 mod collections;
+mod duplicates;
 mod inspections;
 mod links;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
+pub use duplicates::Duplicate;
 pub use collections::{unique_subfolder, Review, ReviewItem};
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
@@ -706,6 +708,10 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         t.diagnostic = None;
         t.message = "Download complete.".into();
     }).map_err(storage)?;
+    if shared.lock().tasks.get(&id).is_some_and(|t| t.replacement_target.is_some()) {
+        let coordinator = Coordinator { shared: shared.clone() };
+        blocking(move || coordinator.finish_replacement(id)).await?;
+    }
     // The record points at a verified final file; leftover segments are cleanup only.
     for segment in &snapshot(shared)?.segments {
         let _ = std::fs::remove_file(segment_path(&task.part_path, segment.index));
@@ -856,6 +862,10 @@ impl Coordinator {
         }
         let shared = Shared { stopping: CancellationToken::new(), inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() };
         let coordinator = Self { shared: Arc::new(shared) };
+        // A replacement downloaded but not yet swapped in when the app closed.
+        let unfinished: Vec<Uuid> = coordinator.tasks().iter().filter(|t| t.state == State::Completed && t.replacement_target.is_some()).map(|t| t.id).collect();
+        let finishing = coordinator.clone();
+        tokio::task::spawn_blocking(move || unfinished.into_iter().for_each(|id| finishing.finish_replacement(id))).await.map_err(|e| StoreError::Io(e.to_string()))?;
         coordinator.refresh_schedule().await;
         coordinator.follow_schedule();
         Ok(coordinator)
