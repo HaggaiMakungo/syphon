@@ -3445,6 +3445,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

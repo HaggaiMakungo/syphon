@@ -67,7 +67,7 @@ mod windows_impl {
         }
     }
 
-    fn current_user_sid() -> io::Result<String> {
+    pub fn current_user_sid() -> io::Result<String> {
         unsafe {
             let mut token: HANDLE = std::ptr::null_mut();
             if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
