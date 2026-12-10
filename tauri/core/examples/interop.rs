@@ -1,6 +1,6 @@
 // Driver for ci/interop.ps1 and ci/handoff.ps1: one coordinator action per run, reported on stdout.
 //   download <store> <url> <file> [connections] | resume <store> | open <store> | hold <store>
-//   serve <store> <pipe> <downloads>
+//   serve <store> <pipe> <downloads> | site <folder> <port>
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +22,13 @@ impl Desktop for Declines {
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (command, store) = (args[0].as_str(), Path::new(&args[1]));
+    // Serves a folder until killed; there is no store to open.
+    if command == "site" {
+        let port = args[2].parse().expect("port");
+        let _server = syphon_engine::testserver::start(syphon_engine::testserver::Behavior::folder(store.to_path_buf()), port).await;
+        println!("serving");
+        return std::future::pending().await;
+    }
     let mut options = TransferOptions::default();
     if let Some(connections) = args.get(4).and_then(|c| c.parse().ok()) {
         options.maximum_connections_per_file = connections;
