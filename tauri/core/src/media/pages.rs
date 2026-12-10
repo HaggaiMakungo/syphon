@@ -268,7 +268,7 @@ pub fn parse_info(json: &str, youtube: bool) -> Result<MediaInfo, String> {
 }
 
 /// `CommonArguments`, with the extractor limited to YouTube for a YouTube link.
-pub(super) fn common_arguments(url: &Url, node: &Path) -> Vec<String> {
+pub(crate) fn common_arguments(url: &Url, node: &Path) -> Vec<String> {
     let mut args: Vec<String> = ["--ignore-config", "--no-config-locations", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--js-runtimes"].map(String::from).to_vec();
     args.push(format!("node:{}", node.to_string_lossy()));
     args.extend(["--no-cache-dir", "--no-playlist"].map(String::from));

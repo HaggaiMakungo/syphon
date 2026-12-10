@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub use cookies::CookieFile;
 pub use pages::*;
 pub use playlists::*;
-pub(crate) use pages::PLAYLIST_1080;
+pub(crate) use pages::{common_arguments, PLAYLIST_1080};
 pub use streams::*;
 pub use tags::apply_tags;
 pub(crate) use tags::{clean_tag, tags_from_json};
