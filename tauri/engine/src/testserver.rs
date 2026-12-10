@@ -35,10 +35,16 @@ pub struct Behavior {
     /// Sent as the `Content-Disposition` header.
     pub disposition: Option<String>,
     pub content_type: Option<String>,
+    /// Serve the files of this folder by path, with ranges, in place of the made-up content.
+    pub folder: Option<std::path::PathBuf>,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None, folder: None }
+    }
+
+    pub fn folder(folder: std::path::PathBuf) -> Self {
+        Self { folder: Some(folder), ..Self::new(0) }
     }
 }
 
@@ -142,6 +148,10 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
         return Ok(());
     }
 
+    if let Some(folder) = &b.folder {
+        return serve_file(stream, folder, &text, range.as_deref(), b.chunk_delay, &served).await;
+    }
+
     let (status, from, to) = match parsed {
         Some((a, z)) if b.ranges => {
             if total_invalid(a, z, b.total) {
@@ -227,6 +237,45 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     stream.flush().await?;
     stream.shutdown().await?;
     // Lingering close: wait for the client to finish reading so Windows never resets with unread data in flight.
+    let mut sink = [0u8; 64];
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut sink)).await;
+    Ok(())
+}
+
+async fn serve_file(mut stream: TcpStream, folder: &std::path::Path, head: &str, range: Option<&str>, delay: Option<std::time::Duration>, served: &AtomicU64) -> std::io::Result<()> {
+    let target = head.split(' ').nth(1).unwrap_or("/");
+    let name = target.split('?').next().unwrap_or_default().trim_start_matches('/');
+    let safe = !name.contains("..") && !name.contains(['\\', ':']);
+    let Some(content) = safe.then(|| std::fs::read(folder.join(name)).ok()).flatten() else {
+        return stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+    };
+    let total = content.len() as u64;
+    let asked = range.and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.split_once('-')).and_then(|(a, z)| {
+        let z = if z.is_empty() { total.saturating_sub(1) } else { z.parse::<u64>().ok()?.min(total.saturating_sub(1)) };
+        Some((a.parse::<u64>().ok()?, z))
+    });
+    let asked = asked.filter(|(a, z)| *a < total && a <= z);
+    let (from, to) = asked.unwrap_or((0, total.saturating_sub(1)));
+    let length = if total == 0 { 0 } else { to - from + 1 };
+    let kind = match name.rsplit('.').next().unwrap_or_default() {
+        "m3u8" => "application/vnd.apple.mpegurl",
+        "mpd" => "application/dash+xml",
+        "ts" => "video/mp2t",
+        "mp4" => "video/mp4",
+        "vtt" => "text/vtt",
+        _ => "application/octet-stream",
+    };
+    let status = if asked.is_some() { format!("206 Partial Content\r\nContent-Range: bytes {from}-{to}/{total}") } else { "200 OK".into() };
+    stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nAccept-Ranges: bytes\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+    let body = content.get(from as usize..(from + length) as usize).unwrap_or_default();
+    for (at, chunk) in body.chunks(16 * 1024).enumerate() {
+        if let Some(delay) = delay.filter(|_| at > 0) {
+            tokio::time::sleep(delay).await;
+        }
+        stream.write_all(chunk).await?;
+        served.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+    }
+    stream.shutdown().await?;
     let mut sink = [0u8; 64];
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut sink)).await;
     Ok(())

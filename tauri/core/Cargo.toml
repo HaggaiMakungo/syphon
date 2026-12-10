@@ -21,6 +21,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt"
 chrono = { version = "0.4.38", default-features = false, features = ["clock"] }
 fs4 = "0.13"
 reqwest = { version = "0.13", default-features = false }
+quick-xml = "0.42"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects"] }
