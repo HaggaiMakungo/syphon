@@ -1,10 +1,14 @@
-//! `TransferMediaAsync` for downloads FFmpeg can fetch by itself. It leaves the finished part file
-//! hashed, for the same publication as any other download.
+//! `TransferMediaAsync`: FFmpeg for media it can fetch by itself, yt-dlp for video pages and
+//! signed-in media. Either leaves the finished part file hashed, for the same publication as any
+//! other download.
 
-use super::{blocking, cancelled, Shared, GONE, NEEDS_CURRENT_APP};
+use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
-    apply_tags, convert_args, display_tier, estimate_audio_bytes, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration, probe_stream, run, Conversion, Lookup, MediaChoice, MediaInfo, Tool,
+    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
+    placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
+use crate::names::{free_destination, safe_filename};
+use crate::policy::ensure_space;
 use crate::{State, Task};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
@@ -13,12 +17,13 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use syphon_engine::{Block, DownloadError, Failure};
+use syphon_engine::{Block, DownloadError, Failure, RequestContext};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// A media job at most this long.
 const LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
+const PLAYLIST_1080: &str = "syphon-max-1080";
 const SELECTED_GONE: &str = "The selected stream is no longer available. Open the media menu and choose again.";
 const BLOCK: usize = 1024 * 1024;
 
@@ -26,9 +31,12 @@ fn failed(message: impl Into<String>) -> DownloadError {
     DownloadError::new(Failure::MediaTool, message)
 }
 
-/// Whether only yt-dlp can fetch this: `PageVideoTools.RequiresExtractor`.
-fn requires_extractor(task: &Task, format: &str, url: &Url) -> bool {
-    !is_caption_format(format) && (is_known_video_page(url) || task.youtube_format.is_some() || task.video_stream.is_none() && task.audio_stream.is_none() && is_page_candidate(url))
+/// Whether only yt-dlp can fetch this: `PageVideoTools.RequiresExtractor`. Its partial files can
+/// be carried on with.
+pub(super) fn requires_extractor(task: &Task) -> bool {
+    let Some(format) = task.media_format.as_deref() else { return false };
+    let Ok(url) = Url::parse(&task.url) else { return false };
+    !is_caption_format(format) && (is_known_video_page(&url) || task.youtube_format.is_some() || task.video_stream.is_none() && task.audio_stream.is_none() && is_page_candidate(&url))
 }
 
 /// `PreparedChoice`: the quality of an inspection that the task asked for.
@@ -47,25 +55,45 @@ fn chosen<'a>(task: &Task, format: &str, info: &'a MediaInfo) -> Option<&'a Medi
     }
 }
 
+/// What FFmpeg or yt-dlp has said so far.
 #[derive(Default)]
 struct Progress {
     bytes: u64,
+    /// The count last read, which starts again when yt-dlp moves from video to audio.
+    previous: u64,
+    stage: Option<&'static str>,
     started: Option<Instant>,
     changed: Option<Instant>,
 }
 
 impl Progress {
-    /// Reads one of FFmpeg's `-progress` lines.
+    /// Reads one of FFmpeg's `-progress` lines, or one of the yt-dlp templates.
     fn line(&mut self, line: &str) {
+        if line == "phase=finishing" {
+            self.stage = Some("Finishing output");
+        } else if let Some((video, audio)) = line.strip_prefix("track=").and_then(|v| v.split_once('|')) {
+            self.stage = Some(if video == "none" {
+                "Downloading audio"
+            } else if audio == "none" {
+                "Downloading video"
+            } else {
+                "Downloading media"
+            });
+        }
         let Some(bytes) = line.strip_prefix("total_size=").and_then(|v| v.parse::<u64>().ok()) else { return };
-        if bytes > self.bytes {
-            self.bytes = bytes;
+        let added = bytes.checked_sub(self.previous).unwrap_or(bytes);
+        self.previous = bytes;
+        if added > 0 {
+            self.bytes = self.bytes.saturating_add(added);
             self.started.get_or_insert_with(Instant::now);
             self.changed = Some(Instant::now());
         }
     }
 
     fn rate(&self) -> f64 {
+        if self.stage == Some("Finishing output") {
+            return 0.0;
+        }
         match (self.started, self.changed) {
             (Some(started), Some(changed)) if changed.elapsed() < Duration::from_secs(2) => self.bytes as f64 / started.elapsed().as_secs_f64().max(0.25),
             _ => 0.0,
@@ -113,15 +141,15 @@ impl Job<'_> {
 }
 
 fn report(job: &Job, progress: &Mutex<Progress>) {
-    let (bytes, rate) = {
+    let (bytes, rate, stage) = {
         let progress = progress.lock().unwrap_or_else(|e| e.into_inner());
-        (progress.bytes, progress.rate())
+        (progress.bytes, progress.rate(), progress.stage.or((progress.bytes > 0).then_some("Downloading media")))
     };
-    if bytes > 0 {
+    if let Some(stage) = stage {
         job.show(|t| {
             (t.received, t.bytes_per_second) = (bytes, rate);
             if t.state == State::Downloading {
-                t.message = "Downloading media…".into();
+                t.message = format!("{stage}…");
             }
         });
     }
@@ -178,10 +206,15 @@ async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conv
     }
     let args = convert_args(&selected, url, &task.part_path).map_err(failed)?;
     let program = lookup.find(Tool::Ffmpeg).map_err(failed)?;
+    watch(job, &program, Tool::Ffmpeg, &args, cancel).await.map_err(|e| e.into_download_error())
+}
+
+/// Runs FFmpeg or yt-dlp, showing its progress four times a second.
+async fn watch(job: &Job<'_>, program: &Path, tool: Tool, args: &[String], cancel: &CancellationToken) -> Result<(), MediaError> {
     let progress = Arc::new(Mutex::new(Progress::default()));
     let reading = progress.clone();
     let lines = Box::new(move |line: &str| reading.lock().unwrap_or_else(|e| e.into_inner()).line(line));
-    let running = run(&program, Tool::Ffmpeg, &args, Some(lines), cancel, LIMIT);
+    let running = run(program, tool, args, Some(lines), cancel, LIMIT);
     tokio::pin!(running);
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let outcome = loop {
@@ -191,26 +224,110 @@ async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conv
         }
     };
     job.show(|t| t.bytes_per_second = 0.0);
-    outcome.map(drop).map_err(|e| e.into_download_error())
+    outcome.map(drop)
+}
+
+impl Job<'_> {
+    /// `ApplyVideoTitle`: a name that is still the placeholder becomes the video's title. A name
+    /// the person chose stays.
+    fn name_after(&self, title: Option<&str>, url: &Url) -> Result<(), DownloadError> {
+        let Some(title) = title.filter(|t| !t.trim().is_empty()) else { return Ok(()) };
+        let storage = |reason: String| DownloadError::new(Failure::FileSystem, reason);
+        let mut inner = self.shared.lock();
+        let task = inner.tasks.get(&self.id).ok_or_else(|| storage(GONE.into()))?;
+        let format = task.media_format.as_deref().unwrap_or_default();
+        let quality = task.youtube_format.as_deref().map(|q| format!("-{q}")).unwrap_or_default();
+        let placeholder = placeholder_stem(url) + &quality;
+        let current = task.destination.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        let numbered = current.strip_prefix(&format!("{placeholder} (")).and_then(|rest| rest.strip_suffix(')')).is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2));
+        let chosen = task.extra.get("PreserveFilename").is_some_and(|v| *v == true);
+        if chosen || current != placeholder && !numbered {
+            return Ok(());
+        }
+        let folder = task.destination.parent().ok_or_else(|| storage("Choose a destination filename.".into()))?;
+        let destination = free_destination(folder, &safe_filename(&format!("{title}.{format}")), &inner.destinations_besides(self.id)).map_err(storage)?;
+        inner.change(self.id, |t| t.destination = destination).map_err(storage)?;
+        drop(inner);
+        self.shared.notify();
+        Ok(())
+    }
+}
+
+/// The yt-dlp branch: `YoutubeTools.DownloadAsync`.
+#[allow(clippy::too_many_arguments)]
+async fn extract(
+    job: &Job<'_>,
+    lookup: &Lookup,
+    task: &Task,
+    url: &Url,
+    context: Option<&RequestContext>,
+    prepared: Option<MediaInfo>,
+    protect: bool,
+    tags: &mut Option<BTreeMap<String, String>>,
+    cancel: &CancellationToken,
+) -> Result<(), DownloadError> {
+    let format = task.media_format.as_deref().unwrap_or_default();
+    let page = canonical_url(url).map_err(failed)?;
+    let info = match prepared {
+        Some(info) if context.is_none() => info,
+        _ => inspect_page(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?,
+    };
+    let quality = task.youtube_format.as_deref();
+    let offered = |id: &str| info.available_video_formats.iter().flatten().any(|f| f == id) || info.qualities.iter().any(|q| q.youtube_format.as_deref() == Some(id));
+    if quality.is_some_and(|id| id != PLAYLIST_1080 && !offered(id)) {
+        return Err(failed("That video quality is no longer available. Refresh the video menu and choose again."));
+    }
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
+    let size = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id))).and_then(|q| q.estimated_bytes);
+    if let Some(size) = size.and_then(|s| u64::try_from(s).ok()).filter(|_| protect) {
+        ensure_space(&task.part_path, size.saturating_mul(3))?;
+    }
+    *tags = info.tags.clone();
+    job.name_after(info.title.as_deref(), &page)?;
+    job.duration(info.duration);
+    if format != "mp4" {
+        job.estimate(estimate_audio_bytes(format, info.duration, true), "Duration and target audio bitrate.");
+    } else {
+        job.estimate(size, "Selected video and audio metadata; final container size may differ.");
+    }
+
+    let node = lookup.find(Tool::Node).map_err(failed)?;
+    let ffmpeg = lookup.find(Tool::Ffmpeg).map_err(failed)?;
+    let program = lookup.find(Tool::YtDlp).map_err(failed)?;
+    let jar = context.map(CookieFile::new).transpose().map_err(|_| failed("The browser sign-in could not be prepared."))?;
+    let args = download_args(&PageDownload { url: &page, format, quality, part: &task.part_path, node: &node, ffmpeg: &ffmpeg, context, cookies: jar.as_ref().map(CookieFile::path) }).map_err(failed)?;
+    // A failed or stopped run keeps its partial files, for yt-dlp to carry on with.
+    watch(job, &program, Tool::YtDlp, &args, cancel).await.map_err(|e| e.into_download_error())?;
+    drop(jar);
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
+    let output = download_output(&task.part_path, format);
+    if !output.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return Err(failed("Video processing did not produce the requested output."));
+    }
+    std::fs::rename(&output, &task.part_path)?;
+    // Whatever else yt-dlp left is only clutter now.
+    let _ = cleanup_partials(&task.part_path);
+    Ok(())
 }
 
 pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> Result<(), DownloadError> {
     let storage = |reason: &str| DownloadError::new(Failure::FileSystem, reason);
     let job = Job { shared, id };
-    let (task, lookup, signed_in, tagging, mut prepared) = {
+    let (task, lookup, context, tagging, protect, mut prepared) = {
         let inner = shared.lock();
         let task = inner.tasks.get(&id).ok_or_else(|| storage(GONE))?.clone();
         let url = Url::parse(&task.url).map_err(|_| failed("This media source could not be inspected."))?;
         let prepared = task.media_inspection_id.and_then(|key| inner.inspections.get(key, &url, Instant::now()));
-        (task, inner.tools.clone(), inner.contexts.contains_key(&id), inner.options.media_metadata_enabled, prepared)
+        (task, inner.tools.clone(), inner.contexts.get(&id).cloned(), inner.options.media_metadata_enabled, inner.options.disk_space_protection_enabled, prepared)
     };
     let url = Url::parse(&task.url).map_err(|_| failed("This media source could not be inspected."))?;
     let format = task.media_format.clone().unwrap_or_default();
     let audio_only = format != "mp4" && !is_caption_format(&format);
-    // Video pages and signed-in media need yt-dlp, which comes with the next step of the port.
-    if signed_in || requires_extractor(&task, &format, &url) {
-        return Err(failed(NEEDS_CURRENT_APP));
-    }
+    let extractor = context.is_some() || requires_extractor(&task);
 
     let mut choice = prepared.as_ref().and_then(|info| chosen(&task, &format, info)).cloned();
     let usable = audio_only && prepared.as_ref().is_some_and(|info| info.has_audio) || choice.is_some();
@@ -241,7 +358,7 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
 
     let selected_estimate = |info: &MediaInfo, choice: &Option<MediaChoice>| {
         if audio_only {
-            estimate_audio_bytes(&format, info.duration, false)
+            estimate_audio_bytes(&format, info.duration, extractor)
         } else {
             choice.as_ref().and_then(|c| c.estimated_bytes)
         }
@@ -251,7 +368,7 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
         job.duration(info.duration);
         job.estimate(selected_estimate(info, &choice), "Selected video and audio metadata; final container size may differ.");
         tags = info.tags.clone();
-    } else if task.media_inspection_id.is_some() {
+    } else if !extractor && task.media_inspection_id.is_some() {
         let refreshed = probe_stream(&lookup, &url, true, cancel).await.map_err(|e| e.into_download_error())?;
         choice = chosen(&task, &format, &refreshed).cloned();
         if audio_only && !refreshed.has_audio || !audio_only && choice.is_none() {
@@ -262,11 +379,15 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
         tags = refreshed.tags.clone();
         prepared = Some(refreshed);
     }
-    let mut selected = Conversion { format: format.clone(), video_stream: task.video_stream, audio_stream: task.audio_stream };
-    if let (Some(_), Some(choice)) = (&prepared, &choice) {
-        (selected.video_stream, selected.audio_stream) = (Some(choice.video_stream), choice.audio_stream);
+    if extractor {
+        extract(&job, &lookup, &task, &url, context.as_deref(), prepared, protect, &mut tags, cancel).await?;
+    } else {
+        let mut selected = Conversion { format: format.clone(), video_stream: task.video_stream, audio_stream: task.audio_stream };
+        if let (Some(_), Some(choice)) = (&prepared, &choice) {
+            (selected.video_stream, selected.audio_stream) = (Some(choice.video_stream), choice.audio_stream);
+        }
+        convert(&job, &lookup, &task, selected, &url, &mut tags, cancel).await?;
     }
-    convert(&job, &lookup, &task, selected, &url, &mut tags, cancel).await?;
     if cancel.is_cancelled() {
         return Err(cancelled());
     }

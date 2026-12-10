@@ -152,7 +152,8 @@ fn engine_options(options: &TransferOptions, task: &Task, limiter: Arc<Limiter>)
 }
 
 fn can_retain_progress(task: &Task) -> bool {
-    task.sha256.is_some() || (task.total.is_some() && task.etag.is_some())
+    // yt-dlp carries on from its own partial files.
+    media::requires_extractor(task) || task.sha256.is_some() || (task.total.is_some() && task.etag.is_some())
 }
 
 impl Inner {
@@ -887,6 +888,10 @@ impl Coordinator {
         let destination = free_destination(&folder, &provisional, &inner.destinations_besides(Uuid::nil()))?;
         let mut task = new_task(&parsed, &destination)?;
         task.resolve_filename_from_response = chosen.is_none() && !media;
+        // A video page is renamed to its title unless the person chose the name.
+        if chosen.is_some() && media {
+            task.extra.insert("PreserveFilename".into(), Value::Bool(true));
+        }
         task.media_format = media.then(|| "mp4".into());
         let id = task.id;
         inner.set(task)?;

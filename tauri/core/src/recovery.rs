@@ -116,6 +116,9 @@ fn delete_segments(task: &Task) -> io::Result<()> {
 /// Deletes only this task's unfinished files, never its destination.
 pub fn delete_partials(task: &Task) -> io::Result<()> {
     delete(&task.part_path)?;
+    if task.media_format.is_some() {
+        crate::media::cleanup_partials(&task.part_path)?;
+    }
     delete_segments(task)
 }
 

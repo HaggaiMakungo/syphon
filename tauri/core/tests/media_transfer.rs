@@ -177,3 +177,203 @@ async fn an_interrupted_media_download_reopens_as_paused_with_nothing_saved() {
     let t = open(&dir).await.get(id).unwrap();
     assert_eq!((t.state, t.received, t.committed, t.total, t.restart_required), (State::Paused, 0, 0, None, false), "{t:?}");
 }
+
+/// A stand-in yt-dlp and node beside the real FFmpeg and FFprobe.
+struct Fake {
+    dir: PathBuf,
+    title: String,
+}
+
+impl Fake {
+    fn new(title: &str, download: serde_json::Value) -> Self {
+        let dir = temp("fake");
+        for name in ["yt-dlp.exe", "node.exe"] {
+            fs::copy(env!("CARGO_BIN_EXE_fake-media-tool"), dir.join(name)).unwrap();
+        }
+        let fake = Self { dir, title: title.into() };
+        fake.script(download);
+        fake
+    }
+
+    fn script(&self, download: serde_json::Value) {
+        let info = serde_json::json!({ "title": self.title, "duration": 10, "formats": [
+            { "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920, "filesize": 5000 }] });
+        fs::write(self.dir.join("fake.json"), serde_json::json!({ "stdout": info.to_string(), "download": download }).to_string()).unwrap();
+    }
+
+    fn lookup(&self) -> Lookup {
+        Lookup { directory: Some(self.dir.clone()), ..Lookup::from_environment() }
+    }
+
+    fn downloads(&self) -> Vec<Vec<String>> {
+        let calls = fs::read_to_string(self.dir.join("calls.jsonl")).unwrap_or_default();
+        calls.lines().map(|l| serde_json::from_str::<Vec<String>>(l).unwrap()).filter(|a| a.iter().any(|a| a == "--output")).collect()
+    }
+
+    async fn open(&self, name: &str, options: TransferOptions) -> (PathBuf, Coordinator) {
+        let dir = temp(name);
+        let c = Coordinator::open(&dir.join("store"), options).await.unwrap();
+        c.use_media_tools(self.lookup());
+        (dir, c)
+    }
+}
+
+fn mp4() -> serde_json::Value {
+    serde_json::json!({ "write": { "ext": "mp4", "bytes": 3000 } })
+}
+
+const VIDEO: &str = "https://youtu.be/dQw4w9WgXcQ";
+
+async fn run_link(c: &Coordinator, folder: &Path, name: Option<&str>) -> Task {
+    let id = c.add_link(VIDEO, folder, name).unwrap().id;
+    c.resume(id).unwrap();
+    c.wait_idle(id).await;
+    c.get(id).unwrap()
+}
+
+/// Waits until the fake has written its part file and is sleeping.
+async fn downloading(c: &Coordinator, id: Uuid, format: &str) -> PathBuf {
+    let part = c.get(id).unwrap().part_path;
+    let scratch = syphon_coordinator::media::download_output(&part, format);
+    for _ in 0..500 {
+        if scratch.metadata().is_ok_and(|m| m.len() > 0) {
+            return scratch;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{:?}", c.get(id));
+}
+
+fn running(pid_file: &Path) -> bool {
+    let pid = fs::read_to_string(pid_file).unwrap().trim().to_string();
+    let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).contains(&pid)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_page_is_saved_under_its_title() {
+    let fake = Fake::new("Lecture: 1/2", mp4());
+    let (dir, c) = fake.open("title", TransferOptions::default()).await;
+    let folder = dir.join("in");
+    let t = run_link(&c, &folder, None).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &folder.join("Lecture_ 1_2.mp4")), "{t:?}");
+    assert_eq!(fs::read(&t.destination).unwrap(), vec![1_u8; 3000]);
+    assert_eq!(t.media_duration_seconds, Some(10.0));
+    let second = run_link(&c, &folder, None).await;
+    assert_eq!(second.destination, folder.join("Lecture_ 1_2 (2).mp4"), "{second:?}");
+    let chosen = run_link(&c, &folder, Some("mine.mp4")).await;
+    assert_eq!((chosen.state, chosen.destination), (State::Completed, folder.join("mine.mp4")));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 3, "scratch files were left");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hostile_title_stays_a_short_name_in_the_folder() {
+    let fake = Fake::new(&format!("a\t..\\{}", "x".repeat(600)), mp4());
+    let (dir, c) = fake.open("hostile", TransferOptions::default()).await;
+    let t = run_link(&c, &dir.join("in"), None).await;
+    let name = t.destination.file_name().unwrap().to_str().unwrap();
+    assert_eq!((t.state, t.destination.parent()), (State::Completed, Some(dir.join("in").as_path())), "{t:?}");
+    assert!(name.len() < 120 && name.ends_with(".mp4") && !name.contains(['\t', '\\']), "{name}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn audio_is_extracted_and_restarting_byte_counts_keep_adding() {
+    let lines = serde_json::json!(["track=none|mp4a", "total_size=100", "total_size=200", "total_size=50", "total_size=NA"]);
+    let fake = Fake::new("Song", serde_json::json!({ "lines": lines, "write": { "ext": "mp3", "bytes": 10 }, "sleep_ms": 2000 }));
+    let (dir, c) = fake.open("audio", TransferOptions::default()).await;
+    let id = c.accept(BrowserDownload { request_id: Uuid::new_v4(), url: VIDEO.into(), folder: dir.join("in"), format: Some("mp3".into()), ..Default::default() }).unwrap().task_id;
+    downloading(&c, id, "mp3").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let t = c.get(id).unwrap();
+    assert_eq!((t.received, t.message.as_str()), (250, "Downloading audio…"), "{t:?}");
+    c.wait_idle(id).await;
+    let t = c.get(id).unwrap();
+    assert_eq!((t.state, t.destination, t.received), (State::Completed, dir.join("in").join("Song.mp3"), 10));
+    assert!(fake.downloads()[0].join(" ").contains("--extract-audio --audio-format mp3 --audio-quality 192K"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_keeps_the_partial_and_remove_deletes_it() {
+    let sleeping = serde_json::json!({ "write": { "ext": "mp4", "bytes": 3000 }, "sleep_ms": 60000, "lines": ["total_size=9"] });
+    let fake = Fake::new("A talk", sleeping.clone());
+    let (dir, c) = fake.open("partial", TransferOptions::default()).await;
+    let id = c.add_link(VIDEO, &dir.join("in"), None).unwrap().id;
+    c.resume(id).unwrap();
+    let scratch = downloading(&c, id, "mp4").await;
+    c.pause(id, false).await;
+    let t = c.get(id).unwrap();
+    assert_eq!((t.state, t.message.as_str(), t.restart_required), (State::Paused, "Paused. Progress saved.", false), "{t:?}");
+    assert!(!running(&fake.dir.join("pid.txt")) && scratch.exists());
+
+    fake.script(mp4());
+    c.resume(id).unwrap();
+    c.wait_idle(id).await;
+    assert_eq!(c.get(id).unwrap().state, State::Completed, "{:?}", c.get(id));
+    assert!(fake.downloads().last().unwrap().contains(&"--continue".to_string()));
+    assert!(!scratch.exists());
+
+    fake.script(sleeping);
+    let id = c.add_link(VIDEO, &dir.join("in"), None).unwrap().id;
+    c.resume(id).unwrap();
+    let scratch = downloading(&c, id, "mp4").await;
+    c.pause(id, false).await;
+    let destination = c.get(id).unwrap().destination;
+    fs::write(&destination, b"mine").unwrap();
+    c.remove(id, true).await.unwrap();
+    assert!(!scratch.exists());
+    assert_eq!(fs::read(&destination).unwrap(), b"mine");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_sign_in_reaches_yt_dlp_in_a_file_that_is_always_removed() {
+    let page = "https://example.com/watch";
+    let cookie = Cookie { name: "session".into(), value: "topsecretvalue".into(), domain: "example.com".into(), path: "/".into(), secure: true, host_only: true, expires: None };
+    let fake = Fake::new("Private", mp4());
+    let (dir, c) = fake.open("signed", TransferOptions::default()).await;
+    let signed = || BrowserDownload {
+        request_id: Uuid::new_v4(),
+        url: page.into(),
+        folder: dir.join("in"),
+        format: Some("mp4".into()),
+        context: Some(RequestContext { url: page.into(), referrer: None, user_agent: None, cookies: vec![cookie.clone()] }),
+        ..Default::default()
+    };
+    let jar = || {
+        let args = fake.downloads().last().unwrap().clone();
+        assert!(!args.join(" ").contains("topsecret"));
+        PathBuf::from(&args[args.iter().position(|a| a == "--cookies").unwrap() + 1])
+    };
+    let t = finish(&c, signed()).await;
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    assert!(!jar().exists() && !jar().parent().unwrap().exists());
+
+    fake.script(serde_json::json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 }));
+    let t = finish(&c, signed()).await;
+    assert_eq!((t.state, t.failure_code.as_deref(), t.retry_count), (State::Failed, Some("account-required"), 0), "{t:?}");
+    assert!(t.message.starts_with("The source requires sign-in"), "{t:?}");
+    assert!(!jar().exists());
+
+    fake.script(serde_json::json!({ "write": { "ext": "mp4", "bytes": 3 }, "sleep_ms": 60000 }));
+    let id = c.accept(signed()).unwrap().task_id;
+    downloading(&c, id, "mp4").await;
+    assert!(jar().exists());
+    c.pause(id, false).await;
+    assert!(!jar().exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn failures_from_yt_dlp_are_retried_only_when_temporary() {
+    let fake = Fake::new("Busy", serde_json::json!({ "stderr": "ERROR: HTTP Error 503", "exit": 1 }));
+    let options = TransferOptions { maximum_retries: 1, retry_base_delay: Duration::from_millis(10), ..Default::default() };
+    let (dir, c) = fake.open("retried", options).await;
+    let t = run_link(&c, &dir.join("in"), None).await;
+    assert_eq!((t.state, t.retry_count, fake.downloads().len()), (State::Failed, 1, 2), "{t:?}");
+
+    fake.script(serde_json::json!({}));
+    let t = run_link(&c, &dir.join("in"), None).await;
+    assert_eq!(t.message, "Video processing did not produce the requested output.");
+
+    let gone = BrowserDownload { request_id: Uuid::new_v4(), url: VIDEO.into(), folder: dir.join("in"), youtube_format: Some("999".into()), ..Default::default() };
+    let t = finish(&c, gone).await;
+    assert_eq!(t.message, "That video quality is no longer available. Refresh the video menu and choose again.");
+}
