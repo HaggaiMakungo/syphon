@@ -16,7 +16,7 @@ pub use playlists::*;
 pub(crate) use pages::PLAYLIST_1080;
 pub use streams::*;
 pub use tags::apply_tags;
-pub(crate) use tags::tags_from_json;
+pub(crate) use tags::{clean_tag, tags_from_json};
 pub use tools::{run, Classifier, Lookup, MediaError, Tool};
 
 /// One offered quality. Serialised as the C# app writes it for the extension's menu.
