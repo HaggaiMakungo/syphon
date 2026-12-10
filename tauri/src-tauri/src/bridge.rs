@@ -3,6 +3,7 @@
 //!   out: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
 //! and, unasked: confirm (a browser download to allow), dismiss, notice.
 
+use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -98,6 +99,7 @@ pub struct Engine {
     coordinator: Result<Coordinator, String>,
     downloads: PathBuf,
     offers: Arc<Offers>,
+    sheets: Sheets,
     /// Something the person should know, such as browser handoff being off.
     pub notice: Option<String>,
 }
@@ -105,7 +107,7 @@ pub struct Engine {
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
-        Self { coordinator, downloads, offers, notice: None }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), notice: None }
     }
 
     /// What answers the browser's requests.
@@ -119,7 +121,7 @@ impl Engine {
 
     /// The list the page shows.
     pub fn rows(&self) -> Value {
-        self.coordinator().map_or_else(|_| json!([]), |c| c.tasks().iter().map(row).collect())
+        self.coordinator().map_or_else(|_| json!([]), |c| rows(&c.tasks()))
     }
 
     /// Answers one message from the page.
@@ -152,27 +154,61 @@ impl Engine {
         }
         let coordinator = self.coordinator()?;
         let task = || message["task"].as_str().and_then(|t| Uuid::parse_str(t).ok()).ok_or_else(|| "That download is no longer in the list.".to_string());
+        let text = |name: &str| message[name].as_str().unwrap_or_default();
+        let collection = || Uuid::parse_str(text("collection")).map_err(|_| "That collection is no longer in the list.".to_string());
+        // A group's row stands for all its members.
+        let tasks = || task().map(|id| members(&coordinator.tasks(), id));
         Ok(match message["cmd"].as_str() {
             Some("list") => self.rows(),
             Some("add") => {
                 let url = message["url"].as_str().and_then(|u| Url::parse(u.trim()).ok()).ok_or("Paste a full link.")?;
+                if opens_sheet(&url) {
+                    return Ok(json!({ "sheet": url.as_str() }));
+                }
                 let id = coordinator.add_link(url.as_str(), &self.downloads, message["name"].as_str())?.id;
                 coordinator.resume(id)?;
                 coordinator.get(id).as_ref().map(row).unwrap_or_default()
             }
             Some("pause") => {
-                coordinator.pause(task()?, false).await;
+                for id in tasks()? {
+                    coordinator.pause(id, false).await;
+                }
                 Value::Null
             }
             Some("resume") => {
-                coordinator.resume(task()?)?;
+                for id in tasks()? {
+                    coordinator.resume(id)?;
+                }
                 Value::Null
             }
-            Some("retry") => coordinator.retry_failed(task()?)?.into(),
+            Some("retry") => {
+                let mut retried = false;
+                for id in tasks()? {
+                    retried |= coordinator.retry_failed(id)?;
+                }
+                retried.into()
+            }
             Some("remove") => {
-                coordinator.remove(task()?, false).await?;
+                for id in tasks()? {
+                    coordinator.remove(id, false).await?;
+                }
                 Value::Null
             }
+            Some("collection-load") => self.sheets.load(text("url")).await?,
+            Some("collection-queue") => {
+                let keys: Vec<String> = message["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect();
+                let say = |status: String| self.offers.send(json!({ "event": "sheet-status", "text": status }));
+                self.sheets.queue(coordinator, &self.downloads, text("url"), text("format"), &keys, say).await?;
+                Value::Null
+            }
+            Some("collection-cancel") => {
+                self.sheets.cancel();
+                Value::Null
+            }
+            Some("review") => self.sheets.review(coordinator, collection()?).await,
+            Some("review-search") => self.sheets.search(text("query"), message["durationMs"].as_i64().and_then(|ms| i32::try_from(ms).ok())).await?,
+            Some("review-use") => self.sheets.use_video(coordinator, collection()?, text("item"), text("url")).await?,
+            Some("review-skip") => self.sheets.skip(coordinator, collection()?, text("item")).await?,
             _ => return Err("Unknown command.".into()),
         })
     }
@@ -185,7 +221,7 @@ impl Engine {
     }
 }
 
-fn row(task: &Task) -> Value {
+pub(crate) fn row(task: &Task) -> Value {
     json!({
         "id": task.id,
         "name": task.destination.file_name().map(|n| n.to_string_lossy()),
@@ -204,10 +240,11 @@ fn row(task: &Task) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sheets::candidate_rows;
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use syphon_coordinator::{Coordinator, State, TransferOptions};
+    use syphon_coordinator::{Candidate, Coordinator, SpotifyCollection, State, TransferOptions, YoutubePlaylistDownload};
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("syphon-app-{name}-{}", Uuid::new_v4().simple()));
@@ -386,5 +423,71 @@ mod tests {
         assert_eq!(reply["ok"], false);
         assert!(!reply["error"].as_str().unwrap().is_empty());
         held.close().await;
+    }
+
+    fn member(group: &SpotifyCollection, name: &str, state: State) -> Task {
+        let mut task: Task = serde_json::from_value(json!({ "Id": Uuid::new_v4(), "Url": "https://www.youtube.com/watch?v=abcdefghijk", "Destination": format!("C:\\music\\Mix\\{name}.mp3"), "PartPath": ".x.part" })).unwrap();
+        (task.state, task.spotify_collection) = (state, Some(group.clone()));
+        task
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_collection_link_opens_a_sheet_and_adds_nothing() {
+        let e = engine(&temp("sheet")).await;
+        for link in ["https://open.spotify.com/album/2222222222222222222222", "https://open.spotify.com/track/1111111111111111111111", "https://www.youtube.com/playlist?list=PL1234567890"] {
+            let reply = send(&e, &json!({ "id": 1, "cmd": "add", "url": link }).to_string()).await;
+            assert_eq!(reply, json!({ "id": 1, "ok": true, "result": { "sheet": link } }));
+        }
+        assert_eq!(e.rows(), json!([]));
+        assert_eq!(send(&e, r#"{"cmd":"collection-cancel"}"#).await["ok"], true);
+    }
+
+    #[test]
+    fn a_collections_tracks_share_one_row() {
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "<img src=x>".into(), track_count: 4, unmatched: vec!["Song D".into()], source_url: None, positions: None };
+        let tasks = [member(&group, "a", State::Completed), member(&group, "b", State::Failed), member(&group, "c", State::Paused)];
+        let rows = rows(&tasks);
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        let row = &rows[0];
+        assert_eq!(row["group"], json!({ "kind": "collection", "id": group.id, "title": "<img src=x>", "saved": 1, "expected": 4, "review": 2 }));
+        assert_eq!((&row["id"], &row["name"], &row["state"]), (&json!(group.id), &json!("<img src=x>"), &json!("Failed")));
+        assert_eq!((&row["message"], &row["action"]), (&json!("1 of 4 tracks saved \u{b7} 2 need review"), &json!("Review (2)")));
+        assert_eq!(row["members"].as_array().unwrap().len(), 3);
+        assert_eq!(row["members"][1]["state"], "Failed");
+    }
+
+    #[test]
+    fn a_finished_playlist_offers_its_folder_and_a_running_one_a_pause() {
+        let playlist = YoutubePlaylistDownload { id: Uuid::new_v4(), title: "Talks".into(), video_count: 2 };
+        let mut tasks: Vec<Task> = (0..2).map(|i| {
+            let mut task = member(&SpotifyCollection { id: Uuid::nil(), name: String::new(), track_count: 0, unmatched: Vec::new(), source_url: None, positions: None }, &i.to_string(), State::Completed);
+            (task.spotify_collection, task.youtube_playlist) = (None, Some(playlist.clone()));
+            task
+        }).collect();
+        let row = &rows(&tasks)[0];
+        assert_eq!((&row["state"], &row["action"], &row["message"]), (&json!("Completed"), &json!("Open folder"), &json!("2 of 2 videos saved")));
+        assert_eq!(row["destination"], json!("C:\\music\\Mix"));
+
+        (tasks[0].state, tasks[0].bytes_per_second, tasks[1].state) = (State::Downloading, 2.5 * 1024.0 * 1024.0, State::Failed);
+        let row = &rows(&tasks)[0];
+        assert_eq!((&row["state"], &row["action"], &row["message"]), (&json!("Downloading"), &json!("Pause"), &json!("0 of 2 videos saved \u{b7} 2.5 MB/s \u{b7} 1 failed")));
+    }
+
+    #[test]
+    fn review_candidates_say_how_far_off_they_are() {
+        let found: Vec<Candidate> = [Some(213.0), Some(201.0), Some(188.0), Some(3900.0), None]
+            .into_iter()
+            .map(|duration_seconds| Candidate { title: "t".into(), channel: "c".into(), url: Url::parse("https://youtu.be/abcdefghijk").unwrap(), duration_seconds })
+            .collect();
+        let rows = candidate_rows(Some(200_000), &found);
+        let seen: Vec<_> = rows.as_array().unwrap().iter().map(|r| (r["delta"].as_str().unwrap(), r["tone"].as_str().unwrap(), r["detail"].as_str().unwrap(), r["best"] == true)).collect();
+        assert_eq!(seen, [
+            ("+13s", "mid", "c \u{b7} 3:33 \u{b7} +13s longer", false),
+            ("+1s", "good", "c \u{b7} 3:21 \u{b7} +1s", true),
+            ("-12s", "mid", "c \u{b7} 3:08 \u{b7} 12s shorter", false),
+            ("+3700s", "bad", "c \u{b7} 1:05:00 \u{b7} +3700s longer", false),
+            ("", "", "c \u{b7} unknown duration", false),
+        ]);
+        assert_eq!(candidate_rows(None, &found)[1]["detail"], "c \u{b7} 3:21");
     }
 }
