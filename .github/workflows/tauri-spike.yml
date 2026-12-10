@@ -2,7 +2,7 @@ name: Tauri spike
 
 on:
   push:
-    branches: [spike/tauri]
+    branches: [main]
     paths: ['tauri/**', '.github/workflows/tauri-spike.yml']
   workflow_dispatch:
 
