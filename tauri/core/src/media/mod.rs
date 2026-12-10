@@ -1,12 +1,19 @@
 //! Video and audio, ported from the media half of `Syphon.Engine`.
 
+mod cookies;
+mod pages;
 mod streams;
+mod tags;
 mod tools;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub use cookies::CookieFile;
+pub use pages::*;
 pub use streams::*;
+pub use tags::apply_tags;
+pub(crate) use tags::tags_from_json;
 pub use tools::{run, Classifier, Lookup, MediaError, Tool};
 
 /// One offered quality. Serialised as the C# app writes it for the extension's menu.

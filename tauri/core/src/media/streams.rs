@@ -1,6 +1,6 @@
 //! Direct media and HLS/DASH streams: `ManifestMetadata.cs` and the non-page half of `MediaTools.cs`.
 
-use super::{run, Lookup, MediaCaption, MediaChoice, MediaError, MediaInfo, Tool};
+use super::{run, tags_from_json, Lookup, MediaCaption, MediaChoice, MediaError, MediaInfo, Tool};
 use quick_xml::events::Event;
 use quick_xml::XmlVersion;
 use reqwest::redirect::Policy;
@@ -45,34 +45,6 @@ pub fn is_manifest_url(url: &Url) -> bool {
 
 pub fn is_caption_format(format: &str) -> bool {
     matches!(format, "srt" | "vtt" | "ass")
-}
-
-/// `MediaTags.Clean`: no control or invisible formatting characters, at most 512.
-pub(crate) fn clean_tag(text: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{180e}'
-                | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
-                | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
-    };
-    text.chars().filter(|c| !hidden(*c)).take(512).collect::<String>().trim().to_string()
-}
-
-/// `MediaTags.FromJson`: later keys win, as in C#.
-pub(crate) fn tags_from_json(root: &Value) -> BTreeMap<String, String> {
-    const KEYS: [(&str, &str); 8] = [("title", "title"), ("artist", "artist"), ("album", "album"), ("track_number", "track"), ("release_year", "date"), ("track", "track"), ("date", "date"), ("year", "date")];
-    let mut tags = BTreeMap::new();
-    for (from, to) in KEYS {
-        let text = match root.get(from) {
-            Some(Value::String(text)) => clean_tag(text),
-            Some(Value::Number(number)) => number.to_string(),
-            _ => continue,
-        };
-        if !text.is_empty() {
-            tags.insert(to.to_string(), text);
-        }
-    }
-    tags
 }
 
 fn lines(text: &str) -> Vec<&str> {

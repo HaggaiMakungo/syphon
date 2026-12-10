@@ -99,16 +99,7 @@ const SIGN_IN_FIRST: &str = "Open the original page and use Syphon This to refre
 
 /// Pages that `PageVideoTools` would hand to yt-dlp; fetching them as files would save a web page.
 pub(crate) fn is_video_page(url: &str) -> bool {
-    const SITES: [&str; 17] = [
-        "youtube.com", "youtu.be", "facebook.com", "fb.watch", "ok.ru", "odnoklassniki.ru", "vimeo.com", "instagram.com", "tiktok.com", "twitter.com", "x.com",
-        "dailymotion.com", "reddit.com", "twitch.tv", "pinterest.com", "bilibili.com", "rumble.com",
-    ];
-    const MORE: [&str; 5] = ["dai.ly", "redd.it", "pin.it", "b23.tv", "streamable.com"];
-    const FILES: [&str; 8] = [".mp4", ".webm", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf"];
-    let Ok(parsed) = validate_url(url) else { return false };
-    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
-    let path = parsed.path().to_ascii_lowercase();
-    SITES.iter().chain(&MORE).any(|site| host == *site || host.ends_with(&format!(".{site}"))) && path.len() > 1 && !FILES.iter().any(|ext| path.ends_with(ext))
+    validate_url(url).is_ok_and(|url| crate::media::is_known_video_page(&url))
 }
 
 /// A queued record for `destination`, which has a folder and a filename.
