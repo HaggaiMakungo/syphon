@@ -16,6 +16,7 @@ tauri = { version = "2", features = [] }
 serde_json = "1"
 syphon-coordinator = { path = "../core" }
 tokio = { version = "1", features = ["sync"] }
+tokio-util = "0.7"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 

@@ -255,6 +255,33 @@
   body.min .m3 .find { width: 96px; }
   body.min .m4 .dock .find { width: 160px; }
 
+  /* groups, the track sheet and the review sheet */
+  .e4 .item.group { grid-template-columns: 34px minmax(0,1fr) auto; }
+  .e4 .item.group > .acts { visibility: visible; align-items: center; gap: 4px; }
+  .sheet.pick, .sheet.review { max-height: calc(100% - 24px); display: flex; flex-direction: column; }
+  .sheet.review { top: 12px; }
+  .sheet.pick[hidden], .sheet.review[hidden] { display: none; }
+  .sheet .rows { display: grid; grid-auto-rows: max-content; align-content: start; gap: 3px; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
+  .sheet.review .rows { flex: 1; }
+  .sheet .rows:empty { display: none; }
+  .sheet .tick, .sheet .hit { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 9px; border-radius: 9px; background: #ffffff08; font-size: 12px; }
+  .sheet .tick span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sheet .tick input { accent-color: var(--lavender); }
+  .sheet .hit > .mid { flex: 1; }
+  .sheet .best { font-size: 10px; font-weight: 700; color: #8fd9a8; flex: none; }
+  .sheet .delta { font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+  .sheet .delta.good { color: #6ee7b7; } .sheet .delta.mid { color: #f5c469; } .sheet .delta.bad { color: #ffb8c2; }
+  .sheet .queue { display: flex; gap: 5px; overflow-x: auto; flex: none; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
+  .sheet .queue button { display: grid; gap: 2px; max-width: 190px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: #29292d; color: #e8e4ee; font: inherit; text-align: left; cursor: pointer; flex: none; }
+  .sheet .queue button[aria-current=true] { background: #2d2850; border-color: #8f85f0aa; }
+  .sheet .queue span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sheet .bad-line { color: #f2a0b4; font-size: 12px; }
+  .sheet .bad-line:empty { display: none; }
+  .sheet select { height: 28px; padding: 0 8px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; }
+  .sheet select option { background: #242427; }
+  .sheet .field { flex: none; }
+  .btn:disabled { opacity: .45; cursor: default; }
+
 /* Tauri host overrides */
 html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: transparent; }
 #app { display: block; height: 100vh; }
@@ -268,6 +295,12 @@ html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: 
 const DEMO = !!window.__SYPHON_DEMO;
 const REAL = !!window.__TAURI__?.core && !DEMO;
 let send = () => {};
+// A request whose answer is wanted; the rest are answered by the list updating.
+const replies = new Map();
+let asked = 0;
+const request = message => new Promise((resolve, reject) => { const id = ++asked; replies.set(id, { resolve, reject }); send({ ...message, id }); });
+// Names and messages come from web pages: text, never markup.
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const ICON = {
   pause: 'M8 5v14M16 5v14', play: 'M7 4.5v15l12-7.5z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   remove: 'M4 7h16M18 7v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7M9 7V4h6v3', clear: 'M18 6 6 18M6 6l12 12', open: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M10 14 20 4',
@@ -298,7 +331,7 @@ const WHY = 'The saved link no longer gives Syphon access to this file. Reopen t
 const PHASE = /^(Starting media transfer|Refreshing source|Checking source|Downloading (audio|video|media)|Finishing output|Verifying finished \w+|Media processing complete)/;
 // A transfer whose total is not known yet: the bytes so far, against the estimate when there is one.
 const running = f => [PHASE.test(f.msg) && f.msg, f.got && (f.est ? `${size(f.got)} of ~${size(f.mb)}` : size(f.got)), f.kind === 'paused' ? 'paused' : f.speed && `${f.speed.toFixed(1)} MB/s`].filter(Boolean).join(' · ');
-const sub = f => f.kind === 'failed' ? (f.msg || 'Link expired · send it again from your browser')
+const sub = f => f.group ? f.msg : f.kind === 'failed' ? (f.msg || 'Link expired · send it again from your browser')
   : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
   : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.approx && f.kind !== 'queued' ? running(f) : f.kind === 'queued' ? `${f.approx && f.est ? '~' : ''}${size(f.mb)} · waiting for a free slot`
   : `${PHASE.test(f.msg) && f.kind === 'active' ? f.msg + ' · ' : ''}${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
@@ -306,6 +339,7 @@ const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' :
 const big = f => f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>` : state(f);
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
+  if (f.group) return `<button type="button" class="btn" data-act="primary" data-id="${f.id}">${esc(f.action)}</button>` + act('remove', f, 'Remove', 'remove');
   if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
   const first = f.kind === 'failed' ? '' : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
   return first + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
@@ -314,8 +348,8 @@ const twist = f => f.kids ? `<button type="button" class="twist" data-act="expan
 const meter = f => `<div class="meter"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
 
 const tag = f => `<span class="tag">${svg(f.kind === 'failed' ? 'link' : f.kind === 'done' ? 'check' : f.icon)}</span>`;
-const nameLine = f => `<div class="line">${twist(f)}<span class="nm">${f.name}</span></div>`;
-const detailLine = f => `<span class="sub2" data-sub="${f.id}">${sub(f)}</span>`;
+const nameLine = f => `<div class="line">${twist(f)}<span class="nm">${esc(f.name)}</span></div>`;
+const detailLine = f => `<span class="sub2" data-sub="${f.id}">${esc(sub(f))}</span>`;
 const pc = f => `<span class="pc" data-state="${f.id}">${state(f)}</span>`;
 const weft = f => `<div class="weft"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
 const C = 2 * Math.PI * 17;
@@ -326,7 +360,7 @@ function sparkPath(f) {
   return Array.from({ length: 30 }, (_, i) => `${i ? 'L' : 'M'}${(i * 150 / 29).toFixed(1)} ${(38 - 22 - 7 * Math.sin((i + phase) * .45 + seed) - 3 * Math.sin((i + phase) * 1.1)).toFixed(1)}`).join('');
 }
 const spark = f => { const d = sparkPath(f); return `<svg class="spark" viewBox="0 0 150 38" aria-hidden="true"><path data-area="${f.id}" d="${d}L150 38L0 38Z" fill="#8f85f038"/><path data-line="${f.id}" d="${d}" fill="none" stroke="#cfc4ff" stroke-width="1.4"/></svg>`; };
-const segs = f => `<div class="segs" role="img" aria-label="${f.count[0]} of ${f.count[1]} saved">${Array.from({ length: f.count[1] }, (_, i) => `<div class="weft"><i style="width:${i < f.count[0] ? 100 : i === f.count[0] ? 40 : 0}%"></i></div>`).join('')}</div>`;
+const segs = f => f.count[1] > 40 ? weft(f) : `<div class="segs" role="img" aria-label="${f.count[0]} of ${f.count[1]} saved">${Array.from({ length: f.count[1] }, (_, i) => `<div class="weft"><i style="width:${i < f.count[0] ? 100 : i === f.count[0] && !f.group ? 40 : 0}%"></i></div>`).join('')}</div>`;
 
 const ROW = {
   e1: (f, a) => `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="acts">${acts(f)}</span>${pc(f)}${weft(f)}</div>`,
@@ -337,7 +371,7 @@ const ROW = {
     return `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><div class="side">${f.kind === 'active' ? spark(f) : f.kind === 'queued' ? '' : weft(f)}${f.kind === 'active' ? weft(f) : ''}</div><span class="acts">${acts(f)}</span></div>`;
   },
   e4: (f, a, child) => child
-    ? `<div ${a}>${svg(f.kind === 'done' ? 'check' : f.icon)}<span class="nm">${f.name}</span>${pc(f)}<span class="acts">${acts(f)}</span></div>`
+    ? `<div ${a}>${svg(f.kind === 'done' ? 'check' : f.icon)}<span class="nm">${esc(f.name)}</span>${pc(f)}<span class="acts">${acts(f)}</span></div>`
     : `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}${f.kind === 'done' ? '' : `<div class="track">${f.kids ? segs(f) : weft(f)}${pc(f)}</div>`}</div><span class="acts">${acts(f)}</span>${f.kids && f.open ? `<div class="kids">${f.kids.map(k => KID(k)).join('')}</div>` : ''}</div>`
 };
 let KID;
@@ -360,16 +394,17 @@ const worlds = LISTS.map(s => {
   const w = document.querySelector('.win.' + s.key), page = w.querySelector('.page');
   const full = REAL ? [] : data(), blank = [], hist = Array.from({ length: 60 }, (_, i) => 62 + 20 * Math.sin(i * .31) + 7 * Math.sin(i * .93));
   const files = () => document.body.classList.contains('empty') ? blank : full;
+  const opened = new Set();
   let selected = 'iso', lead = 'iso', query = '', filter = 'All downloads', timer, added = 0;
   const all = () => files().flatMap(f => [f, ...(f.kids || [])]);
   const find = id => all().find(f => f.id === id);
-  const row = (f, child) => ROW.e4(f, `class="item ${f.kind} ${child ? 'child' : 'top'}" role="option" tabindex="0" data-id="${f.id}" aria-selected="${f.id === selected}" title="${f.name}"`, child);
+  const row = (f, child) => ROW.e4(f, `class="item ${f.group ? 'group ' : ''}${f.kind} ${child ? 'child' : 'top'}" role="option" tabindex="0" data-id="${f.id}" aria-selected="${f.id === selected}" title="${esc(f.name)}"`, child);
   const list = set => `<div class="list" role="listbox" aria-label="Downloads">${set.map(f => row(f)).join('')}</div>`;
   const spot = () => files().find(f => f.id === lead && !['done', 'failed'].includes(f.kind)) || files().find(f => f.kind === 'active' && !f.kids) || files().find(f => !['done', 'failed'].includes(f.kind) && !f.kids);
   const wave = live => { const d = hist.map((v, i) => `${i ? 'L' : 'M'}${(i * 600 / 59).toFixed(1)} ${(100 - (live ? v : 3)).toFixed(1)}`).join('');
     return `<path d="${d}L600 100L0 100Z" fill="url(#weave-${s.key})"/><path d="${d}" fill="none" stroke="#cfc4ff" stroke-opacity=".75" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`; };
   const hero = f => `<div class="panel hero ${f.kind}"><svg class="wave" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="weave-${s.key}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#8f85f0" fill-opacity=".12"/><rect width="2" height="6" fill="#bcadff" fill-opacity=".28"/></pattern></defs><g data-wave>${wave(f.kind === 'active')}</g></svg>
-    <div class="in"><div style="min-width:0"><h3>${f.name}</h3><div class="sub2" data-sub="${f.id}">${sub(f)}</div></div><div class="big-n" data-speed="${f.id}">${big(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
+    <div class="in"><div style="min-width:0"><h3>${esc(f.name)}</h3><div class="sub2" data-sub="${f.id}">${esc(sub(f))}</div></div><div class="big-n" data-speed="${f.id}">${big(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
 
   const field = (cls, icon, label, extra = '') => `<div class="field ${cls}">${svg(icon)}<input type="text" data-in="${cls.split(' ')[0]}" placeholder="${label}" aria-label="${label}" spellcheck="false">${extra}</div>`;
   const btn = (go, label, cls = '', icon = '') => `<button type="button" class="btn ${cls}" data-go="${go}">${icon ? svg(icon) : ''}${label}</button>`;
@@ -411,6 +446,143 @@ const worlds = LISTS.map(s => {
   function settle(id) { const i = asking.findIndex(o => o.offer === id); if (i >= 0) { asking.splice(i, 1); ask.hidden = true; offer(); } }
   function answer(accept) { const id = asking[0]?.offer; if (id === undefined) return; send({ cmd: 'confirm', offer: id, accept }); settle(id); }
 
+  // The tracks behind a playlist or Spotify link.
+  const sheetOf = (cls, label, html) => {
+    const el = document.createElement('div');
+    el.className = 'sheet ' + cls; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', label); el.innerHTML = html;
+    page.append(el);
+    // Its buttons and keys are its own.
+    ['click', 'input', 'keydown', 'change'].forEach(type => el.addEventListener(type, e => e.stopPropagation()));
+    return el;
+  };
+  const make = (name, cls, text) => { const el = document.createElement(name); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
+  const button = (key, label, cls = '') => `<button type="button" class="btn ${cls}" data-k="${key}">${label}</button>`;
+  const pick = sheetOf('pick', 'Choose what to download', `<h3></h3><div class="sub2" data-p="status" role="status"></div>
+    <div class="row" data-p="options"><select aria-label="Output format"></select><span class="grow"></span>${button('all', 'Select all')}${button('none', 'None')}</div>
+    <div class="rows"></div><div class="row"><span class="grow"></span>${button('close', 'Cancel')}${button('go', 'Download', 'pri')}</div>`);
+  let picking = { turn: 0, url: '' };
+  const part = name => pick.querySelector(name);
+  const status = text => part('[data-p=status]').textContent = text;
+  function openPick(url) {
+    const turn = picking.turn + 1; picking = { turn, url };
+    const spotify = /open\.spotify\.com/i.test(url), track = spotify && /\/track\//i.test(url);
+    part('h3').textContent = track ? 'Spotify track detected' : spotify ? 'Spotify collection detected' : 'YouTube playlist detected';
+    status(track ? 'Reading Spotify track info\u2026' : spotify ? 'Reading Spotify track list\u2026' : 'Inspecting YouTube playlist\u2026');
+    part('[data-p=options]').hidden = true; part('.rows').replaceChildren(); part('[data-k=go]').disabled = true;
+    pick.hidden = false; part('[data-k=close]').focus();
+    request({ cmd: 'collection-load', url }).then(v => {
+      if (turn !== picking.turn || pick.hidden) return;
+      part('h3').textContent = v.heading; status(v.status);
+      part('select').replaceChildren(...v.formats.map(f => new Option(f.label, f.id)));
+      part('[data-p=options]').hidden = false;
+      part('[data-k=all]').hidden = part('[data-k=none]').hidden = !v.items.length;
+      part('.rows').replaceChildren(...v.items.map(item => {
+        const label = make('label', 'tick'), box = make('input');
+        box.type = 'checkbox'; box.value = item.key; box.checked = item.available; box.disabled = !item.available;
+        label.append(box, make('span', '', item.label)); label.title = item.label;
+        return label;
+      }));
+      part('[data-k=go]').disabled = false;
+    }, error => { if (turn === picking.turn) status(error); });
+  }
+  function closePick() { pick.hidden = true; picking.turn++; send({ cmd: 'collection-cancel' }); }
+  pick.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'close') return closePick();
+    if (k === 'all' || k === 'none') return pick.querySelectorAll('input[type=checkbox]:not(:disabled)').forEach(box => box.checked = k === 'all');
+    if (k !== 'go') return;
+    const turn = picking.turn, keys = [...pick.querySelectorAll('input:checked')].map(box => box.value);
+    part('[data-k=go]').disabled = true;
+    request({ cmd: 'collection-queue', url: picking.url, format: part('select').value, keys }).then(() => { if (turn === picking.turn) pick.hidden = true; },
+      error => { if (turn === picking.turn) { status(error); part('[data-k=go]').disabled = false; } });
+  });
+  pick.addEventListener('keydown', e => { if (e.key === 'Escape') closePick(); });
+
+  // The tracks of a collection that failed or were never matched.
+  const review = sheetOf('review', 'Review tracks', `<h3></h3><div class="queue"></div><div class="sub2" data-r="meta"></div>
+    <div class="field">${svg('search')}<input type="text" data-r="query" placeholder="Search YouTube" aria-label="Search YouTube" spellcheck="false">${button('search', 'Search')}</div>
+    <div class="sub2" data-r="status" role="status"></div><div class="rows"></div>
+    <div class="field">${svg('link')}<input type="text" data-r="link" placeholder="Paste a YouTube watch link" aria-label="YouTube watch link" spellcheck="false">${button('verify', 'Verify &amp; Use')}</div>
+    <div class="bad-line" role="alert"></div><div class="row">${button('skip', 'Skip track')}<span class="grow"></span>${button('done', 'Done', 'pri')}</div>`);
+  let rv = { turn: 0, collection: '', items: [], index: 0, busy: false, search: 0, found: new Map() };
+  const at = name => review.querySelector(name);
+  const busy = on => { rv.busy = on; review.querySelectorAll('[data-k]:not([data-k=done])').forEach(b => b.disabled = on); };
+  const wrong = text => at('.bad-line').textContent = text || '';
+  function openReview(collection) {
+    rv = { turn: rv.turn + 1, collection, items: [], index: 0, busy: false, search: 0, found: new Map() };
+    at('h3').textContent = 'Review tracks'; at('.queue').replaceChildren(); at('.rows').replaceChildren(); at('[data-r=meta]').textContent = ''; wrong();
+    at('[data-r=status]').textContent = 'Loading\u2026'; review.hidden = false; busy(true); at('[data-k=done]').focus();
+    const turn = rv.turn;
+    request({ cmd: 'review', collection }).then(v => { if (turn === rv.turn) show(v, 0); }, error => { if (turn === rv.turn) wrong(error); });
+  }
+  function show(view, index) {
+    busy(false);
+    if (!view?.items.length) { review.hidden = true; return; }
+    rv.items = view.items;
+    at('h3').textContent = `Review tracks \u00b7 ${view.name}`;
+    choose(Math.min(index, rv.items.length - 1));
+  }
+  function choose(index) {
+    rv.index = index;
+    at('.queue').replaceChildren(...rv.items.map((item, i) => {
+      const b = make('button'); b.type = 'button'; b.dataset.track = i; b.setAttribute('aria-current', i === index);
+      b.append(make('span', 'nm', item.title), make('span', 'sub2', item.subtitle)); b.title = item.title;
+      return b;
+    }));
+    const item = rv.items[index];
+    at('[data-r=meta]').textContent = item.meta; at('[data-r=query]').value = item.query; at('[data-r=link]').value = ''; wrong();
+    search();
+  }
+  function search() {
+    const query = at('[data-r=query]').value.trim(), item = rv.items[rv.index], turn = rv.turn, asked = ++rv.search;
+    const say = text => at('[data-r=status]').textContent = text;
+    at('.rows').replaceChildren();
+    if (!query) return say('Enter a search query or paste a YouTube URL below.');
+    const list = found => {
+      if (turn !== rv.turn || asked !== rv.search) return;
+      say(found.length ? '' : 'No matching YouTube uploads found. Adjust the search query or paste a URL below.');
+      at('.rows').replaceChildren(...found.map(c => {
+        const hit = make('div', 'hit'), mid = make('div', 'mid'), use = make('button', 'btn pri', 'Use');
+        mid.append(make('span', 'nm', c.title), make('span', 'sub2', c.detail));
+        use.type = 'button'; use.dataset.k = 'use'; use.dataset.url = c.url; use.disabled = rv.busy;
+        hit.append(mid, ...(c.best ? [make('span', 'best', 'Best match')] : []), make('span', 'delta ' + c.tone, c.delta), use);
+        hit.title = c.title;
+        return hit;
+      }));
+    };
+    const key = `${query}|${item.durationMs}`;
+    if (rv.found.has(key)) return list(rv.found.get(key));
+    say('Searching YouTube candidates\u2026');
+    request({ cmd: 'review-search', query, durationMs: item.durationMs }).then(found => { rv.found.set(key, found); list(found); },
+      error => { if (turn === rv.turn && asked === rv.search) say(error); });
+  }
+  function settleTrack(message) {
+    if (rv.busy || !rv.items[rv.index]) return;
+    const turn = rv.turn, index = rv.index;
+    wrong(); busy(true);
+    request({ ...message, collection: rv.collection, item: rv.items[index].key }).then(v => { if (turn === rv.turn) show(v, index); },
+      error => { if (turn === rv.turn) { busy(false); wrong(error); } });
+  }
+  review.addEventListener('click', e => {
+    const track = e.target.closest('[data-track]'); if (track) return rv.busy || choose(+track.dataset.track);
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'done') { review.hidden = true; rv.turn++; return; }
+    if (rv.busy) return;
+    if (k === 'search') return search();
+    if (k === 'use') return settleTrack({ cmd: 'review-use', url: b.dataset.url });
+    if (k === 'verify') return settleTrack({ cmd: 'review-use', url: at('[data-r=link]').value.trim() });
+    if (k === 'skip') return settleTrack({ cmd: 'review-skip' });
+  });
+  review.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { review.hidden = true; rv.turn++; return; }
+    if (e.key !== 'Enter' || rv.busy) return;
+    if (e.target.dataset.r === 'query') { e.preventDefault(); search(); }
+    if (e.target.dataset.r === 'link') { e.preventDefault(); settleTrack({ cmd: 'review-use', url: e.target.value.trim() }); }
+  });
+  // An offer from the browser stays on top of these.
+  ask.style.zIndex = 6;
+
   function say(text, keep) { const t = page.querySelector('.toast'); t.textContent = text; clearTimeout(timer); if (!keep) timer = setTimeout(() => t.textContent = '', 2600); }
   const matches = f => (!query || [f, ...(f.kids || [])].some(g => g.name.toLowerCase().includes(query.toLowerCase()))) && (filter === 'All downloads' || KINDS[filter].includes(f.kind));
   const counts = kind => files().filter(f => !kind || KINDS[kind].includes(f.kind)).length;
@@ -445,7 +617,7 @@ const worlds = LISTS.map(s => {
     if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
   }
   function add(url) {
-    if (REAL) { send({ cmd: 'add', url }); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
+    if (REAL) { request({ cmd: 'add', url }).then(r => r?.sheet && openPick(r.sheet), say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
     const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
     const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
     files().unshift(f); lead = selected = f.id; query = ''; filter = 'All downloads';
@@ -506,8 +678,14 @@ const worlds = LISTS.map(s => {
     const b = e.target.closest('[data-act]');
     if (b) {
       const f = find(b.dataset.id), k = b.dataset.act, set = files();
+      if (k === 'primary') {
+        if (f.action === 'Open folder') return say('Would show the folder');
+        if (f.action.startsWith('Review')) return openReview(f.id);
+        send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
+        return;
+      }
       if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
-      if (k === 'expand') f.open = !f.open;
+      if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
       else if (k === 'remove') { const i = set.indexOf(f); if (i >= 0) set.splice(i, 1); else set.forEach(g => g.kids && (g.kids = g.kids.filter(x => x !== f))); }
       else say(k === 'open' ? `Would open ${f.name}` : 'Would show the folder');
@@ -533,19 +711,24 @@ const worlds = LISTS.map(s => {
   };
   const KIND = { Queued: 'queued', RetryWaiting: 'queued', Starting: 'active', Downloading: 'active', Pausing: 'active', Assembling: 'active', Publishing: 'active', Paused: 'paused', Completed: 'done', Failed: 'failed', Cancelled: 'failed' };
   tick.say = say;
+  tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
   tick.apply = rows => {
-    const next = rows.slice().reverse().map(r => {
+    const one = r => {
       // Without a real total, an estimate stands in; it never fills the bar.
       const est = r.total ? 0 : r.estimatedTotal || 0;
       const all = r.total || Math.max(est, r.received);
       const p = r.state === 'Completed' ? 100 : all && (r.total || est) ? Math.min(r.total ? 100 : 99, r.received * 100 / all) : 0;
       return { id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file', mb: all / 1048576, p,
         got: r.received / 1048576, est, approx: !r.total, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
-    });
+    };
+    const group = r => ({ id: r.id, name: r.name, icon: 'list', group: r.group.kind, action: r.action, msg: r.message, mb: 0,
+      p: r.group.expected ? r.group.saved * 100 / r.group.expected : 0, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued',
+      count: [r.group.saved, r.group.expected], kids: r.members.map(one), open: opened.has(r.id) });
+    const next = rows.slice().reverse().map(r => r.group ? group(r) : one(r));
     // A video takes its title while it runs, so a new name rebuilds the list too.
-    const sig = a => a.map(f => f.id + f.kind + f.name).join('\n');
+    const sig = a => a.map(f => f.id + f.kind + f.name + (f.group ? f.action + f.count + sig(f.kids) : '')).join('\n');
     const same = sig(next) === sig(full);
     full.splice(0, full.length, ...next);
     if (same) patch(); else build();
@@ -578,7 +761,10 @@ if (REAL) {
   send = obj => invoke('engine_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
   window.__TAURI__.event.listen('engine', e => {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
-    if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
+    const waiting = replies.get(m.id);
+    if (waiting) { replies.delete(m.id); return m.ok ? waiting.resolve(m.result) : waiting.reject(m.error); }
+    if (m.event === 'sheet-status') worlds.forEach(t => t.status(m.text));
+    else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     else if (m.event === 'confirm') worlds.forEach(t => t.ask(m));
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));
