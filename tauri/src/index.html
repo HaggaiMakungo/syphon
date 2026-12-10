@@ -546,12 +546,13 @@ syncSize();
 if (!DEMO) setInterval(() => worlds.forEach(tick => tick()), 700); // demo mode stays still for screenshots
 if (REAL) {
   const { invoke } = window.__TAURI__.core;
-  send = obj => invoke('sidecar_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
-  window.__TAURI__.event.listen('sidecar', e => {
+  send = obj => invoke('engine_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
+  window.__TAURI__.event.listen('engine', e => {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));
-  });
+    else if (Array.isArray(m.result)) worlds.forEach(t => t.apply(m.result));
+  }).then(() => send({ cmd: 'list' })); // the first list may have gone out before this listener
 }
 </script>
 </body>
