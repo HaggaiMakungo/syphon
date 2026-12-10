@@ -13,12 +13,14 @@ mod recovery;
 #[cfg(windows)]
 mod security;
 mod store;
+mod verify;
 
 pub use browser::{BoxFuture, Desktop, Offer, Receiver};
 pub use coordinator::{unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Review, ReviewItem};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use music::*;
 pub use store::{Store, StoreError};
+pub use verify::{verify_file, Verification};
 pub use names::{disposition_filename, free_destination, media_filename, safe_filename, suggested_filename, url_filename};
 #[cfg(windows)]
 pub use pipe::{default_pipe_name, serve, serve_within, PipeServer};
