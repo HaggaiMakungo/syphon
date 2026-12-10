@@ -1,6 +1,8 @@
 //! Spotify tracks and collections, ported from `MusicMatching.cs` and the group records of `StoredDownload.cs`.
 //! The records keep the C# names; like C#, an unset member is written as `null`.
 
+mod spotify;
+
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -105,3 +107,5 @@ pub fn is_spotify_track(url: &Url) -> bool {
 pub fn is_spotify_collection(url: &Url) -> bool {
     is_spotify(url, &["album", "playlist"])
 }
+
+pub use spotify::Spotify;
