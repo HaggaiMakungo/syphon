@@ -7,6 +7,7 @@ use crate::media::{
     apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
     placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
+use crate::music::{embed, DURATION_TOLERANCE_SECONDS};
 use crate::names::{free_destination, safe_filename};
 use crate::policy::ensure_space;
 use crate::{State, Task};
@@ -272,6 +273,13 @@ async fn extract(
         Some(info) if context.is_none() => info,
         _ => inspect_page(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?,
     };
+    // The upload may have changed since it was matched; one the person chose stays chosen.
+    if let Some(track) = task.spotify_track.as_ref().filter(|_| !task.approved_spotify_version) {
+        let expected = f64::from(track.duration_ms) / 1000.0;
+        if info.duration.is_none_or(|seconds| (seconds - expected).abs() > DURATION_TOLERANCE_SECONDS) {
+            return Err(failed("The matched video's duration changed. Find the Spotify track match again."));
+        }
+    }
     let quality = task.youtube_format.as_deref();
     let offered = |id: &str| info.available_video_formats.iter().flatten().any(|f| f == id) || info.qualities.iter().any(|q| q.youtube_format.as_deref() == Some(id));
     if quality.is_some_and(|id| id != PLAYLIST_1080 && !offered(id)) {
@@ -297,7 +305,7 @@ async fn extract(
     let ffmpeg = lookup.find(Tool::Ffmpeg).map_err(failed)?;
     let program = lookup.find(Tool::YtDlp).map_err(failed)?;
     let jar = context.map(CookieFile::new).transpose().map_err(|_| failed("The browser sign-in could not be prepared."))?;
-    let args = download_args(&PageDownload { url: &page, format, quality, part: &task.part_path, node: &node, ffmpeg: &ffmpeg, context, cookies: jar.as_ref().map(CookieFile::path) }).map_err(failed)?;
+    let args = download_args(&PageDownload { url: &page, format, quality, part: &task.part_path, node: &node, ffmpeg: &ffmpeg, context, cookies: jar.as_ref().map(CookieFile::path), cover: task.spotify_track.is_none() }).map_err(failed)?;
     // A failed or stopped run keeps its partial files, for yt-dlp to carry on with.
     watch(job, &program, Tool::YtDlp, &args, cancel).await.map_err(|e| e.into_download_error())?;
     drop(jar);
@@ -317,12 +325,12 @@ async fn extract(
 pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> Result<(), DownloadError> {
     let storage = |reason: &str| DownloadError::new(Failure::FileSystem, reason);
     let job = Job { shared, id };
-    let (task, lookup, context, tagging, protect, mut prepared) = {
+    let (task, lookup, spotify, context, tagging, protect, mut prepared) = {
         let inner = shared.lock();
         let task = inner.tasks.get(&id).ok_or_else(|| storage(GONE))?.clone();
         let url = Url::parse(&task.url).map_err(|_| failed("This media source could not be inspected."))?;
         let prepared = task.media_inspection_id.and_then(|key| inner.inspections.get(key, &url, Instant::now()));
-        (task, inner.tools.clone(), inner.contexts.get(&id).cloned(), inner.options.media_metadata_enabled, inner.options.disk_space_protection_enabled, prepared)
+        (task, inner.tools.clone(), inner.spotify.clone(), inner.contexts.get(&id).cloned(), inner.options.media_metadata_enabled, inner.options.disk_space_protection_enabled, prepared)
     };
     let url = Url::parse(&task.url).map_err(|_| failed("This media source could not be inspected."))?;
     let format = task.media_format.clone().unwrap_or_default();
@@ -393,7 +401,13 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
     }
 
     job.show(|t| t.message = format!("Verifying finished {}…", format.to_uppercase()));
-    if format == "mp3" && tagging {
+    if let Some(track) = &task.spotify_track {
+        let embedded = embed(&lookup, &spotify, &task.part_path, &format, track, cancel).await;
+        if cancel.is_cancelled() {
+            return Err(cancelled());
+        }
+        embedded.map_err(failed)?;
+    } else if format == "mp3" && tagging {
         apply_tags(&lookup, &task.part_path, tags.as_ref(), cancel).await;
     }
     let (part, stop) = (task.part_path.clone(), cancel.clone());

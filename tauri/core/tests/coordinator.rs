@@ -263,8 +263,6 @@ async fn media_and_signed_in_tasks_are_preserved_and_refused() {
     let signed = saved(&d, "s.bin", State::Paused, |t| t.requires_browser_context = true);
     fs::write(d.join(".v.mp4.part"), b"partial").unwrap();
     let c = open(&d).await;
-    assert_eq!(c.resume(media).unwrap_err(), NEEDS_CURRENT);
-    assert_eq!(c.restart(media, None).unwrap_err(), NEEDS_CURRENT);
     let sign_in = "Open the original page and use Syphon This to refresh browser sign-in before resuming.";
     assert_eq!(c.resume(signed).unwrap_err(), sign_in);
     assert_eq!(c.restart(signed, None).unwrap_err(), sign_in);

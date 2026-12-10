@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use syphon_coordinator::media::Lookup;
 use syphon_coordinator::*;
 use uuid::Uuid;
 
@@ -28,7 +29,10 @@ async fn open_with(dir: &Path, states: &[State]) -> (Coordinator, Vec<Uuid>) {
             ids.push(task.id);
         }
     }
-    (Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap(), ids)
+    let c = Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap();
+    // A restarted track runs at once here; it must find no yt-dlp that could reach the internet.
+    c.use_media_tools(Lookup { directory: None, base: dir.join("no-tools"), fixed: Vec::new(), path: Vec::new() });
+    (c, ids)
 }
 
 fn group(c: &Coordinator, id: Uuid) -> SpotifyCollection {
@@ -72,11 +76,25 @@ async fn a_replacement_link_restarts_only_a_failed_member() {
     assert_eq!(c.replace_failed_spotify_source(ids[0], &other).unwrap_err(), "Choose a YouTube video link.");
 
     c.replace_failed_spotify_source(ids[0], &video).unwrap();
+    // It starts again at once, and gets as far as looking for yt-dlp, which this test does not have.
+    c.wait_idle(ids[0]).await;
     let task = c.get(ids[0]).unwrap();
     assert_eq!(task.url, "https://www.youtube.com/watch?v=abcdefghijk");
     assert!(task.approved_spotify_version);
-    assert_eq!((task.committed, task.state), (0, State::Queued));
+    assert_eq!((task.committed, task.state), (0, State::Failed));
+    assert!(task.message.contains("needs yt-dlp"), "{task:?}");
     assert!(!part.exists());
+}
+
+#[tokio::test]
+async fn a_track_the_csharp_app_left_paused_resumes() {
+    let dir = temp("resume");
+    let (c, ids) = open_with(&dir, &[State::Paused]).await;
+    c.resume(ids[0]).unwrap();
+    c.wait_idle(ids[0]).await;
+    // It got as far as looking for yt-dlp, which this test does not have.
+    let task = c.get(ids[0]).unwrap();
+    assert!(task.message.contains("needs yt-dlp"), "{task:?}");
 }
 
 #[tokio::test]
