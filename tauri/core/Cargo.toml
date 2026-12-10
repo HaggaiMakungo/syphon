@@ -17,13 +17,13 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 sha2 = "0.11"
 hex = "0.4"
 tokio-util = "0.7"
-tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 chrono = { version = "0.4.38", default-features = false, features = ["clock"] }
 fs4 = "0.13"
 reqwest = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects"] }
 
 # Tests hash tens of megabytes; unoptimised SHA-256 takes minutes.
 [profile.dev.package.sha2]

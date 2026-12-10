@@ -2,6 +2,7 @@
 
 mod browser;
 mod coordinator;
+pub mod media;
 mod model;
 mod names;
 #[cfg(windows)]

@@ -1,0 +1,51 @@
+//! Stands in for yt-dlp and Node.js in tests. `fake.json` beside the executable says what to do;
+//! every call's arguments are appended to `calls.jsonl` there.
+
+use std::io::Write;
+use std::time::Duration;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, ms] = args.as_slice() {
+        if flag == "--fake-child" {
+            std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or_default()));
+            return;
+        }
+    }
+    let exe = std::env::current_exe().expect("exe");
+    let folder = exe.parent().expect("folder");
+    let script: serde_json::Value = std::fs::read(folder.join("fake.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("calls.jsonl")).expect("calls");
+    writeln!(calls, "{}", serde_json::json!(args)).expect("calls");
+
+    if let Some(ms) = script["child_sleep_ms"].as_u64() {
+        let child = std::process::Command::new(&exe).args(["--fake-child", &ms.to_string()]).spawn().expect("child");
+        std::fs::write(folder.join("child.txt"), format!("{}\n", child.id())).expect("child id");
+    }
+    std::fs::write(folder.join("pid.txt"), format!("{}\n", std::process::id())).expect("process id");
+
+    let mut out = std::io::stdout();
+    if let Some(text) = script["stderr"].as_str() {
+        eprint!("{text}");
+    }
+    if let Some(text) = script["stdout"].as_str() {
+        let _ = out.write_all(text.as_bytes());
+    }
+    if let Some(count) = script["stdout_bytes"].as_u64() {
+        let _ = out.write_all(&vec![b'x'; count as usize]);
+    }
+    for line in script["lines"].as_array().into_iter().flatten() {
+        let _ = writeln!(out, "{}", line.as_str().unwrap_or_default());
+    }
+    let _ = out.flush();
+    if let Some(write) = script["write"].as_object() {
+        if let Some(at) = args.iter().position(|a| a == "--output").and_then(|i| args.get(i + 1)) {
+            let file = at.replace("%(ext)s", write["ext"].as_str().unwrap_or_default()).replace("%%", "%");
+            std::fs::write(file, vec![1_u8; write["bytes"].as_u64().unwrap_or_default() as usize]).expect("output");
+        }
+    }
+    if let Some(ms) = script["sleep_ms"].as_u64() {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    std::process::exit(script["exit"].as_i64().unwrap_or_default() as i32);
+}

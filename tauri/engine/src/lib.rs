@@ -40,6 +40,8 @@ pub enum Failure {
     /// The server changed the file or returned incompatible ranges: restart fresh.
     ServerChanged,
     Cancelled,
+    /// FFmpeg, FFprobe or yt-dlp did not finish its job.
+    MediaTool,
 }
 
 #[derive(Debug, Clone)]
@@ -50,11 +52,15 @@ pub struct DownloadError {
     pub transient: bool,
     /// The wait the server asked for.
     pub retry_after: Option<Duration>,
+    /// A short stable name for the failure, kept with the task.
+    pub code: Option<String>,
+    /// Detail for the task's diagnostics, in place of the message.
+    pub diagnostic: Option<String>,
 }
 
 impl DownloadError {
     pub fn new(failure: Failure, message: impl Into<String>) -> Self {
-        Self { failure, message: message.into(), transient: false, retry_after: None }
+        Self { failure, message: message.into(), transient: false, retry_after: None, code: None, diagnostic: None }
     }
 }
 impl std::fmt::Display for DownloadError {
