@@ -24,7 +24,7 @@ $sidecar = Join-Path $repo 'src\Syphon.Sidecar\bin\Release\net10.0\win-x64\Sypho
 if (-not (Test-Path $sidecar)) {
     $dotnet = Join-Path $repo '.tools\dotnet\dotnet.exe'
     if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
-    & $dotnet build (Join-Path $repo 'src\Syphon.Sidecar') -c Release --nologo -v quiet
+    & $dotnet build (Join-Path $repo 'src\Syphon.Sidecar') -c Release -r win-x64 --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw 'The C# sidecar did not build.' }
 }
 

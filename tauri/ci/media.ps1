@@ -30,7 +30,9 @@ $dotnetRoot = Join-Path $repo '.tools\dotnet'
 $dotnet = Join-Path $dotnetRoot 'dotnet.exe'
 if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet'; $dotnetRoot = $null }
 foreach ($project in 'src\Syphon.NativeHost', 'src\Syphon.Sidecar') {
-    & $dotnet build (Join-Path $repo $project) -c Release --nologo -v quiet
+    # The sidecar's path below is the win-x64 one, which a plain build does not make.
+    $target = if ($project -like '*Sidecar') { @('-r', 'win-x64') } else { @() }
+    & $dotnet build (Join-Path $repo $project) -c Release @target --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw "$project did not build." }
 }
 $csharpBuild = Join-Path $repo 'src\Syphon.NativeHost\bin\Release\net10.0-windows'
