@@ -30,10 +30,15 @@ pub struct Behavior {
     pub max_live: Option<u64>,
     /// Ranges starting at this offset pause this long between chunks.
     pub slow_range: Option<(u64, std::time::Duration)>,
+    /// Answer every request with a 302 to this location.
+    pub redirect: Option<String>,
+    /// Sent as the `Content-Disposition` header.
+    pub disposition: Option<String>,
+    pub content_type: Option<String>,
 }
 impl Behavior {
     pub fn new(total: u64) -> Self {
-        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0 }
+        Self { total, ranges: true, etag: Some("\"v1\"".into()), etag_changes: false, cut_after: None, cut_times: 0, fail_503: 0, retry_after: None, repr_digest: None, chunk_delay: None, status: None, max_live: None, slow_range: None, busy: 0, redirect: None, disposition: None, content_type: None }
     }
 }
 
@@ -42,6 +47,8 @@ pub struct Server {
     /// Body bytes written to clients.
     pub served: Arc<AtomicU64>,
     pub requests: Arc<AtomicU64>,
+    /// The request line and headers of every request.
+    pub heads: Arc<Mutex<Vec<String>>>,
     /// Bodies being sent now, the most at once, and requests refused by `max_live`.
     pub live: Arc<AtomicU64>,
     pub peak: Arc<AtomicU64>,
@@ -81,20 +88,22 @@ pub async fn start(behavior: Behavior, port: u16) -> Server {
     let cuts = Arc::new(Mutex::new(0u64));
     let fails = Arc::new(Mutex::new(0u64));
     let load = Load::default();
-    let (s, r, l) = (served.clone(), requests.clone(), load.clone());
+    let heads = Arc::new(Mutex::new(Vec::new()));
+    let (s, r, l, h) = (served.clone(), requests.clone(), load.clone(), heads.clone());
     tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else { return };
             let (b, s, r, cuts, fails, l) = (behavior.clone(), s.clone(), r.clone(), cuts.clone(), fails.clone(), l.clone());
+            let h = h.clone();
             tokio::spawn(async move {
-                let _ = handle(stream, b, s, r, cuts, fails, l).await;
+                let _ = handle(stream, b, s, r, cuts, fails, l, h).await;
             });
         }
     });
-    Server { addr, served, requests, live: load.live, peak: load.peak, refused: load.refused }
+    Server { addr, served, requests, heads, live: load.live, peak: load.peak, refused: load.refused }
 }
 
-async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requests: Arc<AtomicU64>, cuts: Arc<Mutex<u64>>, fails: Arc<Mutex<u64>>, load: Load) -> std::io::Result<()> {
+async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requests: Arc<AtomicU64>, cuts: Arc<Mutex<u64>>, fails: Arc<Mutex<u64>>, load: Load, heads: Arc<Mutex<Vec<String>>>) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
@@ -109,6 +118,7 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     }
     let n = requests.fetch_add(1, Ordering::SeqCst) + 1;
     let text = String::from_utf8_lossy(&head).to_string();
+    heads.lock().unwrap().push(text.clone());
     let range = text.lines().find_map(|l| {
         let (k, v) = l.split_once(':')?;
         k.eq_ignore_ascii_case("range").then(|| v.trim().to_string())
@@ -124,6 +134,11 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
 
     if let Some(code) = b.status.or((n <= b.busy).then_some(503)) {
         stream.write_all(format!("HTTP/1.1 {code} Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+        return Ok(());
+    }
+
+    if let Some(location) = &b.redirect {
+        stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
         return Ok(());
     }
 
@@ -158,6 +173,12 @@ async fn handle(mut stream: TcpStream, b: Behavior, served: Arc<AtomicU64>, requ
     }
     if let Some(digest) = &b.repr_digest {
         headers.push_str(&format!("Repr-Digest: {digest}\r\n"));
+    }
+    if let Some(disposition) = &b.disposition {
+        headers.push_str(&format!("Content-Disposition: {disposition}\r\n"));
+    }
+    if let Some(content_type) = &b.content_type {
+        headers.push_str(&format!("Content-Type: {content_type}\r\n"));
     }
     let now = load.live.fetch_add(1, Ordering::SeqCst) + 1;
     let sending = Sending(load.live.clone());

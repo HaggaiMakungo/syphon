@@ -32,6 +32,23 @@ const MOST_SEGMENTS: usize = 64;
 
 const NO_IDENTITY: &str = "This server did not provide a strong file identity and size. Restart required.";
 
+/// What a successful response said about the file.
+#[derive(Debug, Clone)]
+pub struct ResponseInfo {
+    /// The link that answered, after redirects.
+    pub url: String,
+    pub content_type: Option<String>,
+    pub disposition: Option<String>,
+}
+
+impl ResponseInfo {
+    pub(crate) fn of(response: &Response) -> Self {
+        // Servers send UTF-8 names unescaped, which the header's own text accessor refuses.
+        let text = |name| response.headers().get(name).map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned());
+        Self { url: response.url().to_string(), content_type: text(reqwest::header::CONTENT_TYPE), disposition: text(reqwest::header::CONTENT_DISPOSITION) }
+    }
+}
+
 /// Everything needed to resume. Only committed bytes, covered by block hashes, are trusted.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(default)]
@@ -52,6 +69,10 @@ pub trait Sink: Send + Sync {
     /// Persist the checkpoint. The bytes it describes are already flushed to disk.
     fn commit(&self, checkpoint: &Checkpoint) -> std::io::Result<()>;
     fn progress(&self, received: u64, connections: u32);
+    /// Called for every successful response before its bytes are written; an error ends the transfer.
+    fn response(&self, _info: &ResponseInfo) -> Result<(), DownloadError> {
+        Ok(())
+    }
 }
 
 /// A sparse file lets a connection write far ahead without Windows filling the gap with zeros.
@@ -457,7 +478,9 @@ pub async fn transfer(url: &str, part: &Path, from: Checkpoint, opts: &Options, 
         };
         drop(slot);
         match probed {
-            Probe::Ranged { total, etag, effective_url, digest } if opts.connections > 1 && total >= opts.segmentation_threshold => {
+            Probe::Ranged { total, etag, info, digest } if opts.connections > 1 && total >= opts.segmentation_threshold => {
+                tracker.sink.response(&info)?;
+                let effective_url = info.url;
                 let segments = plan_segments(total, (opts.connections as u64).min(total))
                     .into_iter()
                     .enumerate()
@@ -517,6 +540,9 @@ async fn single_attempt(client: &Client, url: &str, part: &Path, tracker: &Track
         }
     };
     check_status(&response, opts)?;
+    if response.status().is_success() {
+        tracker.sink.response(&ResponseInfo::of(&response))?;
+    }
     if !encoding_ok(&response) {
         return Err(DownloadError::new(Failure::ServerChanged, "The server changed the content encoding. Restart required.").into());
     }
@@ -732,6 +758,9 @@ async fn segment_attempt(context: &Segmented, segment: &Segment, path: &Path, st
         r = send(&context.client, url, Some((from, to)), Some(etag), opts) => r?,
     };
     check_status(&response, opts)?;
+    if response.status().is_success() {
+        tracker.sink.response(&ResponseInfo::of(&response))?;
+    }
     let range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(parse_content_range);
     if response.status() != StatusCode::PARTIAL_CONTENT
         || range != Some((from, to, *total))
