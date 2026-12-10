@@ -502,6 +502,22 @@ fn probed(json: &str, manifest: Option<f64>) -> Result<MediaInfo, String> {
     })
 }
 
+/// The manifest checks and then FFprobe, within 12 seconds. The failure keeps its category.
+pub async fn probe_stream(lookup: &Lookup, url: &Url, bounded: bool, cancel: &CancellationToken) -> Result<MediaInfo, MediaError> {
+    let inspect = async {
+        let manifest = manifest_duration(url).await?;
+        let mut args = input_options(url, false);
+        if bounded {
+            args.extend(["-probesize", "262144", "-analyzeduration", "1000000"].map(String::from));
+        }
+        args.extend(["-i", url.as_str(), "-show_streams", "-show_programs", "-show_format", "-of", "json"].map(String::from));
+        let probe = lookup.find(Tool::Ffprobe).map_err(refused)?;
+        let json = run(&probe, Tool::Ffprobe, &args, None, cancel, Duration::from_secs(12)).await?;
+        probed(&json, manifest).map_err(refused)
+    };
+    tokio::time::timeout(Duration::from_secs(12), inspect).await.unwrap_or_else(|_| Err(refused("Media inspection timed out. Try a fresh direct media link.")))
+}
+
 /// `MediaTools.InspectAsync` for a media file or stream (video pages have their own).
 pub async fn inspect_stream(lookup: &Lookup, url: &Url, bounded: bool, fast: bool) -> Result<MediaInfo, String> {
     validate_url(url.as_str()).map_err(|e| e.message)?;
@@ -510,16 +526,5 @@ pub async fn inspect_stream(lookup: &Lookup, url: &Url, bounded: bool, fast: boo
             return Ok(info);
         }
     }
-    let inspect = async {
-        let manifest = manifest_duration(url).await.map_err(|e| e.message)?;
-        let mut args = input_options(url, false);
-        if bounded {
-            args.extend(["-probesize", "262144", "-analyzeduration", "1000000"].map(String::from));
-        }
-        args.extend(["-i", url.as_str(), "-show_streams", "-show_programs", "-show_format", "-of", "json"].map(String::from));
-        let probe = lookup.find(Tool::Ffprobe)?;
-        let json = run(&probe, Tool::Ffprobe, &args, None, &CancellationToken::new(), Duration::from_secs(12)).await.map_err(|e| e.message)?;
-        probed(&json, manifest)
-    };
-    tokio::time::timeout(Duration::from_secs(12), inspect).await.unwrap_or_else(|_| Err("Media inspection timed out. Try a fresh direct media link.".into()))
+    probe_stream(lookup, url, bounded, &CancellationToken::new()).await.map_err(|e| e.message)
 }

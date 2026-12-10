@@ -157,8 +157,11 @@ fn recover_checked(task: Task, cancel: &CancellationToken) -> Task {
         task.connections = 0;
         return task;
     }
-    // Media tasks are not handled yet: leave their files and record exactly as they are.
-    if task.media_format.is_some() {
+    // Media that was still being made has nothing to keep: the transfer starts again, and removes
+    // its own scratch file when it does.
+    if task.media_format.is_some() && task.sha256.is_none() {
+        (task.received, task.committed, task.total) = (0, 0, None);
+        (task.blocks, task.connections, task.bytes_per_second) = (Vec::new(), 0, 0.0);
         return task;
     }
     if task.publication_pending {

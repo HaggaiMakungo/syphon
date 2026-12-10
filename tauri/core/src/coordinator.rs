@@ -16,11 +16,12 @@ use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use crate::media::MediaInfo;
+use crate::media::{Lookup, MediaInfo};
 use inspections::Inspections;
 
 mod accept;
 mod inspections;
+mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
 
 const NEEDS_CURRENT_APP: &str = "This download needs the current Syphon app for now.";
@@ -60,6 +61,8 @@ struct Inner {
     schedule_error: Option<&'static str>,
     closing: bool,
     inspections: Inspections,
+    /// Where FFmpeg, FFprobe and yt-dlp are looked for.
+    tools: Lookup,
     /// Browser sign-ins, never saved: a reopened download asks for them again.
     contexts: HashMap<Uuid, Arc<RequestContext>>,
 }
@@ -301,7 +304,7 @@ fn diagnostic(error: &DownloadError) -> String {
         Failure::UnexpectedResponse if error.message == PAGE_INSTEAD => "Browser returned a page instead of a file".into(),
         Failure::HttpStatus(code) => format!("HTTP {code}"),
         Failure::Network | Failure::Timeout | Failure::SecureConnection => format!("Network: {}", error.message),
-        _ => error.message.clone(),
+        _ => error.diagnostic.clone().unwrap_or_else(|| error.message.clone()),
     }
 }
 
@@ -585,7 +588,9 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         return Err(DownloadError::new(Failure::DestinationExists, "The destination already exists. Choose a different filename."));
     }
 
-    if task.sha256.is_none() {
+    if task.sha256.is_none() && task.media_format.is_some() {
+        media::transfer(shared, id, cancel).await?;
+    } else if task.sha256.is_none() {
         if let (true, Some(total)) = (protect, task.total) {
             ensure_space(&task.part_path, required_space(total, task.committed, task.needs_second_copy()))?;
         }
@@ -763,6 +768,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         schedule_error: None,
         closing: false,
         inspections: Inspections::default(),
+        tools: Lookup::from_environment(),
         contexts: HashMap::new(),
     };
     let mut position = 0;
@@ -888,6 +894,11 @@ impl Coordinator {
         drop(inner);
         self.shared.notify();
         Ok(added)
+    }
+
+    /// Looks for the media tools somewhere else.
+    pub fn use_media_tools(&self, tools: Lookup) {
+        self.shared.lock().tools = tools;
     }
 
     /// Keeps what a media menu looked up for two minutes, for the download that follows.

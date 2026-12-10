@@ -165,12 +165,13 @@ fn pending_publication_with_matching_destination_completes() {
 }
 
 #[test]
-fn media_tasks_are_left_as_they_were() {
+fn unfinished_media_keeps_nothing() {
     let (_d, mut t, _) = partial("media");
     t.media_format = Some("mp4".into());
-    fs::remove_file(&t.part_path).unwrap();
     let r = recover(t.clone());
-    assert_eq!(serde_json::to_value(r).unwrap(), serde_json::to_value(t).unwrap());
+    assert_eq!((r.received, r.committed, r.total, r.blocks.len(), r.restart_required), (0, 0, None, 0, false));
+    // The scratch file is the transfer's to remove.
+    assert!(r.part_path.is_file());
 }
 
 #[test]
