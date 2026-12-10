@@ -275,7 +275,7 @@
   .sheet .queue button { display: grid; gap: 2px; max-width: 190px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: #29292d; color: #e8e4ee; font: inherit; text-align: left; cursor: pointer; flex: none; }
   .sheet .queue button[aria-current=true] { background: #2d2850; border-color: #8f85f0aa; }
   .sheet .queue span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .sheet .note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .sheet .note { color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
   .sheet .bad-line { color: #f2a0b4; font-size: 12px; }
   .sheet .bad-line:empty { display: none; }
   .sheet select { height: 28px; padding: 0 8px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; }
@@ -306,6 +306,7 @@ const ICON = {
   pause: 'M8 5v14M16 5v14', play: 'M7 4.5v15l12-7.5z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   remove: 'M4 7h16M18 7v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7M9 7V4h6v3', clear: 'M18 6 6 18M6 6l12 12', open: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M10 14 20 4',
   file: 'M6 3h8l5 5v13H6zM14 3v5h5', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3z', list: 'M4 6h12M4 11h12M4 16h7M16 14v7l5-3.5z',
+  shield: 'M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6zM9 12l2 2 4-4',
   link: 'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M3 3l3 3', chev: 'm9 6 6 6-6 6', check: 'M20 6 9 17l-5-5', down: 'm6 9 6 6 6-6',
   downloads: 'M12 3v12m0 0 5-5m-5 5-5-5M4 20h16', settings: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4', help: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.5-2.9 4M12 18h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'
 };
@@ -341,7 +342,7 @@ const big = f => f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
   if (f.group) return `<button type="button" class="btn" data-act="primary" data-id="${f.id}">${esc(f.action)}</button>` + act('remove', f, 'Remove', 'remove');
-  if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
+  if (f.kind === 'done') return act('open', f, 'Open file', 'open') + act('check', f, 'Check file', 'shield') + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Clear from list', 'clear');
   const renew = f.refreshable && (f.kind === 'paused' || f.kind === 'failed') ? act('refresh', f, 'Refresh expired link', 'link') : '';
   const first = f.kind === 'failed' ? '' : act('toggle', f, f.kind === 'queued' ? 'Start next' : f.kind === 'paused' ? 'Resume' : 'Pause', f.kind === 'active' ? 'pause' : 'play');
   return first + renew + act('folder', f, 'Show in folder', 'folder') + act('remove', f, 'Remove', 'remove');
@@ -620,6 +621,46 @@ const worlds = LISTS.map(s => {
     if (e.key === 'Escape') closeRenew();
     if (e.key === 'Enter' && e.target.dataset.l === 'url') { e.preventDefault(); updateLink(); }
   });
+  // Reads a finished file again and compares its checksum.
+  const check = sheetOf('pick', 'Check file', `<h3>Check file</h3><div class="sub2" data-l="name"></div>
+    <div class="note">A recorded checksum describes downloaded bytes. Verifying the publisher requires a trusted reference.</div>
+    <div class="field">${svg('shield')}<input type="text" data-l="sha" placeholder="Publisher SHA-256 (optional)" aria-label="Publisher SHA-256 (optional)" spellcheck="false"></div>
+    <div class="note" data-l="status" role="status"></div><div class="row"><span class="grow"></span>${button('close', 'Close')}${button('go', 'Check file', 'pri')}</div>`);
+  let checking = { turn: 0, task: '', busy: false };
+  const checkPart = name => check.querySelector(`[data-l=${name}]`);
+  const checkStatus = text => checkPart('status').textContent = text;
+  const checkBusy = on => { checking.busy = on; check.querySelector('[data-k=go]').disabled = on; checkPart('sha').disabled = on; };
+  function openCheck(f) {
+    closeCheck();
+    checking = { turn: checking.turn + 1, task: f.id, busy: false };
+    checkPart('name').textContent = f.name; checkPart('sha').value = ''; checkStatus(''); checkBusy(false);
+    check.hidden = false; checkPart('sha').focus();
+  }
+  // Closing stops a check that is still reading; its answer is then ignored.
+  function closeCheck() {
+    if (checking.busy) send({ cmd: 'verify-cancel' });
+    check.hidden = true; checking.busy = false; checking.turn++;
+  }
+  const verdict = r => [`Current SHA-256: ${r.sha256}.`,
+    r.matchesRecorded === true ? 'Matches the recorded checksum.' : r.matchesRecorded === false ? 'The file has changed.' : '',
+    r.matchesExpected === true ? 'Matches the supplied publisher checksum.' : r.matchesExpected === false ? 'Does not match the publisher checksum.' : ''].filter(Boolean).join(' ');
+  function checkFile() {
+    if (checking.busy) return;
+    const turn = checking.turn;
+    checkBusy(true); checkStatus('Reading the saved file\u2026');
+    request({ cmd: 'verify', task: checking.task, expected: checkPart('sha').value }).then(
+      found => { if (turn === checking.turn) { checkBusy(false); checkStatus(verdict(found)); } },
+      error => { if (turn === checking.turn) { checkBusy(false); checkStatus(error); } });
+  }
+  check.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'close') closeCheck();
+    if (k === 'go') checkFile();
+  });
+  check.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeCheck();
+    if (e.key === 'Enter' && e.target.dataset.l === 'sha') { e.preventDefault(); checkFile(); }
+  });
   // An offer from the browser stays on top of these.
   ask.style.zIndex = 6;
 
@@ -725,6 +766,7 @@ const worlds = LISTS.map(s => {
         return;
       }
       if (k === 'refresh') return openRenew(f);
+      if (k === 'check') return openCheck(f);
       if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
       if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }

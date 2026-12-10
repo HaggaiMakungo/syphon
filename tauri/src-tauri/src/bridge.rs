@@ -103,6 +103,8 @@ pub struct Engine {
     sheets: Sheets,
     /// The replacement-link check under way; only one at a time.
     link_check: Mutex<CancellationToken>,
+    /// The finished file being read; starting another stops it.
+    file_check: Mutex<CancellationToken>,
     /// Something the person should know, such as browser handoff being off.
     pub notice: Option<String>,
 }
@@ -110,7 +112,7 @@ pub struct Engine {
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
-        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), notice: None }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), notice: None }
     }
 
     /// What answers the browser's requests.
@@ -205,6 +207,17 @@ impl Engine {
             }
             Some("replace-link-cancel") => {
                 self.link_check.lock().unwrap_or_else(|e| e.into_inner()).cancel();
+                Value::Null
+            }
+            Some("verify") => {
+                let cancel = CancellationToken::new();
+                std::mem::replace(&mut *self.file_check.lock().unwrap_or_else(|e| e.into_inner()), cancel.clone()).cancel();
+                let record = coordinator.get(task()?).ok_or("This download no longer exists.")?;
+                let found = syphon_coordinator::verify_file(&record, message["expected"].as_str(), cancel).await?;
+                serde_json::to_value(found).map_err(|e| e.to_string())?
+            }
+            Some("verify-cancel") => {
+                self.file_check.lock().unwrap_or_else(|e| e.into_inner()).cancel();
                 Value::Null
             }
             Some("collection-load") => self.sheets.load(text("url")).await?,
@@ -475,6 +488,24 @@ mod tests {
         assert_eq!(reply, json!({ "id": 1, "ok": true, "result": null }));
         assert_eq!(c.get(id).unwrap().url, server.url());
         assert_eq!(send(&e, r#"{"cmd":"replace-link-cancel"}"#).await["ok"], true);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_finished_file_can_be_checked_without_changing_its_record() {
+        let e = engine(&temp("verify")).await;
+        let server = start(Behavior::new(2048), 0).await;
+        let c = e.coordinator().unwrap();
+        let id = c.add(&server.url(), &temp("verify-file").join("a.bin"), false).unwrap().id;
+        c.resume(id).unwrap();
+        c.wait_idle(id).await;
+        let before = serde_json::to_value(c.get(id).unwrap()).unwrap();
+        let line = |expected: &str| json!({ "id": 1, "cmd": "verify", "task": id, "expected": expected }).to_string();
+        let reply = send(&e, &line("")).await;
+        let sha = syphon_engine::testserver::expected_sha256(2048);
+        assert_eq!(reply["result"], json!({ "sha256": sha, "length": 2048, "matchesRecorded": true, "matchesExpected": null }));
+        assert_eq!(send(&e, &line("abc")).await["ok"], false);
+        assert_eq!(send(&e, r#"{"cmd":"verify-cancel"}"#).await["ok"], true);
+        assert_eq!(serde_json::to_value(c.get(id).unwrap()).unwrap(), before);
     }
 
     #[tokio::test(flavor = "multi_thread")]
