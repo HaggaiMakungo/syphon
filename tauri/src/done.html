@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download complete</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+  :root { color-scheme: dark; font: 14px "Chivo", "Segoe UI", sans-serif; color: #f2eff5; background: transparent;
+    --lavender: #8f85f0; --muted: #b4afb9; --well: #171719; --warn: #f2a0b4;
+    --weave: repeating-linear-gradient(135deg, #ffffff09 0 1px, transparent 1px 4px); }
+  * { box-sizing: border-box; }
+  :root, body { margin: 0; height: 100%; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; }
+  [hidden] { display: none !important; }
+  button { font: inherit; color: inherit; }
+  button:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; }
+  svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .box { height: 100vh; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 32px auto minmax(0,1fr); gap: 8px; padding: 10px; border-radius: 26px; background: linear-gradient(#202022, #29292c); box-shadow: inset 0 1px 1px #ffffff1c, inset 0 -1px 1px #ffffff14; }
+  header { display: flex; align-items: center; gap: 9px; padding-left: 8px; }
+  header img { width: 20px; height: 18px; object-fit: contain; pointer-events: none; }
+  header h1 { margin: 0; flex: 1; align-self: stretch; display: flex; align-items: center; font: 600 14px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .x { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 9px; color: #dfdbe4; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000c; cursor: pointer; }
+  .well { grid-template-columns: minmax(0,1fr); padding: 12px; border-radius: 18px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a, 0 1px 0 #ffffff10; display: grid; align-content: start; gap: 10px; min-width: 0; }
+  .file { display: grid; grid-template-columns: 48px minmax(0,1fr) auto; gap: 12px; align-items: center; }
+  .tag { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: var(--lavender); color: #100d23; }
+  .tag svg { width: 22px; height: 22px; }
+  .what { min-width: 0; }
+  .what b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .what span { display: block; line-height: 1.35; margin-top: 3px; color: var(--muted); font-size: 12px; }
+  .drag { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border: 0; border-radius: 99px; font: 700 12px "Chivo", sans-serif; background: #0b0b0d; box-shadow: inset 0 1px 4px #000, 0 1px 0 #ffffff14; cursor: grab; touch-action: none; }
+  .drag:hover { background: #1b1830; }
+  .grip { display: grid; grid-template-columns: 4px 4px; gap: 4px; } .grip i { width: 4px; height: 4px; border-radius: 50%; background: #ffffff55; }
+  .label { display: flex; justify-content: space-between; gap: 10px; color: #8d8793; font-size: 11px; font-weight: 700; }
+  .label span:last-child { color: var(--warn); font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .path { display: flex; gap: 8px; align-items: center; }
+  code { flex: 1; min-width: 0; height: 32px; padding: 8px 12px; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 3px #000c; font: 12px Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-user-select: text; user-select: text; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 14px; border: 1px solid #19191c; border-radius: 99px; color: #dfdbe4; background: linear-gradient(#2d2d30, #212124); box-shadow: 0 2px 4px #0007; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #3a3744; }
+  .btn.primary { background: var(--lavender); color: #100d23; border-color: transparent; font-weight: 700; } .btn.primary:hover { background: #a49cf5; }
+  .copy { width: 134px; }
+  .acts { display: flex; gap: 8px; } .acts .btn { flex: 1; }
+</style>
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>Download complete</h1><button type="button" class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="well">
+    <div class="file"><span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 15l2 2 4-4"/></svg></span>
+      <div class="what"><b data-v="name"></b><span data-v="subtitle"></span></div>
+      <button type="button" class="drag" title="Drag the completed file into Explorer or another app"><span class="grip"><i></i><i></i><i></i><i></i><i></i><i></i></span>Drag file</button>
+    </div>
+  </div>
+  <div class="well">
+    <div class="label"><span>Saved file path</span><span data-v="error" role="alert"></span></div>
+    <div class="path"><code data-v="path"></code><button type="button" class="btn copy" data-copy><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg><span>Copy file path</span></button></div>
+    <div class="acts"><button type="button" class="btn primary" data-open="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M10 14 20 4"/></svg>Open</button><button type="button" class="btn" data-open="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open folder</button><button type="button" class="btn" data-open="with">Open with</button></div>
+  </div>
+</div>
+<script>
+  const invoke = window.__TAURI__.core.invoke;
+  const $ = selector => document.querySelector(selector);
+  const field = name => $(`[data-v=${name}]`);
+  let shown = null, down = null, copied;
+
+  const fail = error => field('error').textContent = String(error);
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+
+  function render(info) {
+    if (!info) {
+      if (shown) { shown = null; invoke('done_hide'); }
+      return;
+    }
+    if (shown?.id === info.id) return;
+    shown = info;
+    field('name').textContent = info.name; field('name').title = info.name;
+    field('subtitle').textContent = info.subtitle;
+    field('path').textContent = info.path; field('path').title = info.path;
+    field('error').textContent = '';
+    $('[data-copy] span').textContent = 'Copy file path';
+  }
+
+  const poll = () => call('completion').then(render).catch(fail).finally(() => setTimeout(poll, 400));
+  poll();
+
+  const close = () => shown && call('completion-close', { task: shown.id }).then(render).catch(fail);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !shown) return;
+    field('error').textContent = '';
+    if (b.hasAttribute('data-close')) return close();
+    if (b.dataset.open) return call('open', { task: shown.id, what: b.dataset.open }).catch(fail);
+    if (b.hasAttribute('data-copy')) {
+      navigator.clipboard.writeText(shown.path).then(() => {
+        b.querySelector('span').textContent = 'Copied';
+        clearTimeout(copied); copied = setTimeout(() => b.querySelector('span').textContent = 'Copy file path', 1500);
+      }).catch(() => fail('Could not copy the path.'));
+    }
+  });
+
+  // A drag starts once the pointer has moved 4px with the button down.
+  const handle = $('.drag');
+  handle.addEventListener('pointerdown', e => { if (e.button === 0) { down = [e.clientX, e.clientY]; handle.setPointerCapture(e.pointerId); } });
+  handle.addEventListener('pointerup', () => down = null);
+  handle.addEventListener('pointermove', e => {
+    if (!down || !shown || Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) return;
+    down = null;
+    handle.releasePointerCapture(e.pointerId);
+    invoke('drag_file', { task: shown.id }).catch(fail);
+  });
+</script>

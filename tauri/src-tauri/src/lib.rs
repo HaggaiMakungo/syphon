@@ -1,10 +1,16 @@
 mod bridge;
+mod completion;
+#[cfg(windows)]
+mod drag;
+mod float;
 mod settings;
 mod sheets;
 
 use bridge::{Engine, Offers};
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
 /// One message from the page; the reply goes back as an `engine` event.
@@ -12,6 +18,150 @@ use tauri::{Emitter, Manager};
 async fn engine_send(line: String, app: tauri::AppHandle) -> Result<(), String> {
     let engine = app.try_state::<Arc<Engine>>().ok_or("The download engine is not running.")?.inner().clone();
     app.emit("engine", engine.handle(&line).await).map_err(|e| e.to_string())
+}
+
+/// The same, answered to the caller only: the floating window asks this way, so its replies stay out of the main page.
+#[tauri::command]
+async fn engine_call(line: String, app: tauri::AppHandle) -> Result<String, String> {
+    let engine = app.try_state::<Arc<Engine>>().ok_or("The download engine is not running.")?.inner().clone();
+    Ok(engine.handle(&line).await)
+}
+
+/// The floating window's size, and the height of its collapsed strip.
+const FLOAT: (f64, f64, f64) = (470.0, 300.0, 120.0);
+
+/// Shows the floating window, or puts it away.
+#[tauri::command]
+fn float_toggle(app: tauri::AppHandle) -> tauri::Result<()> {
+    match app.get_webview_window("float") {
+        Some(float) if float.is_visible()? => float.hide(),
+        _ => show_float(&app),
+    }
+}
+
+/// Puts the floating window in the main window's lower right corner and brings it forward.
+fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let (Some(main), Some(float)) = (app.get_webview_window("main"), app.get_webview_window("float")) else { return Ok(()) };
+    // A minimised window has no place on screen to measure from.
+    if float.is_visible()? || main.is_minimized()? {
+        float.show()?;
+        return float.set_focus();
+    }
+    let (at, size, scale) = (main.outer_position()?, main.outer_size()?, main.scale_factor()?);
+    let (height, px) = (f64::from(float.inner_size()?.height), |v: f64| v * scale);
+    let x = f64::from(at.x) + f64::from(size.width) - px(FLOAT.0 + 16.0);
+    let y = f64::from(at.y) + f64::from(size.height) - px(32.0) - height;
+    float.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))?;
+    float.show()?;
+    float.set_focus()
+}
+
+#[tauri::command]
+fn float_hide(app: tauri::AppHandle) -> tauri::Result<()> {
+    app.get_webview_window("float").map_or(Ok(()), |float| float.hide())
+}
+
+/// Collapses to the strip or back, keeping the footer where it is so the button stays under the pointer.
+#[tauri::command]
+fn float_compact(compact: bool, app: tauri::AppHandle) -> tauri::Result<()> {
+    let Some(float) = app.get_webview_window("float") else { return Ok(()) };
+    let (at, scale) = (float.outer_position()?, float.scale_factor()?);
+    let shift = ((FLOAT.1 - FLOAT.2) * scale).round() as i32;
+    float.set_size(tauri::LogicalSize::new(FLOAT.0, if compact { FLOAT.2 } else { FLOAT.1 }))?;
+    float.set_position(tauri::PhysicalPosition::new(at.x, at.y + if compact { shift } else { -shift }))
+}
+
+#[tauri::command]
+fn float_pin(on: bool, app: tauri::AppHandle) -> tauri::Result<()> {
+    app.get_webview_window("float").map_or(Ok(()), |float| float.set_always_on_top(on))
+}
+
+#[tauri::command]
+fn done_hide(app: tauri::AppHandle) -> tauri::Result<()> {
+    app.get_webview_window("done").map_or(Ok(()), |done| done.hide())
+}
+
+/// Hands the finished file to whatever it is dropped on. Called while the button is still down.
+#[tauri::command]
+async fn drag_file(task: String, app: tauri::AppHandle) -> Result<(), String> {
+    const FAILED: &str = "Could not prepare the file for drag and drop.";
+    let path = app.try_state::<Arc<Engine>>().ok_or(FAILED)?.completed_file(&task)?;
+    #[cfg(windows)]
+    {
+        let (sent, ended) = tokio::sync::oneshot::channel();
+        let window = app.get_webview_window("done").ok_or(FAILED)?;
+        // Windows runs the drag on the window's thread, after this call has left it.
+        app.run_on_main_thread(move || {
+            let result = window.hwnd().ok().map(|handle| drag::start(windows::Win32::Foundation::HWND(handle.0), &path));
+            let _ = sent.send(matches!(result, Some(Ok(()))));
+        })
+        .map_err(|_| FAILED)?;
+        if !ended.await.unwrap_or(false) {
+            return Err(FAILED.into());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+    Ok(())
+}
+
+/// The main window's minimise button.
+#[tauri::command]
+fn minimise(app: tauri::AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else { return Ok(()) };
+    if app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.to_tray()) {
+        window.hide()
+    } else {
+        window.minimize()
+    }
+}
+
+/// The icon in the notification area, with the C# app's menu.
+fn start_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let line = || PredefinedMenuItem::separator(app);
+    let menu = Menu::with_items(app, &[
+        &item("show", "Show Syphon")?, &item("float", "Show floating transfers")?, &line()?,
+        &item("pause", "Pause all")?, &item("resume", "Resume all")?, &line()?, &item("quit", "Quit")?,
+    ])?;
+    let mut tray = TrayIconBuilder::with_id("syphon").tooltip("Syphon").menu(&menu).show_menu_on_left_click(false);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| {
+        let engine = app.try_state::<Arc<Engine>>().map(|engine| engine.inner().clone());
+        match event.id.as_ref() {
+            "show" => bring_forward(app),
+            "float" => {
+                let _ = show_float(app);
+            }
+            "pause" => {
+                if let Some(engine) = engine {
+                    tauri::async_runtime::spawn(async move { engine.pause_all().await });
+                }
+            }
+            "resume" => {
+                if let Some(engine) = engine {
+                    // Inside the runtime, which the downloads' tasks need.
+                    tauri::async_runtime::spawn(async move { engine.resume_all() });
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        }
+    })
+    .on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            bring_forward(tray.app_handle());
+        }
+    })
+    .build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn show_main(app: tauri::AppHandle) {
+    bring_forward(&app);
 }
 
 /// Set when the browser wanted the window before it existed, so it does not start minimised.
@@ -86,6 +236,16 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
         let mut last = serde_json::Value::Null;
         loop {
             let rows = engine.rows();
+            // The completion window comes up on its own, wherever the main one is.
+            if engine.completion_waiting() {
+                if let Some(done) = handle.get_webview_window("done") {
+                    if !done.is_visible().unwrap_or(true) {
+                        let _ = done.center();
+                        let _ = done.show();
+                        let _ = done.set_focus();
+                    }
+                }
+            }
             if rows != last {
                 last = rows;
                 let _ = handle.emit("engine", serde_json::json!({ "event": "tasks", "tasks": last }).to_string());
@@ -98,7 +258,7 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file])
         .setup(|app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -113,9 +273,15 @@ pub fn run() {
                 builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
             }
             let window = builder.build()?;
+            // Hidden until asked for, so that it has followed the downloads since the app started.
+            if !demo {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[1])?.build()?;
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[2])?.build()?;
+                start_tray(app.handle())?;
+            }
             // How the native host starts the app: out of the way until something needs an answer.
             if std::env::args().any(|a| a == "--background") && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = window.minimize();
+                let _ = minimise(app.handle().clone());
             }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
                 // Lets a screenshot script crop the window out of a full-screen capture on any OS.
@@ -133,6 +299,33 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running Syphon")
         .run(|app, event| {
+            // Closing keeps downloads going in the notification area, if that was chosen.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if label == "main" && app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.to_tray()) {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+            }
+            // Alt+F4 on the completion window puts that download behind it and keeps the window for the next.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if label == "done" {
+                    api.prevent_close();
+                    if let Some(engine) = app.try_state::<Arc<Engine>>() {
+                        engine.completion_dismiss_shown();
+                    }
+                    if let Some(window) = app.get_webview_window("done") {
+                        let _ = window.hide();
+                    }
+                }
+            }
+            // The hidden floating window must not keep the app running once the main one has closed.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } = &event {
+                if label == "main" {
+                    app.exit(0);
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 #[cfg(windows)]
                 if let Some(server) = app.try_state::<Handoff>().and_then(|h| h.0.lock().unwrap_or_else(|e| e.into_inner()).take()) {

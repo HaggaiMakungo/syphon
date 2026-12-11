@@ -3558,7 +3558,9 @@ name = "syphon-tauri-spike"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "rfd",
+ "serde",
  "serde_json",
  "syphon-coordinator",
  "syphon-engine",
@@ -3568,6 +3570,7 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "windows",
 ]
 
 [[package]]

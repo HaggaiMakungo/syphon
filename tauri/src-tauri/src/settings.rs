@@ -17,6 +17,10 @@ pub struct Settings {
     pub speed: u64,
     /// `existing`, `numbered`, `replace`, or empty to ask.
     pub duplicate: String,
+    /// Minimising and closing put the window in the notification area.
+    pub tray: bool,
+    /// A window pops up when a download finishes.
+    pub completion: bool,
 }
 
 fn read(path: &Path) -> Map<String, Value> {
@@ -42,6 +46,8 @@ impl Settings {
             concurrent: number("MaximumConcurrentDownloads").unwrap_or(2).clamp(1, 8) as u32,
             speed: number("GlobalSpeedLimitKiB").unwrap_or(0).clamp(0, 999_999_999) as u64,
             duplicate: all.get("DuplicateAction").and_then(Value::as_str).filter(|d| ["existing", "numbered", "replace"].contains(d)).unwrap_or_default().into(),
+            tray: all.get("MinimizeToTray") == Some(&json!(true)),
+            completion: all.get("ShowCompletionDialogs") != Some(&json!(false)),
         }
     }
 
@@ -63,6 +69,8 @@ pub fn entry(name: &str, value: &Value) -> Result<(&'static str, Value), String>
     let whole = || value.as_i64().ok_or("That value is not a number.");
     Ok(match name {
         "single" => ("PreferSingleConnection", json!(value == &json!(true))),
+        "completion" => ("ShowCompletionDialogs", json!(value == &json!(true))),
+        "tray" => ("MinimizeToTray", json!(value == &json!(true))),
         "connections" => ("MaximumConnectionsPerFile", json!(whole()?.clamp(1, 16))),
         "concurrent" => ("MaximumConcurrentDownloads", json!(whole()?.clamp(1, 8))),
         "speed" => {

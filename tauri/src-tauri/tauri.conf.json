@@ -19,6 +19,36 @@
         "transparent": true,
         "shadow": false,
         "center": true
+      },
+      {
+        "label": "float",
+        "create": false,
+        "url": "float.html",
+        "title": "Syphon transfers",
+        "width": 470,
+        "height": 300,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false
+      },
+      {
+        "label": "done",
+        "create": false,
+        "url": "done.html",
+        "title": "Download complete",
+        "width": 480,
+        "height": 274,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true
       }
     ],
     "security": { "csp": null }

@@ -1078,13 +1078,14 @@ const worlds = LISTS.map(s => {
       if (k === 'cancel') { panel.hidden = true; return page.querySelector('[data-go=open]')?.focus(); }
       if (k === 'focus') { const i = page.querySelector('[data-in=linkbar], [data-in=command]'); i.value = 'https://example.com/new-album.zip'; command(i.value); return i.select(); }
       if (k === 'clear') { query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); const sel = page.querySelector('[data-filter]'); if (sel) sel.value = filter; command(''); return build(); }
+      if (k === 'float' && REAL) return window.__TAURI__.core.invoke('float_toggle').catch(e => say(String(e)));
       return say(k === 'float' ? 'Would show the floating window' : 'Would open browser connection');
     }
     const b = e.target.closest('[data-act]');
     if (b) {
       const f = find(b.dataset.id), k = b.dataset.act, set = files();
       if (k === 'primary') {
-        if (f.action === 'Open folder') return say('Would show the folder');
+        if (f.action === 'Open folder') return REAL ? send({ cmd: 'open', task: f.id, what: 'folder' }) : say('Would show the folder');
         if (f.action.startsWith('Review')) return openReview(f.id);
         send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
         return;
@@ -1092,6 +1093,7 @@ const worlds = LISTS.map(s => {
       if (k === 'refresh') return openRenew(f);
       if (k === 'check') return openCheck(f);
       if (k === 'retry') { send({ cmd: 'retry', task: f.id }); return; }
+      if (REAL && (k === 'open' || k === 'folder')) { send({ cmd: 'open', task: f.id, what: k === 'open' ? 'file' : 'folder' }); return; }
       if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
       if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
@@ -1202,6 +1204,8 @@ function pages() {
   settings.innerHTML = `<h2>Settings</h2><div class="scroll">
     <div class="sec">Downloads &amp; behavior</div><div class="card-s">
       ${set('Default save folder', '<span data-v="folder"></span>', '<span class="pair"><button type="button" class="btn" data-s="reset" hidden>Use default</button><button type="button" class="btn" data-s="choose">Choose folder\u2026</button></span>')}
+      ${set('Show completion dialog', hint('Pop up details and quick drag-out when a download finishes'), '<button type="button" class="sw" role="switch" data-s="completion" aria-label="Show completion dialog" aria-checked="true"></button>')}
+      ${set('Minimize to the system tray', hint('Keep downloads running in the background when minimizing Syphon'), '<button type="button" class="sw" role="switch" data-s="tray" aria-label="Minimize to the system tray" aria-checked="false"></button>')}
       ${set('Use a single connection by default', hint('Avoid multi-part splitting for servers with strict connection limits'), '<button type="button" class="sw" role="switch" data-s="single" aria-label="Use a single connection by default" aria-checked="false"></button>')}
       ${set('Duplicate downloads', hint('What happens when a link or filename already exists'), '<select data-s="duplicate" aria-label="Duplicate downloads"></select>')}
     </div>
@@ -1239,6 +1243,8 @@ function pages() {
     settings.querySelector('[data-v=folder]').textContent = v.folder;
     settings.querySelector('[data-s=reset]').hidden = !v.customFolder;
     settings.querySelector('[data-s=single]').setAttribute('aria-checked', v.single);
+    settings.querySelector('[data-s=tray]').setAttribute('aria-checked', v.tray);
+    settings.querySelector('[data-s=completion]').setAttribute('aria-checked', v.completion);
     // A number saved elsewhere that is not offered shows as the nearest that is.
     for (const name of ['connections', 'concurrent']) {
       const buttons = [...settings.querySelectorAll(`[data-seg=${name}]`)];
@@ -1259,6 +1265,8 @@ function pages() {
   settings.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.seg) return change(b.dataset.seg, Number(b.dataset.v), () => 'Transfer limits updated.');
+    if (b.dataset.s === 'completion') return change('completion', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'tray') return change('tray', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'single') return change('single', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'apply') return applySpeed();
     if (b.dataset.s === 'choose') return ask(settings, { cmd: 'settings-folder' }, () => 'Default save folder updated.');
@@ -1300,7 +1308,7 @@ const syncSize = async () => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]'); if (!b) return;
   if (!TAURI) return;
-  ({ min: () => TAURI.minimize(), max: () => TAURI.toggleMaximize(), close: () => TAURI.close() })[b.dataset.do]();
+  ({ min: () => window.__TAURI__.core.invoke('minimise'), max: () => TAURI.toggleMaximize(), close: () => TAURI.close() })[b.dataset.do]();
 });
 addEventListener('resize', syncSize);
 syncSize();

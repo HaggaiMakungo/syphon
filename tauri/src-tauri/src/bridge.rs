@@ -3,6 +3,8 @@
 //!   out: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
 //! and, unasked: confirm (a browser download to allow), dismiss, notice.
 
+use crate::completion;
+use crate::float;
 use crate::settings::Settings;
 use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
@@ -260,6 +262,10 @@ pub struct Engine {
     /// The finished file being read; starting another stops it.
     file_check: Mutex<CancellationToken>,
     /// Something the person should know, such as browser handoff being off.
+    /// The floating window's list: what it has hidden, and what finished while the app ran.
+    float: Mutex<float::List>,
+    /// The finished downloads still to be announced.
+    completion: Mutex<completion::Queue>,
     pub notice: Option<String>,
     /// Asks for a folder, starting at the given one. Set once there is a window to ask from.
     pub pick_folder: Option<Box<dyn Fn(PathBuf) -> BoxFuture<'static, Option<PathBuf>> + Send + Sync>>,
@@ -273,7 +279,7 @@ impl Engine {
         if let Ok(coordinator) = &coordinator {
             coordinator.prefer_single_connection(saved.single);
         }
-        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), notice: None, pick_folder: None }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), notice: None, pick_folder: None }
     }
 
     /// What answers the browser's requests.
@@ -295,7 +301,7 @@ impl Engine {
         let saved = self.offers.saved();
         let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
         json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
-            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate,
+            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "completion": saved.completion,
             "dataFolder": data, "notice": self.notice })
     }
 
@@ -307,6 +313,54 @@ impl Engine {
         let coordinator = self.coordinator()?;
         coordinator.prefer_single_connection(saved.single);
         coordinator.configure(saved.options())
+    }
+
+    /// Whether the window goes to the notification area instead of the taskbar.
+    pub fn to_tray(&self) -> bool {
+        self.offers.saved().tray
+    }
+
+    pub async fn pause_all(&self) {
+        if let Ok(coordinator) = self.coordinator() {
+            let _ = coordinator.pause_all().await;
+        }
+    }
+
+    pub fn resume_all(&self) {
+        if let Ok(coordinator) = self.coordinator() {
+            let _ = coordinator.resume_all();
+        }
+    }
+
+    fn queue(&self) -> std::sync::MutexGuard<'_, completion::Queue> {
+        self.completion.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Notes what has finished; true while the completion window is wanted. Called as often as the list is read.
+    pub fn completion_waiting(&self) -> bool {
+        let Ok(coordinator) = self.coordinator() else { return false };
+        let wanted = self.offers.saved().completion;
+        self.queue().update(&coordinator.tasks(), wanted)
+    }
+
+    fn completion_shown(&self) -> Value {
+        json!(self.coordinator().ok().and_then(|c| self.queue().current(&c.tasks())))
+    }
+
+    /// The window closed without saying which, as Alt+F4 does: the one it was showing is done with.
+    pub fn completion_dismiss_shown(&self) {
+        if let Some(id) = self.completion_shown()["id"].as_str().and_then(|id| Uuid::parse_str(id).ok()) {
+            self.queue().dismiss(id);
+        }
+    }
+
+    /// The finished file of a listed download, to hand to another program.
+    pub fn completed_file(&self, task: &str) -> Result<PathBuf, String> {
+        let id = Uuid::parse_str(task).map_err(|_| "That download is no longer in the list.")?;
+        match target(&self.coordinator()?.tasks(), id, "file") {
+            Ok(Show::Open(path)) => Ok(path),
+            _ => Err("The completed file no longer exists on disk.".into()),
+        }
     }
 
     /// `None` goes back to the usual downloads folder.
@@ -342,6 +396,12 @@ impl Engine {
                 let text = message["choice"].as_str().unwrap_or_default();
                 self.offers.resolve(message["offer"].as_u64().unwrap_or_default(), text, message["remember"] == true)?;
                 return Ok(Value::Null);
+            }
+            Some("completion") => return Ok(self.completion_shown()),
+            Some("completion-close") => {
+                let id = message["task"].as_str().and_then(|t| Uuid::parse_str(t).ok()).ok_or("That download is no longer in the list.")?;
+                self.queue().dismiss(id);
+                return Ok(self.completion_shown());
             }
             // The page asks for the list once it is listening.
             Some("list") => {
@@ -451,10 +511,53 @@ impl Engine {
                 let file = self.offers.settings().ok_or("Settings are not available yet.")?;
                 let folder = file.parent().ok_or("Settings are not available yet.")?;
                 std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-                std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" })
-                    .arg(folder)
-                    .spawn()
-                    .map_err(|e| e.to_string())?;
+                show(Show::Folder(folder.into()))?;
+                Value::Null
+            }
+            Some("open") => {
+                show(target(&coordinator.tasks(), task()?, text("what"))?)?;
+                Value::Null
+            }
+            Some("float") => {
+                let tasks = coordinator.tasks();
+                let mut float = self.float.lock().unwrap_or_else(|e| e.into_inner());
+                json!(float.update(&tasks, chrono::Utc::now()))
+            }
+            Some("float-hide") => {
+                self.float.lock().unwrap_or_else(|e| e.into_inner()).hide(task()?);
+                Value::Null
+            }
+            Some("float-restore") => {
+                self.float.lock().unwrap_or_else(|e| e.into_inner()).restore(task()?);
+                Value::Null
+            }
+            // A floating row's main button: what it does depends on where the download is.
+            Some("float-primary") => {
+                let record = coordinator.get(task()?).ok_or("This download no longer exists.")?;
+                match float::Kind::of(record.state) {
+                    float::Kind::Done => show(target(&coordinator.tasks(), record.id, "file")?)?,
+                    float::Kind::Failed => {
+                        coordinator.retry_failed(record.id)?;
+                    }
+                    float::Kind::Retrying => {
+                        // A waiting download ignores resume, so it is stopped first.
+                        coordinator.pause(record.id, false).await;
+                        coordinator.resume(record.id)?;
+                    }
+                    float::Kind::Queued => {
+                        coordinator.set_priority(record.id, 1)?;
+                        coordinator.resume(record.id)?;
+                    }
+                    float::Kind::Paused if record.restart_required => coordinator.restart(record.id, None)?,
+                    float::Kind::Paused => coordinator.resume(record.id)?,
+                    float::Kind::Active => {
+                        coordinator.pause(record.id, false).await;
+                    }
+                }
+                Value::Null
+            }
+            Some("open-downloads") => {
+                show(Show::Folder(self.folder()))?;
                 Value::Null
             }
             Some("collection-cancel") => {
@@ -475,6 +578,69 @@ impl Engine {
             coordinator.close().await;
         }
     }
+}
+
+/// Something to show in the file manager.
+#[derive(Debug, PartialEq)]
+enum Show {
+    /// The file, with whatever opens it.
+    Open(PathBuf),
+    /// The file, asking which program to use.
+    With(PathBuf),
+    /// The folder, with the file picked out.
+    Select(PathBuf),
+    Folder(PathBuf),
+}
+
+/// What the page asked to see for a row. Only a path of a download in the list, never one it names.
+fn target(tasks: &[Task], id: Uuid, what: &str) -> Result<Show, String> {
+    let ids = members(tasks, id);
+    let task = tasks.iter().find(|t| ids.first() == Some(&t.id)).ok_or("That download is no longer in the list.")?;
+    let file = &task.destination;
+    // A group's row stands for the folder its members share.
+    let group = task.id != id;
+    if what == "file" || what == "with" {
+        let ready = !group && task.state == State::Completed && file.is_file();
+        let open = if what == "file" { Show::Open } else { Show::With };
+        return ready.then(|| open(file.clone())).ok_or_else(|| "The completed file could not be found.".into());
+    }
+    if !group && file.is_file() {
+        return Ok(Show::Select(file.clone()));
+    }
+    file.parent().filter(|folder| folder.is_dir()).map(|folder| Show::Folder(folder.into())).ok_or_else(|| "The download folder could not be found.".into())
+}
+
+fn show(what: Show) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Show::With(path) = &what {
+        use std::os::windows::process::CommandExt;
+        // Windows' own chooser; it reads the rest of the line as the path.
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.raw_arg(format!("shell32.dll,OpenAs_RunDLL {}", path.display()));
+        return command.spawn().map(drop).map_err(|e| e.to_string());
+    }
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its own command line: the path is quoted by hand, and no path holds a quote.
+        let argument = match &what {
+            Show::Select(path) => format!("/select,\"{}\"", path.display()),
+            Show::Open(path) | Show::With(path) | Show::Folder(path) => format!("\"{}\"", path.display()),
+        };
+        let mut command = std::process::Command::new("explorer.exe");
+        command.raw_arg(argument);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        match &what {
+            Show::Select(path) => command.arg(path.parent().unwrap_or(path)),
+            Show::Open(path) | Show::With(path) | Show::Folder(path) => command.arg(path),
+        };
+        command
+    };
+    command.spawn().map(drop).map_err(|e| e.to_string())
 }
 
 pub(crate) fn row(task: &Task) -> Value {
@@ -621,6 +787,42 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_finished_download_is_offered_to_its_window_unless_switched_off() {
+        let server = start(Behavior::new(4096), 0).await;
+        let dir = temp("completion");
+        let e = engine(&dir).await;
+        assert_eq!(send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"]["completion"], true);
+        assert!(!e.completion_waiting());
+        let added = send(&e, &json!({"id":2,"cmd":"add","url":server.url()}).to_string()).await;
+        let task = added["result"]["id"].as_str().unwrap().to_string();
+        e.coordinator().unwrap().wait_idle(Uuid::parse_str(&task).unwrap()).await;
+        assert!(e.completion_waiting());
+        let shown = send(&e, r#"{"id":3,"cmd":"completion"}"#).await["result"].clone();
+        assert_eq!(shown["id"], json!(task));
+        assert_eq!(e.completed_file(&task).unwrap(), PathBuf::from(shown["path"].as_str().unwrap()));
+        let closed = send(&e, &json!({"id":4,"cmd":"completion-close","task":task}).to_string()).await;
+        assert_eq!(closed, json!({"id":4,"ok":true,"result":null}));
+        assert!(!e.completion_waiting());
+        assert_eq!(set(&e, "completion", json!(false)).await["result"]["completion"], false);
+
+        std::fs::remove_file(e.completed_file(&task).unwrap()).unwrap();
+        assert_eq!(e.completed_file(&task).unwrap_err(), "The completed file no longer exists on disk.");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn minimise_to_tray_is_off_until_chosen_and_is_remembered() {
+        let dir = temp("tray");
+        let e = engine(&dir).await;
+        assert_eq!(send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"]["tray"], false);
+        assert!(!e.to_tray());
+        assert_eq!(set(&e, "tray", json!(true)).await["result"]["tray"], true);
+        assert!(e.to_tray());
+        e.close().await;
+        drop(e);
+        assert!(engine(&dir).await.to_tray());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn settings_are_saved_applied_and_still_there_next_time() {
         let dir = temp("settings");
         let e = engine(&dir).await;
@@ -679,6 +881,37 @@ mod tests {
         assert_eq!(saved, json!({ "ShowCompletionDialogs": false, "DuplicateAction": "existing", "MaximumConnectionsPerFile": 2 }));
     }
 
+    #[test]
+    fn what_a_row_opens_is_only_ever_its_own_file_or_folder() {
+        let dir = temp("open");
+        let folder = dir.join("downloads");
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "Mix".into(), track_count: 1, unmatched: vec![], source_url: None, positions: Default::default() };
+        let task = |name: &str, state, grouped: bool| {
+            let mut task = member(&group, name, state);
+            task.destination = folder.join(name);
+            if !grouped {
+                task.spotify_collection = None;
+            }
+            task
+        };
+        let done = task("done.mp3", State::Completed, false);
+        let running = task("running.mp3", State::Downloading, false);
+        let gone = task("gone.mp3", State::Completed, false);
+        let song = task("song.mp3", State::Completed, true);
+        std::fs::write(&done.destination, b"x").unwrap();
+        let tasks = [done, running, gone, song];
+        let ask = |id, what| target(&tasks, id, what);
+
+        assert_eq!(ask(tasks[0].id, "file"), Ok(Show::Open(folder.join("done.mp3"))));
+        assert_eq!(ask(tasks[0].id, "folder"), Ok(Show::Select(folder.join("done.mp3"))));
+        // Not finished, or no longer there: nothing opens, but its folder can still be seen.
+        assert_eq!(ask(tasks[1].id, "file"), Err("The completed file could not be found.".to_string()));
+        assert_eq!(ask(tasks[2].id, "file"), Err("The completed file could not be found.".to_string()));
+        assert_eq!(ask(tasks[1].id, "folder"), Ok(Show::Folder(folder.clone())));
+        assert_eq!(ask(group.id, "folder"), Ok(Show::Folder(folder.clone())));
+        assert_eq!(ask(Uuid::new_v4(), "folder"), Err("That download is no longer in the list.".to_string()));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn replies_match_the_sidecar_protocol() {
         let dir = temp("protocol");
@@ -689,6 +922,33 @@ mod tests {
         assert_eq!(send(&e, "{").await["ok"], false);
         // The page's own messages carry no id.
         assert_eq!(send(&e, r#"{"cmd":"list"}"#).await["id"], Value::Null);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_floating_window_lists_resumes_and_hides_rows() {
+        let server = start(Behavior::new(1024 * 1024), 0).await;
+        let dir = temp("float");
+        let e = engine(&dir).await;
+        let added = send(&e, &json!({"id":1,"cmd":"add","url":server.url()}).to_string()).await;
+        let task = added["result"]["id"].as_str().unwrap().to_string();
+        let id = Uuid::parse_str(&task).unwrap();
+        let act = |cmd: &str| json!({"id":2,"cmd":cmd,"task":task}).to_string();
+        send(&e, &act("pause")).await;
+        let shown = send(&e, r#"{"id":3,"cmd":"float"}"#).await;
+        assert_eq!(shown["result"]["rows"][0]["kind"], "paused");
+
+        // A paused row's main button resumes it.
+        assert_eq!(send(&e, &act("float-primary")).await["ok"], true);
+        e.coordinator().unwrap().wait_idle(id).await;
+        let shown = send(&e, r#"{"id":4,"cmd":"float"}"#).await;
+        assert_eq!((&shown["result"]["rows"][0]["kind"], &shown["result"]["newlyFinished"][0]["id"]), (&json!("done"), &json!(task)));
+
+        send(&e, &act("float-hide")).await;
+        assert_eq!(send(&e, r#"{"id":5,"cmd":"float"}"#).await["result"]["rows"], json!([]));
+        send(&e, &act("float-restore")).await;
+        assert_eq!(send(&e, r#"{"id":6,"cmd":"float"}"#).await["result"]["rows"][0]["kind"], "done");
+        // Nothing here removed it from the list itself.
+        assert_eq!(e.rows().as_array().unwrap().len(), 1);
     }
 
     #[test]

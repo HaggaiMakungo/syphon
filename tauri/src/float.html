@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syphon transfers</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+  :root { color-scheme: dark; font: 14px "Chivo", "Segoe UI", sans-serif; color: #f2eff5; background: transparent;
+    --lavender: #8f85f0; --lav-soft: #bcadff; --muted: #b4afb9; --well: #171719; --warn: #f2a0b4; --warn-deep: #d9708b;
+    --weave: repeating-linear-gradient(135deg, #ffffff09 0 1px, transparent 1px 4px);
+    --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  * { box-sizing: border-box; }
+  :root, body { margin: 0; height: 100%; padding: 0; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; }
+  button:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .win { width: 100vw; height: 100vh; position: relative; isolation: isolate; border-radius: 26px; padding: 10px; display: grid; grid-template-rows: minmax(0,1fr) auto; gap: 8px;
+         background: linear-gradient(#202022, #29292c); box-shadow: inset 0 1px 1px #ffffff1c, inset 0 -1px 1px #ffffff14; }
+  .win::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; background: var(--noise); opacity: .07; pointer-events: none; }
+  .content { position: relative; border-radius: 18px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a, 0 1px 0 #ffffff10; overflow: hidden; min-height: 0; }
+  footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 36px; padding: 0 4px; }
+  footer .brand { justify-self: start; display: flex; align-items: center; gap: 8px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+  footer .brand:hover { background: #ffffff0a; }
+  .logo { width: 20px; height: 18px; object-fit: contain; }
+  .dots { display: grid; grid-template-columns: repeat(6, 4px); gap: 4px 5px; padding: 8px 14px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 3px #000a; cursor: grab; }
+  .dots i { width: 4px; height: 4px; border-radius: 50%; background: #ffffff2a; pointer-events: none; }
+  .tools-f { display: flex; justify-content: flex-end; gap: 3px; }
+  button.ico { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; border: 0; border-radius: 8px; color: #dfdbe4; background: transparent; cursor: pointer; }
+  button.ico:hover { background: #ffffff12; }
+  button.ico[aria-pressed=true] { color: var(--lav-soft); background: #ffffff12; }
+  button.ico.close { border-radius: 9px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000c, 0 1px 0 #ffffff10; }
+  button.ico.close:hover { color: #fff; background: var(--weave), #2a1f2a; }
+  svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  svg.s { width: 15px; height: 15px; stroke-width: 1.9; }
+
+  svg.tide { display: block; width: 100%; height: 100%; stroke: none; }
+  .readout { line-height: 1.15; pointer-events: none; }
+  .readout strong { display: block; font: 600 20px "Zalando Sans Expanded", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .readout span { color: var(--muted); font-size: 11px; letter-spacing: .03em; }
+  .ell { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+
+  .full { position: absolute; inset: 0; z-index: 1; display: grid; grid-template-columns: 168px minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+  /* One download needs no list: the graph takes the well, and the row's buttons sit in its corner. */
+  .full.solo { grid-template-columns: minmax(0,1fr); }
+  .full.solo .list, .full:not(.solo) .corner { display: none; }
+  .full.solo .graph .readout { padding-right: 104px; }
+  .corner { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #222226; box-shadow: inset 0 1px 0 #ffffff12, 0 2px 5px #0008; }
+  /* A failed one has Retry and Show in folder in its panel already. */
+  .panel:not([hidden]) + .corner :is([data-act=primary], [data-act=folder]) { display: none; }
+  .corner .act { width: 26px; height: 26px; }
+  .corner .act svg.s { width: 15px; height: 15px; }
+  .list { padding: 8px 6px 8px 8px; display: grid; grid-auto-rows: max-content; align-content: start; gap: 4px; overflow-y: auto; min-height: 0;
+          border-right: 1px solid #0009; box-shadow: 1px 0 0 #ffffff0a; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .list:hover { scrollbar-color: #6b6390 transparent; }
+  .row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 6px; align-items: center; min-height: 40px; padding: 8px 9px; border-radius: 10px; cursor: pointer; font-size: 12px; outline: none; }
+  .row:hover { background: #ffffff08; }
+  .row[aria-selected=true] { background: linear-gradient(#2d2d31, #242427); box-shadow: inset 0 1px 0 #ffffff14, 0 2px 5px #0008; }
+  .row:focus-visible { outline: 2px solid var(--lavender); outline-offset: 1px; }
+  .row .state { color: var(--lav-soft); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row .tools { display: none; gap: 1px; }
+  .row:is(:hover, :focus-within, [aria-selected=true]) .tools { display: flex; }
+  .row:is(:hover, :focus-within, [aria-selected=true]) .state { display: none; }
+  .bar { grid-column: 1 / -1; height: 4px; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 2px #000c; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: inherit; background: var(--lavender); }
+  .row.queued { color: #8d8793; }
+  .row.queued .bar i { background: #ffffff22; }
+  .row.paused .state { color: var(--muted); }
+  .row.paused .bar i { background: #6b6390; }
+  .row.bad .bar i { background: repeating-linear-gradient(135deg, var(--warn-deep) 0 3px, #7a3a4c 3px 6px); }
+  .row.bad .state { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); font-size: 0; }
+  .row.just-done { background: linear-gradient(90deg, #8f85f033, #8f85f00a); box-shadow: inset 0 0 0 1px #8f85f055; }
+  .row.leaving { animation: leave .6s ease forwards; }
+  @keyframes leave { to { opacity: 0; translate: -12px 0; } }
+  .act { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #dfdbe4; cursor: pointer; }
+  .act svg.s { width: 13px; height: 13px; }
+  .act:hover { background: #ffffff14; }
+  .act.danger:hover { color: #ffb3c4; background: #ff6b8a1a; }
+
+  /* The graph owns the whole well; the words lie on top of it, over a soft dark patch. */
+  .graph { position: relative; min-height: 0; min-width: 0; }
+  .graph > svg.tide { position: absolute; inset: 0; }
+  .graph::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(250px 92px at 0 0, #171719e0 35%, transparent), radial-gradient(240px 52px at 0 100%, #171719e0 40%, transparent); }
+  .graph .readout { position: relative; z-index: 1; padding: 10px 12px 0; min-width: 0; }
+  .meta { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; min-height: 28px; padding: 4px 12px 8px; color: #dfdbe4; font-size: 11px; font-variant-numeric: tabular-nums; min-width: 0; }
+  .graph.frozen > svg.tide { opacity: .4; filter: saturate(.6); }
+  .graph.frozen .readout strong { color: var(--lav-soft); }
+  .graph.still .readout strong { color: var(--muted); }
+
+  .panel { position: absolute; inset: 0; z-index: 2; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 12px 14px; text-align: center; background: var(--well); overflow: auto; scrollbar-width: none; }
+  .panel::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 25%, #f2a0b41c, transparent 65%); pointer-events: none; }
+  .big { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--warn); background: #2a1d22; box-shadow: inset 0 1px 3px #000c, 0 0 0 5px #f2a0b414; }
+  .big svg.s { width: 22px; height: 22px; }
+  .panel h3, .empty h3 { margin: 2px 0 0; font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .panel p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; max-width: 280px; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .panel .btns { display: flex; gap: 8px; margin-top: 2px; }
+  .pill { justify-self: center; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border: 1px solid #19191c; border-radius: 99px;
+          color: #dfdbe4; background: linear-gradient(#2d2d30,#212124); box-shadow: 0 2px 4px #0007; font-size: 12px; cursor: pointer; }
+  .pill:hover { background: #3a3744; }
+  .pill.primary { background: var(--lavender); color: #100d23; border-color: transparent; font-weight: 700; }
+  .pill.primary:hover { background: #a49cf5; }
+
+  .empty { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; }
+  .empty p { margin: 0; color: var(--muted); font-size: 12px; }
+  .tick { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--lavender); color: #100d23; }
+  .tick svg.s { width: 11px; height: 11px; stroke-width: 3; }
+  .tick.large { width: 46px; height: 46px; }
+  .tick.large svg.s { width: 24px; height: 24px; }
+
+  .toast { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; z-index: 5; display: flex; align-items: center; gap: 10px; white-space: nowrap; max-width: 92%;
+           padding: 7px 8px 7px 12px; border-radius: 99px; font-size: 12px; background: #2b2b30; box-shadow: inset 0 1px 0 #ffffff14, 0 6px 16px #000c; }
+  .toast button { flex: none; border: 0; border-radius: 99px; padding: 3px 10px; background: var(--lavender); color: #100d23; font-weight: 700; font-size: 12px; cursor: pointer; }
+
+  .mini { position: absolute; inset: 0; z-index: 1; }
+  .mini .readout { position: absolute; left: 8px; top: 50%; translate: 0 -50%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: #171719e6; box-shadow: 0 0 12px 6px #171719cc; }
+  .mini .readout strong { font-size: 16px; display: flex; align-items: center; gap: 7px; }
+  .mini em { font-style: normal; color: var(--warn); font-size: 11px; }
+  .wdot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px #f2a0b433; }
+</style>
+<body>
+<section class="win" aria-label="Floating transfer window">
+  <div class="content">
+    <div class="mini" hidden><svg class="tide" data-mini aria-hidden="true"></svg><div class="readout"><i class="wdot" hidden></i><strong data-total></strong><span data-count></span></div></div>
+    <div class="full" hidden>
+      <div class="list" role="listbox" aria-label="Transfers"></div>
+      <div class="graph"><div class="readout"><strong data-headline></strong><span class="ell" data-name></span></div><svg class="tide" data-g aria-hidden="true"></svg><div class="meta"><span class="ell" data-meta></span></div>
+        <div class="panel" role="region" aria-label="Download problem" hidden></div><span class="corner" role="group"></span></div>
+    </div>
+    <div class="empty" role="status" hidden></div>
+    <div class="toast" role="status" hidden><span class="ell" data-toast-text></span><button type="button" data-toast-btn></button></div>
+  </div>
+  <footer data-tauri-drag-region>
+    <button type="button" class="brand" data-w="main" title="Open Syphon" aria-label="Open Syphon"><img class="logo" src="brand/lavender-transparent.png" alt="">Syphon</button>
+    <span class="dots" data-tauri-drag-region title="Drag to move" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="tools-f" role="group" aria-label="Window controls">
+      <button type="button" class="ico" data-w="collapse" aria-label="Collapse" title="Collapse"><svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></button>
+      <button type="button" class="ico" data-w="pin" aria-label="Keep on top" title="Keep on top" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 17v5m-7-5h14v-2l-3-3V5l2-2H6l2 2v7l-3 3z"/></svg></button>
+      <button type="button" class="ico close" data-w="close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </span>
+  </footer>
+</section>
+<script>
+const ICON = {
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+  play: '<path d="M6 4.5a1 1 0 0 1 1.5-.9l12 7.5a1 1 0 0 1 0 1.8l-12 7.5A1 1 0 0 1 6 19.5z"/>',
+  folder: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.6l-2 6a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2"/>',
+  remove: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>',
+  clear: '<path d="M18 6 6 18M6 6l12 12"/>',
+  open: '<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  retry: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
+  net: '<path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5a15 15 0 0 1 11.3 3.8M16.9 11.3a10 10 0 0 1 2.2 1.6M5 13a10 10 0 0 1 5.2-2.8M2 2l20 20"/>',
+  expired: '<path d="M18.8 12.3l1.7-1.8a5 5 0 0 0-7-7l-1.8 1.7M5.2 11.8l-1.7 1.7a5 5 0 0 0 7 7l1.7-1.7M8 2v3M2 8h3M16 22v-3M22 16h-3"/>',
+  disk: '<path d="M22 12H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1zM6 16h.01M10 16h.01"/>'
+};
+const svg = k => `<svg class="s" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+// Names and messages come from web pages: text, never markup.
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const $ = q => document.querySelector(q);
+const list = $('.list'), graph = $('.graph'), panel = $('.panel'), full = $('.full'), empty = $('.empty'), mini = $('.mini'), toastEl = $('.toast');
+const invoke = window.__TAURI__.core.invoke;
+const UNDO = 4000, SAMPLES = 60;
+
+let view = { rows: [], summary: { speed: '0.0 MB/s', active: 0, queued: 0, attention: 0, allDone: false, finishedCount: 0, finishedSize: '0 KB' } };
+let selected = null, compact = false, toastTimer, shown = new Map(), totals = [];
+const removing = new Map();
+
+async function ask(cmd, extra) {
+  const message = typeof extra === 'string' ? { cmd, task: extra } : { cmd, ...extra };
+  const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, ...message }) }));
+  if (!reply.ok) throw reply.error;
+  return reply.result;
+}
+const tell = (cmd, extra) => ask(cmd, extra).catch(e => toast(String(e)));
+
+function toast(text, button, run) {
+  if (compact) return;
+  $('[data-toast-text]').textContent = text;
+  const b = $('[data-toast-btn]'); b.hidden = !button; b.textContent = button || '';
+  b.onclick = () => { toastEl.hidden = true; run?.(); };
+  toastEl.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, UNDO);
+}
+
+// A monotone cubic: it passes through every sample and never goes above or below its neighbours.
+function curve(y, h) {
+  const d = y.slice(1).map((v, i) => v - y[i]);
+  const m = y.map((_, i) => i === 0 ? d[0] || 0 : i === y.length - 1 ? d[i - 1] : d[i - 1] * d[i] > 0 ? 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]) : 0);
+  const f = n => n.toFixed(1);
+  return y.slice(1).reduce((path, v, i) => path + ` C${f(i * h + h / 3)} ${f(y[i] + m[i] / 3)} ${f((i + 1) * h - h / 3)} ${f(v - m[i + 1] / 3)} ${f((i + 1) * h)} ${f(v)}`, `M0 ${f(y[0])}`);
+}
+
+// The area under the speed curve, filled with weave. Scaled to its own peak, never less than 1 MB/s.
+let patterns = 0;
+function tide(target, series) {
+  const id = 'wv' + (++patterns);
+  target.innerHTML = `<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#bcadff" fill-opacity=".1"/><rect width="2" height="6" fill="#bcadff" fill-opacity=".42"/></pattern></defs><path fill="url(#${id})"/><path fill="none" stroke="#cfc4ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+  const [area, line] = target.querySelectorAll(':scope > path');
+  return (values, top) => {
+    const { width: W, height: H } = target.getBoundingClientRect(); if (!W || !H) return;
+    const all = [...Array(Math.max(0, SAMPLES - values.length)).fill(0), ...values], peak = Math.max(1048576, ...all);
+    target.setAttribute('viewBox', `0 0 ${W} ${H}`); target.setAttribute('preserveAspectRatio', 'none');
+    const d = curve(all.map(v => H - v / peak * H * (1 - top)), W / (SAMPLES - 1));
+    line.setAttribute('d', d); area.setAttribute('d', d + `L${W} ${H}L0 ${H}Z`);
+  };
+}
+const drawSelected = tide($('[data-g]')), drawTotal = tide($('[data-mini]'));
+
+const current = () => view.rows.find(r => r.id === selected);
+const primaryOf = r => r.kind === 'done' ? ['open', 'Open file']
+  : r.kind === 'retrying' ? ['retry', 'Retry now']
+  : r.kind === 'failed' ? ['retry', { retryNow: 'Retry now', restart: 'Restart' }[r.problem.action] || 'Retry']
+  : r.kind === 'queued' ? ['play', 'Start next']
+  : r.kind === 'paused' ? ['play', r.restartRequired ? 'Restart from the beginning' : 'Resume']
+  : ['pause', 'Pause'];
+const tool = (act, label, icon, danger) => `<button type="button" class="act${danger ? ' danger' : ''}" data-act="${act}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
+function tools(r) {
+  const [icon, label] = primaryOf(r);
+  return (!r.problem || r.problem.action !== 'none' ? tool('primary', label, icon) : '')
+    + (r.kind === 'queued' ? '' : tool('folder', 'Show in folder', 'folder'))
+    + (r.kind === 'done' ? tool('remove', 'Clear from list', 'clear') : tool('remove', 'Remove', 'remove', true));
+}
+
+// Rows are updated where they are: rebuilding the list would drop hover and keyboard focus twice a second.
+function drawList() {
+  const next = new Map();
+  view.rows.forEach((r, i) => {
+    let node = shown.get(r.id);
+    if (!node) {
+      node = document.createElement('div');
+      node.setAttribute('role', 'option'); node.tabIndex = 0; node.dataset.id = r.id;
+      node.innerHTML = '<span class="ell"></span><b class="state"></b><span class="tools" role="group"></span><div class="bar"><i></i></div>';
+    }
+    const [name, state, group, bar] = node.children, kinds = primaryOf(r)[1] + r.kind + (r.problem?.action ?? '');
+    name.textContent = r.name; state.textContent = r.state; bar.firstChild.style.width = r.fraction * 100 + '%';
+    group.setAttribute('aria-label', 'Actions for ' + r.name);
+    if (node.dataset.kinds !== kinds) { node.dataset.kinds = kinds; group.innerHTML = tools(r); }
+    node.className = `row ${r.kind}${r.problem ? ' bad' : ''}${r.justDone ? ' just-done' : ''}${r.leaving ? ' leaving' : ''}`;
+    node.title = r.problem ? `${r.name} · ${r.problem.title}` : r.name;
+    node.setAttribute('aria-selected', r.id === selected);
+    if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+    next.set(r.id, node);
+  });
+  shown.forEach((node, id) => { if (!next.has(id)) node.remove(); });
+  shown = next;
+}
+
+let panelKey = '';
+function drawPanel(r) {
+  const p = r?.problem;
+  panel.hidden = !p;
+  const key = p ? r.id + p.title + p.text + p.action : '';
+  if (key === panelKey) return;
+  panelKey = key;
+  if (!p) return;
+  const retry = p.action === 'none' ? '' : `<button type="button" class="pill primary" data-act="primary">${svg('retry')}${{ retryNow: 'Retry now', restart: 'Restart' }[p.action] || 'Retry'}</button>`;
+  panel.innerHTML = `<span class="big">${svg(p.icon)}</span><h3>${esc(p.title)}</h3><p title="${esc(p.text)}">${esc(p.text)}</p><div class="btns">${retry}<button type="button" class="pill" data-act="folder">${svg('folder')}Show in folder</button></div>`;
+}
+
+let emptyKey = '';
+function draw() {
+  const s = view.summary, nothing = !view.rows.length;
+  if (!view.rows.some(r => r.id === selected)) selected = view.rows[0]?.id ?? null;
+  full.hidden = compact || nothing; empty.hidden = compact || !nothing; mini.hidden = !compact;
+  drawList();
+  full.classList.toggle('solo', view.rows.length === 1);
+  const key = `${s.finishedCount} ${s.finishedSize}`;
+  if (key !== emptyKey) {
+    emptyKey = key;
+    const any = s.finishedCount > 0;
+    empty.innerHTML = `${any ? `<span class="tick large">${svg('check')}</span>` : ''}<h3>${any ? 'All transfers finished' : 'No transfers'}</h3>${any ? `<p>${s.finishedCount} file${s.finishedCount === 1 ? '' : 's'} · ${esc(s.finishedSize)}</p>` : ''}<button type="button" class="pill" data-act="downloads">${svg('folder')}Open downloads folder</button>`;
+  }
+  if (compact) {
+    $('[data-total]').innerHTML = s.allDone ? `<span class="tick">${svg('check')}</span>All done` : esc(s.speed);
+    $('.wdot').hidden = !s.attention;
+    $('[data-count]').innerHTML = s.allDone ? esc(`${s.finishedCount} finished · ${s.finishedSize}`)
+      : `${s.active} active${s.queued ? ` · ${s.queued} queued` : ''}${s.attention ? ` · <em>${s.attention} need${s.attention === 1 ? 's' : ''} attention</em>` : ''}`;
+    drawTotal(totals, .15);
+    return;
+  }
+  const r = current();
+  drawPanel(r);
+  if (!r) return;
+  const corner = $('.corner'), kinds = r.id + primaryOf(r)[1] + r.kind + (r.problem?.action ?? '');
+  if (corner.dataset.kinds !== kinds) { corner.dataset.kinds = kinds; corner.innerHTML = tools(r); }
+  corner.setAttribute('aria-label', 'Actions for ' + r.name);
+  graph.classList.toggle('frozen', r.kind === 'done');
+  graph.classList.toggle('still', r.kind === 'paused' || r.kind === 'queued');
+  $('[data-headline]').textContent = r.headline;
+  $('[data-name]').textContent = r.name;
+  $('[data-meta]').textContent = r.meta;
+  drawSelected(r.history, .26);
+}
+
+let asking = false;
+async function refresh() {
+  if (asking) return;
+  asking = true;
+  try {
+    view = await ask('float');
+    totals.push(view.rows.reduce((a, r) => a + (r.kind === 'active' ? r.history.at(-1) : 0), 0));
+    if (totals.length > SAMPLES) totals.shift();
+    draw();
+    const done = view.newlyFinished.at(-1);
+    if (done) toast(`Finished ${done.name}`, 'Open', () => tell('open', { task: done.id, what: 'file' }));
+  } catch { /* The engine is starting or closing; the next tick asks again. */ }
+  asking = false;
+}
+
+// Gone from this window at once; the download itself only once the chance to undo has passed.
+async function remove(r) {
+  await tell('float-hide', r.id);
+  if (r.kind !== 'done') {
+    removing.set(r.id, setTimeout(async () => {
+      removing.delete(r.id);
+      try { await ask('remove', r.id); } catch (e) { await tell('float-restore', r.id); toast(String(e)); }
+      refresh();
+    }, UNDO));
+    toast(`Removed ${r.name}`, 'Undo', async () => {
+      clearTimeout(removing.get(r.id)); removing.delete(r.id);
+      selected = r.id;
+      await tell('float-restore', r.id);
+      refresh();
+    });
+  }
+  refresh();
+}
+
+async function act(name, r) {
+  if (name === 'downloads') return tell('open-downloads');
+  if (!r) return;
+  if (name === 'folder') return tell('open', { task: r.id, what: 'folder' });
+  if (name === 'remove') return remove(r);
+  if (r.kind === 'queued') toast(`${r.name} starts next`);
+  await tell(r.kind === 'done' ? 'open' : 'float-primary', r.kind === 'done' ? { task: r.id, what: 'file' } : r.id);
+  refresh();
+}
+
+function collapse(button) {
+  compact = !compact;
+  invoke('float_compact', { compact }).catch(e => toast(String(e)));
+  const label = compact ? 'Expand' : 'Collapse';
+  button.setAttribute('aria-label', label); button.title = label;
+  button.querySelector('path').setAttribute('d', compact ? 'm6 9 6 6 6-6' : 'm18 15-6-6-6 6');
+  if (compact) toastEl.hidden = true;
+  draw();
+}
+
+document.addEventListener('click', e => {
+  const w = e.target.closest('[data-w]');
+  if (w) {
+    const k = w.dataset.w;
+    if (k === 'collapse') return collapse(w);
+    if (k === 'close') return invoke('float_hide');
+    if (k === 'main') return invoke('show_main');
+    const on = w.getAttribute('aria-pressed') !== 'true';
+    w.setAttribute('aria-pressed', on);
+    return invoke('float_pin', { on });
+  }
+  const row = e.target.closest('.row'), a = e.target.closest('[data-act]');
+  if (a) return act(a.dataset.act, row ? view.rows.find(r => r.id === row.dataset.id) : current());
+  if (row) { selected = row.dataset.id; draw(); }
+});
+list.addEventListener('keydown', e => {
+  const row = e.target.closest('.row'); if (!row || e.target !== row) return;
+  const to = e.key === 'ArrowDown' ? row.nextElementSibling : e.key === 'ArrowUp' ? row.previousElementSibling : e.key === 'Enter' || e.key === ' ' ? row : undefined;
+  if (to === undefined) return;
+  e.preventDefault();
+  if (to) { selected = to.dataset.id; to.focus(); draw(); }
+});
+addEventListener('resize', draw);
+// The engine's list is read even while the window is hidden, so what finished meanwhile is counted.
+setInterval(refresh, 500);
+refresh();
+</script>
+</body>
+</html>
