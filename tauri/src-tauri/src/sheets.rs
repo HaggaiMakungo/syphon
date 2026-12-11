@@ -28,8 +28,8 @@ pub struct Sheets {
     loaded: Mutex<Option<(String, Loaded)>>,
     /// The load or match under way; only one at a time.
     work: Mutex<CancellationToken>,
-    /// Albums already read for a review.
-    albums: Mutex<HashMap<Uuid, Album>>,
+    /// Albums already read for a review; `None` for one that could not be.
+    albums: Mutex<HashMap<Uuid, Option<Album>>>,
 }
 
 impl Default for Sheets {
@@ -209,16 +209,9 @@ impl Sheets {
     /// What is left to review, with the album's artists and lengths filled in when it can be read.
     pub async fn review(&self, coordinator: &Coordinator, collection: Uuid) -> Value {
         let Some(review) = coordinator.review(collection) else { return Value::Null };
-        let known = lock(&self.albums).get(&collection).cloned();
-        let album = match (known, &review.source_url) {
-            (None, Some(source)) => {
-                let read = self.spotify.read_album(source, &CancellationToken::new()).await.ok();
-                if let Some(album) = &read {
-                    lock(&self.albums).insert(collection, album.clone());
-                }
-                read
-            }
-            (known, _) => known,
+        let album = match &review.source_url {
+            Some(source) => self.album(collection, source).await,
+            None => None,
         };
         let items: Vec<Value> = review
             .items
@@ -240,6 +233,24 @@ impl Sheets {
         json!({ "name": review.name, "items": items })
     }
 
+    /// Read once: a failure is remembered too, or every answer would wait for it again.
+    async fn album(&self, collection: Uuid, source: &str) -> Option<Album> {
+        if let Some(known) = lock(&self.albums).get(&collection) {
+            return known.clone();
+        }
+        let read = self.spotify.read_album(source, &CancellationToken::new()).await.ok();
+        lock(&self.albums).insert(collection, read.clone());
+        read
+    }
+
+    /// Opening the review again is worth another try.
+    pub fn reopened(&self, collection: Uuid) {
+        let mut albums = lock(&self.albums);
+        if matches!(albums.get(&collection), Some(None)) {
+            albums.remove(&collection);
+        }
+    }
+
     pub async fn search(&self, query: &str, duration_ms: Option<i32>) -> Result<Value, String> {
         let found = search_candidates(&self.tools, query, 6, &CancellationToken::new()).await?;
         Ok(candidate_rows(duration_ms, &found))
@@ -252,7 +263,7 @@ impl Sheets {
     pub async fn use_video(&self, coordinator: &Coordinator, collection: Uuid, wanted: &str, link: &str) -> Result<Value, String> {
         let item = Self::item(coordinator, collection, wanted)?;
         let video = Url::parse(link.trim()).map_err(|_| "Paste an individual YouTube watch link first.")?;
-        let album = lock(&self.albums).get(&collection).cloned();
+        let album = lock(&self.albums).get(&collection).cloned().flatten();
         coordinator.approve(collection, &item, &video, album.as_ref(), &CancellationToken::new()).await?;
         Ok(self.review(coordinator, collection).await)
     }
@@ -448,6 +459,31 @@ mod view_tests {
         album.artwork = None;
         sheets.remember(link, album);
         assert_eq!(sheets.art(link).await, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn an_album_that_cannot_be_read_is_not_tried_again_until_the_review_is_reopened() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let asked = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                counted.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let sheets = Sheets { spotify: Spotify::local(base.clone(), base), ..Sheets::default() };
+        let (id, link) = (Uuid::new_v4(), "https://open.spotify.com/album/2222222222222222222222");
+        assert!(sheets.album(id, link).await.is_none());
+        let first = asked.load(Ordering::SeqCst);
+        assert!(first > 0);
+        assert!(sheets.album(id, link).await.is_none());
+        assert_eq!(asked.load(Ordering::SeqCst), first);
+        sheets.reopened(id);
+        assert!(sheets.album(id, link).await.is_none());
+        assert!(asked.load(Ordering::SeqCst) > first);
     }
 
     #[test]

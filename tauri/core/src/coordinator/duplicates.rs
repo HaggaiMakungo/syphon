@@ -62,11 +62,11 @@ fn still(path: &Path, identity: &str) -> Result<bool, String> {
 #[cfg(windows)]
 fn swap(staged: &Path, target: &Path, backup: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    use windows_sys::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_IGNORE_MERGE_ERRORS};
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
     let (target, staged, backup) = (wide(target), wide(staged), wide(backup));
     // SAFETY: the three names are NUL-terminated and live across the call.
-    let done = unsafe { ReplaceFileW(target.as_ptr(), staged.as_ptr(), backup.as_ptr(), 0, std::ptr::null(), std::ptr::null()) };
+    let done = unsafe { ReplaceFileW(target.as_ptr(), staged.as_ptr(), backup.as_ptr(), REPLACEFILE_IGNORE_MERGE_ERRORS, std::ptr::null(), std::ptr::null()) };
     (done != 0).then_some(()).ok_or_else(|| std::io::Error::last_os_error().to_string())
 }
 

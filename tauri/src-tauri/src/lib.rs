@@ -76,6 +76,12 @@ fn float_pin(on: bool, app: tauri::AppHandle) -> tauri::Result<()> {
     app.get_webview_window("float").map_or(Ok(()), |float| float.set_always_on_top(on))
 }
 
+/// "Quit Syphon" on the question asked when closing during downloads.
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 fn done_hide(app: tauri::AppHandle) -> tauri::Result<()> {
     app.get_webview_window("done").map_or(Ok(()), |done| done.hide())
@@ -258,7 +264,7 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit])
         .setup(|app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -299,12 +305,20 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running Syphon")
         .run(|app, event| {
-            // Closing keeps downloads going in the notification area, if that was chosen.
+            // Closing keeps downloads going in the notification area, if that was chosen; otherwise
+            // it asks before interrupting any.
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
-                if label == "main" && app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.to_tray()) {
-                    api.prevent_close();
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
+                if let (true, Some(engine)) = (label == "main", app.try_state::<Arc<Engine>>()) {
+                    if engine.to_tray() {
+                        api.prevent_close();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    } else if engine.downloading() {
+                        api.prevent_close();
+                        // It may have been closed from the taskbar while minimised.
+                        bring_forward(app);
+                        let _ = app.emit("engine", serde_json::json!({ "event": "closing" }).to_string());
                     }
                 }
             }

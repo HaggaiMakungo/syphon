@@ -370,6 +370,28 @@ input.sw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .sweep-dock { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 99px; background: #131315; box-shadow: inset 0 1px 4px #000c; }
 .sweep-dock .sub2 { flex: 1; min-width: 0; }
 body.min .sheet.sweep { gap: 6px; padding: 8px; }
+/* Duplicate download (Side by Side) and the Confirm dialog, as approved. */
+.sheet.sweep.dlg { width: min(460px, calc(100% - 24px)); }
+.sheet.sweep.quit { width: min(430px, calc(100% - 24px)); }
+.shade:has(+ .dlg:not([hidden])) { display: block; }
+.dlg .gcard { display: grid; gap: 8px; padding: 12px; min-width: 0; border-radius: 14px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; }
+.dlg .headline { font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+.dlg .msg { margin: 0; color: #c5bdce; font-size: 12.5px; line-height: 1.5; }
+.versus { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; }
+.vs { display: grid; gap: 3px; min-width: 0; padding: 8px 11px; border-radius: 10px; background: #1b1b1e; }
+.vs span { font-size: 11px; color: var(--muted); }
+.vs .lab { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #8d8793; }
+.vs b { font-size: 12.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vs .meter { height: 7px; border-radius: 99px; background: #0b0b0d; overflow: hidden; }
+.vs .meter i { display: block; height: 100%; background: var(--weave), var(--lavender); }
+.dlg .opt { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 12px; background: #ffffff0e; color: #ece8f2; font: inherit; font-size: 12.5px; font-weight: 700; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.dlg .opt:hover { background: #ffffff1a; }
+.dlg .opt.main { background: var(--lavender); color: #100d23; }
+.dlg .opt.main:hover { background: #a79ef8; }
+.dlg .opt:disabled { opacity: .4; cursor: default; }
+.dlg .opt:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dlg .keep { justify-content: space-between; }
+.dlg .keep[hidden] { display: none; }
 body.min .kinds { gap: 6px; padding: 6px; }
 body.min .kind { padding: 5px 12px 5px 6px; }
 body.min .kind .tag { width: 34px; height: 34px; }
@@ -573,11 +595,6 @@ const segs = f => f.count[1] > 40 ? weft(f) : `<div class="segs" role="img" aria
 const ROW = {
   e1: (f, a) => `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="acts">${acts(f)}</span>${pc(f)}${weft(f)}</div>`,
   e2: (f, a) => `<div ${a}>${ring(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="acts">${acts(f)}</span>${pc(f)}</div>`,
-  e3: (f, a) => {
-    if (f.kind === 'failed') return `<div ${a}>${tag(f)}<div class="mid" style="grid-column: 2 / 4">${nameLine(f)}<span class="sub2">The saved link no longer gives access. Send the same link again from your browser; your downloaded parts are kept.</span></div><span class="acts">${acts(f)}</span><div class="fix"><button type="button" data-act="page" data-id="${f.id}">Open download page</button></div></div>`;
-    if (f.kind === 'done') return `<div ${a}>${tag(f)}<div class="line">${twist(f)}<span class="nm">${f.name}</span></div><span class="sub2">${size(f.mb)}</span><span class="acts">${acts(f)}</span></div>`;
-    return `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><div class="side">${f.kind === 'active' ? spark(f) : f.kind === 'queued' ? '' : weft(f)}${f.kind === 'active' ? weft(f) : ''}</div><span class="acts">${acts(f)}</span></div>`;
-  },
   e4: (f, a, child) => child
     ? `<div ${a}>${svg(f.kind === 'done' ? 'check' : f.icon)}<span class="nm">${esc(f.name)}</span>${pc(f)}<span class="acts">${acts(f)}</span></div>`
     : `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="side"><span class="acts">${acts(f)}</span>${pc(f)}</span>${f.kids && f.open ? `<div class="kids">${f.kids.map(k => KID(k)).join('')}</div>` : ''}</div>`
@@ -642,24 +659,35 @@ const worlds = LISTS.map(s => {
   page.append(ask);
   // A browser download that repeats one already here; it waits in the same queue.
   const twin = document.createElement('div');
-  twin.className = 'sheet'; twin.hidden = true; twin.setAttribute('role', 'dialog'); twin.setAttribute('aria-label', 'Duplicate download');
-  twin.innerHTML = `<h3 data-dup="headline"></h3><div class="sub2" data-dup="name"></div><div class="sub2" data-dup="folder"></div><div class="sub2" data-dup="detail"></div>
-    <button type="button" class="btn pri" data-go="dup-existing"></button><button type="button" class="btn" data-go="dup-numbered"></button><button type="button" class="btn" data-go="dup-replace"></button>
-    <label class="keep"><input type="checkbox"> Remember this choice for future duplicates</label><div class="row"><span class="grow count">From your browser</span>${btn('dup-cancel', 'Cancel')}</div>`;
-  page.append(twin);
+  twin.className = 'sheet sweep dlg dup'; twin.hidden = true; twin.setAttribute('role', 'dialog'); twin.setAttribute('aria-label', 'Duplicate download');
+  const crown = (title, go) => `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3>${title}</h3><button type="button" class="ico close" data-go="${go}" aria-label="Close">${svg('clear')}</button></div>`;
+  twin.innerHTML = `${crown('Duplicate download', 'dup-cancel')}
+    <div class="kinds"><div class="gcard"><b class="headline" data-dup="headline"></b>
+        <div class="versus"><div class="vs" data-dup="here"><span class="lab" data-dup="side"></span><b data-dup="name"></b><span data-dup="detail"></span><span class="meter" data-dup="bar"><i></i></span></div>
+          <span aria-hidden="true">=</span><div class="vs"><span class="lab">New link</span><b data-dup="newName"></b><span data-dup="from"></span></div></div></div>
+      <div class="gcard"><button type="button" class="opt main" data-go="dup-existing"></button><button type="button" class="opt" data-go="dup-numbered"></button><button type="button" class="opt" data-go="dup-replace"></button>
+        <label class="keep">Remember this choice for future duplicates<input type="checkbox" class="sw" role="switch"></label></div></div>
+    <div class="sweep-dock"><span class="sub2" data-dup="source"></span><button type="button" class="btn" data-go="dup-cancel">Cancel</button></div>`;
   const dupPart = name => twin.querySelector(`[data-dup=${name}]`);
   const dupButton = choice => twin.querySelector(`[data-go=dup-${choice}]`);
   function showTwin(next) {
     if (!twin.hidden) return;
-    for (const name of ['headline', 'name', 'folder', 'detail']) dupPart(name).textContent = next[name] || '';
+    for (const name of ['headline', 'side', 'name', 'detail', 'newName']) dupPart(name).textContent = next[name] || '';
+    dupPart('here').title = next.folder || '';
+    dupPart('bar').hidden = next.progress == null;
+    dupPart('bar').firstElementChild.style.width = `${(next.progress || 0) * 100}%`;
+    newSide(next);
+    dupPart('source').textContent = next.source === 'link' ? '' : 'From your browser';
     dupButton('existing').hidden = !next.existingLabel;
     dupButton('existing').textContent = next.existingLabel || '';
     dupButton('numbered').textContent = next.numberedLabel;
     dupButton('replace').textContent = next.replaceLabel;
     dupButton('replace').disabled = !next.canReplace;
     twin.querySelector('input').checked = false;
-    twin.hidden = false; dupButton('cancel').focus();
+    twin.hidden = false; twin.querySelector('.sweep-dock button').focus();
   }
+  // The size arrives after the sheet does.
+  const newSide = next => dupPart('from').textContent = `${next.bytes === undefined ? 'Checking the link\u2026' : next.bytes === null ? 'Size unavailable' : size(next.bytes / 1048576)} \u00b7 ${next.host || ''}`;
   function answerTwin(choice) {
     const id = asking[0]?.offer;
     if (id === undefined) return;
@@ -680,6 +708,40 @@ const worlds = LISTS.map(s => {
   function settle(id) { const i = asking.findIndex(o => o.offer === id); if (i >= 0) { asking.splice(i, 1); ask.hidden = twin.hidden = true; offer(); } }
   function answer(accept) { const id = asking[0]?.offer; if (id === undefined) return; send({ cmd: 'confirm', offer: id, accept }); settle(id); }
 
+  // The Confirm dialog: one at a time, the keyboard on Cancel.
+  let sure, before, agreed;
+  function confirmBox({ label, headline, text, yes, danger, check }, done) {
+    if (!sure) {
+      sure = document.createElement('div');
+      sure.className = 'sheet sweep dlg quit'; sure.hidden = true; sure.setAttribute('role', 'alertdialog');
+      sure.innerHTML = `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3></h3><button type="button" class="ico close" data-k="stay" aria-label="Close">${svg('clear')}</button></div>
+        <div class="kinds"><div class="gcard"><b class="headline"></b><p class="msg"></p><label class="keep"><span></span><input type="checkbox" class="sw" role="switch"></label></div></div>
+        <div class="sweep-dock"><span class="sub2"></span><button type="button" class="btn" data-k="stay">Cancel</button><button type="button" class="btn" data-k="go"></button></div>`;
+      over(sure);
+      const away = () => { sure.hidden = true; before?.focus?.(); };
+      sure.addEventListener('click', e => {
+        e.stopPropagation();
+        const k = e.target.closest('button')?.dataset.k;
+        if (!k) return;
+        const ticked = !sure.querySelector('.keep').hidden && sure.querySelector('input').checked;
+        away();
+        if (k === 'go') agreed(ticked);
+      });
+      sure.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') away(); });
+    }
+    if (sure.hidden) before = document.activeElement;
+    agreed = done;
+    const part = name => sure.querySelector(name);
+    sure.setAttribute('aria-label', label);
+    part('h3').textContent = label; part('.headline').textContent = headline; part('.msg').textContent = text;
+    part('.keep').hidden = !check; part('.keep span').textContent = check || ''; part('input').checked = false;
+    part('[data-k=go]').textContent = yes; part('[data-k=go]').className = `btn ${danger ? 'danger' : 'pri'}`;
+    sure.hidden = false; part('.sweep-dock [data-k=stay]').focus();
+  }
+  const askRestart = (f, go) => confirmBox({ label: 'Restart download', headline: `Restart "${f.name}"?`, text: 'Existing partial progress will be discarded and downloaded again from the beginning.', yes: 'Restart' }, go);
+  const closing = () => confirmBox({ label: 'Active downloads', headline: 'Quit Syphon while downloads are running?', text: 'Active downloads will be paused safely and can be resumed the next time you open Syphon.', yes: 'Quit Syphon', danger: true },
+    () => window.__TAURI__.core.invoke('quit'));
+
   // The tracks behind a playlist or Spotify link.
   const sheetOf = (cls, label, html) => {
     const el = document.createElement('div');
@@ -696,6 +758,13 @@ const worlds = LISTS.map(s => {
     <div class="tracks"><div class="sub2" data-p="status" role="status"></div><label class="al-all"><input type="checkbox" data-p="all" aria-label="Select all">Select all<span class="grow"></span><span data-p="chosen"></span></label><div class="rows"></div></div>`);
   // It spreads over the list and the graph; the bar above stays usable for moving or closing the window.
   w.querySelector('.body').append(pick);
+  const over = card => {
+    const dim = make('div', 'shade'); w.querySelector('.body').append(dim, card); dim.addEventListener('mousedown', e => e.preventDefault());
+    ['click', 'keydown'].forEach(type => dim.addEventListener(type, e => e.stopPropagation()));
+  };
+  over(twin);
+  twin.addEventListener('click', e => { e.stopPropagation(); const go = e.target.closest('button')?.dataset.go; if (go) answerTwin(go.slice(4)); });
+  twin.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') answerTwin('cancel'); });
   // Dims what is behind the dialog and takes its clicks; focus stays in the dialog so Escape still works.
   const shade = make('div', 'shade'); pick.before(shade); shade.addEventListener('mousedown', e => e.preventDefault());
   ['click', 'keydown'].forEach(type => shade.addEventListener(type, e => e.stopPropagation()));
@@ -1021,7 +1090,7 @@ const worlds = LISTS.map(s => {
     if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
   }
   function add(url) {
-    if (REAL) { request({ cmd: 'add', url }).then(r => r?.sheet && openPick(r.sheet), say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
+    if (REAL) { request({ cmd: 'add', url }).then(r => { if (r?.sheet) openPick(r.sheet); else if (r?.message) say(r.message); }, say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
     const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
     const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
     files().unshift(f); selected = f.id; query = ''; filter = 'All downloads';
@@ -1047,7 +1116,6 @@ const worlds = LISTS.map(s => {
   page.addEventListener('keydown', e => {
     const kind = e.target.dataset?.in;
     if (e.key === 'Enter' && (kind === 'linkbar' || kind === 'sheetlink' || (kind === 'command' && isLink(e.target.value)))) { e.preventDefault(); return submit(e.target); }
-    if (e.key === 'Escape' && !twin.hidden) return answerTwin('cancel');
     if (e.key === 'Escape' && !ask.hidden) return answer(false);
     if (e.key === 'Escape' && panel && !panel.hidden) { panel.hidden = true; return page.querySelector('[data-go=open]').focus(); }
     const r = e.target.closest('.item'); if (!r || e.target !== r) return;
@@ -1087,14 +1155,28 @@ const worlds = LISTS.map(s => {
       if (k === 'primary') {
         if (f.action === 'Open folder') return REAL ? send({ cmd: 'open', task: f.id, what: 'folder' }) : say('Would show the folder');
         if (f.action.startsWith('Review')) return openReview(f.id);
-        send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
+        const go = () => send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
+        // (A group's own Restart covers its failed members.)
+        if (f.action === 'Restart') return askRestart(f, go);
+        go();
         return;
       }
       if (k === 'refresh') return openRenew(f);
       if (k === 'check') return openCheck(f);
-      if (k === 'retry') { send({ cmd: 'retry', task: f.id }); return; }
+      if (k === 'retry') {
+        const go = () => send({ cmd: 'retry', task: f.id });
+        return f.fresh ? askRestart(f, go) : go();
+      }
       if (REAL && (k === 'open' || k === 'folder')) { send({ cmd: 'open', task: f.id, what: k === 'open' ? 'file' : 'folder' }); return; }
-      if (REAL && (k === 'toggle' || k === 'remove')) { send({ cmd: k === 'remove' ? 'remove' : f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return; }
+      if (REAL && k === 'toggle') {
+        // Resuming one that cannot be resumed would only fail; starting it over is the way on.
+        if (f.kind === 'paused' && f.fresh) return askRestart(f, () => send({ cmd: 'restart', task: f.id }));
+        send({ cmd: f.kind === 'active' ? 'pause' : 'resume', task: f.id }); return;
+      }
+      if (REAL && k === 'remove') {
+        return confirmBox({ label: 'Remove download', headline: `Remove "${f.name}" from the list?`, text: 'Completed files stay on disk where you saved them.', yes: 'Remove', danger: true,
+          check: f.kind === 'done' ? '' : 'Also delete unfinished partial files' }, partial => send({ cmd: 'remove', task: f.id, partial }));
+      }
       if (k === 'expand') { f.open = !f.open; if (f.open) opened.add(f.id); else opened.delete(f.id); }
       else if (k === 'toggle') { f.kind = f.kind === 'active' ? 'paused' : 'active'; f.speed ||= 4.4; }
       else if (k === 'remove') { const i = set.indexOf(f); if (i >= 0) set.splice(i, 1); else set.forEach(g => g.kids && (g.kids = g.kids.filter(x => x !== f))); }
@@ -1120,10 +1202,12 @@ const worlds = LISTS.map(s => {
   tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
+  tick.closing = closing;
   tick.list = openPick;
   tick.preview = m => {
     const waiting = asking.find(o => o.offer === m.offer);
     if (!waiting) return;
+    if (waiting.headline) { waiting.bytes = m.bytes; if (waiting === asking[0]) newSide(waiting); return; }
     waiting.details = `${m.bytes == null ? 'Size unavailable' : size(m.bytes / 1048576)} \u00b7 ${m.message}`;
     offer();
   };
@@ -1134,7 +1218,7 @@ const worlds = LISTS.map(s => {
       const all = r.total || Math.max(est, r.received);
       const p = r.state === 'Completed' ? 100 : all && (r.total || est) ? Math.min(r.total ? 100 : 99, r.received * 100 / all) : 0;
       return { id: r.id, name: r.name, icon: kindOf(r.name), mb: all / 1048576, p,
-        got: r.received / 1048576, est, approx: !r.total, refreshable: r.refreshable, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
+        got: r.received / 1048576, est, approx: !r.total, refreshable: r.refreshable, fresh: r.restartRequired, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
     };
     const group = r => ({ id: r.id, name: r.name, icon: 'list', group: r.group.kind, action: r.action, msg: r.message, mb: 0,
       p: r.group.expected ? r.group.saved * 100 / r.group.expected : 0, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued',
@@ -1326,6 +1410,7 @@ if (REAL) {
     else if (m.event === 'confirm' || m.event === 'duplicate') worlds.forEach(t => t.ask(m));
     else if (m.event === 'sheet') worlds.forEach(t => t.list(m.url));
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
+    else if (m.event === 'closing') { goTo('downloads'); worlds.forEach(t => t.closing()); }
     else if (m.event === 'preview') worlds.forEach(t => t.preview(m));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));

@@ -43,6 +43,9 @@ pub struct DuplicateOffer {
     pub duplicate: Duplicate,
     /// The name a second copy would get.
     pub numbered_name: String,
+    /// What the new download would be called, and where it comes from.
+    pub name: String,
+    pub link: Url,
 }
 
 /// What a request can ask of the app's window.
@@ -209,7 +212,7 @@ impl Receiver {
             None => {
                 let numbered = coordinator.next_numbered(&found.destination, true, 120).ok()?;
                 let numbered_name = numbered.file_name()?.to_string_lossy().into_owned();
-                let asked = self.desktop.duplicate(DuplicateOffer { duplicate: found.clone(), numbered_name });
+                let asked = self.desktop.duplicate(DuplicateOffer { duplicate: found.clone(), numbered_name, name: name.clone(), link: link.clone() });
                 match tokio::time::timeout(self.prompt_limit, asked).await {
                     Ok(answer) => answer,
                     Err(_) => return Some(reply(id, "cancelled", PROMPT_TIMED_OUT)),

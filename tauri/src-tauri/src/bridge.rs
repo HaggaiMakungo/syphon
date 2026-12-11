@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
+use syphon_coordinator::{category, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -58,6 +58,37 @@ impl Offers {
     /// What is saved, or the defaults.
     fn saved(&self) -> Settings {
         Settings::load(&self.settings().unwrap_or_default())
+    }
+
+    /// Shows the duplicate sheet and waits for the answer; `source` is `browser` or `link`.
+    async fn prompt(&self, offer: DuplicateOffer, source: &str) -> Resolution {
+        let (answer, answered) = oneshot::channel();
+        let id = {
+            let mut pending = self.pending();
+            pending.0 += 1;
+            pending.0
+        };
+        let mut event = duplicate_event(id, &offer);
+        event["source"] = source.into();
+        self.duplicates().insert(id, (event.clone(), answer));
+        let _sheet = Waiting(self, id);
+        (self.front)();
+        self.send(event);
+        // The new link's size is looked up while the person reads; the sheet does not wait for it.
+        let fill = async {
+            let bytes = read_preview(&offer.link, CancellationToken::new()).await.ok().and_then(|p| p.bytes);
+            let message = "";
+            if let Some((event, _)) = self.duplicates().get_mut(&id) {
+                event["bytes"] = json!(bytes);
+                self.send(json!({ "event": "preview", "offer": id, "bytes": bytes, "message": message }));
+            }
+        };
+        let mut answered = std::pin::pin!(answered);
+        tokio::select! {
+            answer = &mut answered => return answer.unwrap_or(Resolution::Cancel),
+            _ = fill => {}
+        }
+        answered.await.unwrap_or(Resolution::Cancel)
     }
 
     /// Answers a duplicate prompt, saving the choice for the next one when asked to.
@@ -130,6 +161,7 @@ fn duplicate_event(id: u64, offer: &DuplicateOffer) -> Value {
                 state => format!("{state:?}"),
             };
             let held = match (t.total.filter(|total| *total > 0), t.received) {
+                (Some(total), received) if t.state != State::Completed => format!(" \u{b7} {} of {}", size(received), size(total)),
                 (Some(total), _) => format!(" \u{b7} {}", size(total)),
                 (None, 0) => String::new(),
                 (None, received) => format!(" \u{b7} {} saved", size(received)),
@@ -153,6 +185,11 @@ fn duplicate_event(id: u64, offer: &DuplicateOffer) -> Value {
         "name": name,
         "folder": found.destination.parent().map(|p| p.to_string_lossy()),
         "detail": detail,
+        "side": if task.is_some() { "In your list" } else { "On your disk" },
+        // How far the one already here has got, for its bar.
+        "progress": task.and_then(|t| t.total.filter(|total| *total > 0).map(|total| (t.received as f64 / total as f64).min(1.0))),
+        "newName": offer.name,
+        "host": offer.link.host_str(),
         "existingLabel": existing,
         "numberedLabel": format!("Save as \"{}\"", offer.numbered_name),
         "canReplace": found.can_replace,
@@ -199,20 +236,7 @@ impl Desktop for Offers {
     }
 
     fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution> {
-        Box::pin(async move {
-            let (answer, answered) = oneshot::channel();
-            let id = {
-                let mut pending = self.pending();
-                pending.0 += 1;
-                pending.0
-            };
-            let event = duplicate_event(id, &offer);
-            self.duplicates().insert(id, (event.clone(), answer));
-            let _sheet = Waiting(self, id);
-            (self.front)();
-            self.send(event);
-            answered.await.unwrap_or(Resolution::Cancel)
-        })
+        Box::pin(self.prompt(offer, "browser"))
     }
 
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
@@ -249,6 +273,14 @@ impl Desktop for Offers {
             answered.await.unwrap_or(false)
         })
     }
+}
+
+/// What became of a pasted link that repeated a download.
+enum Pasted {
+    Task(Uuid),
+    /// The file on disk was kept and nothing added.
+    Kept,
+    Dropped,
 }
 
 pub struct Engine {
@@ -320,6 +352,12 @@ impl Engine {
         self.offers.saved().tray
     }
 
+    /// Whether quitting now would interrupt a download.
+    pub fn downloading(&self) -> bool {
+        use State::{Assembling, Downloading, Pausing, Publishing, Queued, RetryWaiting, Starting};
+        self.coordinator().is_ok_and(|c| c.tasks().iter().any(|t| matches!(t.state, Queued | Starting | Downloading | Pausing | RetryWaiting | Assembling | Publishing)))
+    }
+
     pub async fn pause_all(&self) {
         if let Ok(coordinator) = self.coordinator() {
             let _ = coordinator.pause_all().await;
@@ -361,6 +399,51 @@ impl Engine {
             Ok(Show::Open(path)) => Ok(path),
             _ => Err("The completed file no longer exists on disk.".into()),
         }
+    }
+
+    /// The download or file a pasted link would repeat. Only plain files are asked about.
+    fn repeated(&self, coordinator: &Coordinator, url: &Url, name: Option<&str>) -> Option<Duplicate> {
+        if is_known_video_page(url) {
+            return None;
+        }
+        let name = name.map_or_else(|| url_filename(url), str::to_string);
+        coordinator.find_duplicate(url.as_str(), &self.folder().join(category(&name, None)).join(&name))
+    }
+
+    /// Asks what to do about a repeat, unless that was already chosen, and does it.
+    async fn settle(&self, coordinator: &Coordinator, url: &Url, found: Duplicate) -> Result<Pasted, String> {
+        let numbered = coordinator.next_numbered(&found.destination, true, 120)?;
+        let remembered = self.offers.duplicate_choice().filter(|choice| *choice != Resolution::Replace || found.can_replace);
+        let choice = match remembered {
+            Some(choice) => choice,
+            None => {
+                let numbered_name = numbered.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let name = url_filename(url);
+                self.offers.prompt(DuplicateOffer { duplicate: found.clone(), numbered_name, name, link: url.clone() }, "link").await
+            }
+        };
+        // Things may have moved on while the person decided.
+        let found = coordinator.find_duplicate(url.as_str(), &found.destination).unwrap_or(found);
+        let id = match choice {
+            Resolution::Cancel => return Ok(Pasted::Dropped),
+            Resolution::UseExisting => {
+                let Some(task) = found.task else { return Ok(Pasted::Kept) };
+                if matches!(task.state, State::Paused | State::Failed) {
+                    // A download that cannot resume keeps its own explanation.
+                    let _ = coordinator.resume(task.id);
+                }
+                return Ok(Pasted::Task(task.id));
+            }
+            Resolution::SaveNumbered => coordinator.add(url.as_str(), &coordinator.next_numbered(&found.destination, true, 120)?, false)?.id,
+            Resolution::Replace => {
+                // Downloads beside the old file, to be swapped in once verified.
+                let staged = coordinator.add(url.as_str(), &coordinator.next_numbered(&found.destination, true, 120)?, true)?.id;
+                coordinator.configure_replacement(staged, &found.destination, found.task.map(|t| t.id))?;
+                staged
+            }
+        };
+        coordinator.resume(id)?;
+        Ok(Pasted::Task(id))
     }
 
     /// `None` goes back to the usual downloads folder.
@@ -425,8 +508,19 @@ impl Engine {
                 if opens_sheet(&url) {
                     return Ok(json!({ "sheet": url.as_str() }));
                 }
-                let id = coordinator.add_link(url.as_str(), &self.folder(), message["name"].as_str())?.id;
-                coordinator.resume(id)?;
+                let name = message["name"].as_str();
+                let id = match self.repeated(coordinator, &url, name) {
+                    Some(found) => match self.settle(coordinator, &url, found).await? {
+                        Pasted::Task(id) => id,
+                        Pasted::Kept => return Ok(json!({ "message": "Existing file was kept on disk." })),
+                        Pasted::Dropped => return Ok(Value::Null),
+                    },
+                    None => {
+                        let id = coordinator.add_link(url.as_str(), &self.folder(), name)?.id;
+                        coordinator.resume(id)?;
+                        id
+                    }
+                };
                 coordinator.get(id).as_ref().map(row).unwrap_or_default()
             }
             Some("pause") => {
@@ -445,10 +539,17 @@ impl Engine {
                 let retried = results.into_iter().collect::<Result<Vec<bool>, _>>()?;
                 retried.contains(&true).into()
             }
+            // Discards what was downloaded; the page asks first.
+            Some("restart") => {
+                for id in tasks()? {
+                    coordinator.restart(id, None)?;
+                }
+                Value::Null
+            }
             Some("remove") => {
                 let mut stuck = None;
                 for id in tasks()? {
-                    stuck = stuck.or(coordinator.remove(id, false).await.err());
+                    stuck = stuck.or(coordinator.remove(id, message["partial"] == true).await.err());
                 }
                 stuck.map_or(Ok(Value::Null), Err)?
             }
@@ -564,7 +665,11 @@ impl Engine {
                 self.sheets.cancel();
                 Value::Null
             }
-            Some("review") => self.sheets.review(coordinator, collection()?).await,
+            Some("review") => {
+                let id = collection()?;
+                self.sheets.reopened(id);
+                self.sheets.review(coordinator, id).await
+            }
             Some("review-search") => self.sheets.search(text("query"), message["durationMs"].as_i64().and_then(|ms| i32::try_from(ms).ok())).await?,
             Some("review-use") => self.sheets.use_video(coordinator, collection()?, text("item"), text("url")).await?,
             Some("review-skip") => self.sheets.skip(coordinator, collection()?, text("item")).await?,
@@ -656,6 +761,8 @@ pub(crate) fn row(task: &Task) -> Value {
         // Only an unfinished ordinary file can be given a new link.
         "refreshable": task.media_format.is_none() && task.state != State::Completed,
         "message": task.message,
+        // Trying this one again starts from nothing.
+        "restartRequired": task.restart_required,
         "failure": task.failure_code,
         "destination": task.destination,
     })
@@ -807,6 +914,62 @@ mod tests {
 
         std::fs::remove_file(e.completed_file(&task).unwrap()).unwrap();
         assert_eq!(e.completed_file(&task).unwrap_err(), "The completed file no longer exists on disk.");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn removing_deletes_the_unfinished_data_only_when_asked_to() {
+        let mut behavior = Behavior::new(4 * 1024 * 1024);
+        behavior.chunk_delay = Some(std::time::Duration::from_millis(20));
+        let server = start(behavior, 0).await;
+        for partial in [false, true] {
+            let dir = temp("partial");
+            let e = engine(&dir).await;
+            let added = send(&e, &json!({"id":1,"cmd":"add","url":server.url()}).to_string()).await;
+            let task = added["result"]["id"].clone();
+            assert_eq!(e.rows()[0]["restartRequired"], false);
+            let part = e.coordinator().unwrap().get(Uuid::parse_str(task.as_str().unwrap()).unwrap()).unwrap().part_path;
+            while std::fs::read_dir(part.parent().unwrap()).unwrap().next().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            send(&e, &json!({"id":2,"cmd":"pause","task":task}).to_string()).await;
+            let removed = send(&e, &json!({"id":3,"cmd":"remove","task":task,"partial":partial}).to_string()).await;
+            assert_eq!(removed["ok"], true, "{removed}");
+            let left = std::fs::read_dir(part.parent().unwrap()).unwrap().count();
+            assert_eq!(left == 0, partial, "{left} files left");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paused_download_that_cannot_resume_can_be_restarted() {
+        let server = start(Behavior::new(8192), 0).await;
+        let dir = temp("restart");
+        let id = {
+            let saved = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            let mut task: Task = serde_json::from_value(json!({ "Id": Uuid::new_v4(), "Url": server.url(), "Destination": dir.join("downloads").join("a.bin"), "PartPath": dir.join("downloads").join(".a.part") })).unwrap();
+            task.state = State::Paused;
+            task.restart_required = true;
+            saved.save(&task).unwrap();
+            task.id
+        };
+        let e = engine(&dir).await;
+        assert_eq!(send(&e, &json!({"id":1,"cmd":"resume","task":id}).to_string()).await["ok"], false);
+        let restarted = send(&e, &json!({"id":2,"cmd":"restart","task":id}).to_string()).await;
+        assert_eq!(restarted["ok"], true, "{restarted}");
+        e.coordinator().unwrap().wait_idle(id).await;
+        assert_eq!(e.coordinator().unwrap().get(id).unwrap().state, State::Completed);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_has_to_ask_only_while_something_is_downloading() {
+        let mut behavior = Behavior::new(4 * 1024 * 1024);
+        behavior.chunk_delay = Some(std::time::Duration::from_millis(50));
+        let server = start(behavior, 0).await;
+        let e = engine(&temp("closing")).await;
+        assert!(!e.downloading());
+        let added = send(&e, &json!({"id":1,"cmd":"add","url":server.url()}).to_string()).await;
+        assert!(e.downloading());
+        send(&e, &json!({"id":2,"cmd":"pause","task":added["result"]["id"]}).to_string()).await;
+        assert!(!e.downloading(), "a paused download is already safe");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -974,7 +1137,7 @@ mod tests {
         assert_eq!(added["ok"], true, "{added}");
         let mut keys: Vec<&String> = added["result"].as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["bytesPerSecond", "destination", "estimatedTotal", "failure", "id", "message", "name", "received", "refreshable", "state", "total", "url"]);
+        assert_eq!(keys, ["bytesPerSecond", "destination", "estimatedTotal", "failure", "id", "message", "name", "received", "refreshable", "restartRequired", "state", "total", "url"]);
         assert_eq!(added["result"]["name"], "file.bin");
         let task = added["result"]["id"].as_str().unwrap().to_string();
 
@@ -989,7 +1152,8 @@ mod tests {
         assert_eq!(e.rows()[0]["state"], "Completed");
         assert_eq!(e.rows()[0]["total"], 4 * 1024 * 1024);
 
-        // The same name again does not touch the finished file.
+        // The same link again does not touch the finished file.
+        set(&e, "duplicate", json!("numbered")).await;
         let again = send(&e, &json!({"cmd":"add","url":server.url()}).to_string()).await;
         assert_eq!(again["result"]["name"], "file (2).bin");
 
@@ -1112,7 +1276,7 @@ mod tests {
         let _engine = Engine::open(&dir.join("store"), temp("duplicate-files"), offers.clone()).await;
         let found = syphon_coordinator::Duplicate { destination: dir.join("a<b>.bin"), task: None, on_disk: true, can_replace: false };
         std::fs::write(dir.join("a<b>.bin"), vec![0; 2 * 1024 * 1024]).ok();
-        let offer = DuplicateOffer { duplicate: found, numbered_name: "a (2).bin".into() };
+        let offer = DuplicateOffer { duplicate: found, numbered_name: "a (2).bin".into(), name: "a.bin".into(), link: Url::parse("http://127.0.0.1:9/a.bin").unwrap() };
         assert_eq!(offers.duplicate_choice(), None);
 
         let asking = offers.clone();
@@ -1136,6 +1300,89 @@ mod tests {
         assert_eq!(offers.duplicate_choice(), Some(Resolution::SaveNumbered));
         assert_eq!(std::fs::read_to_string(dir.join("settings.json")).unwrap(), r#"{"DuplicateAction":"numbered"}"#);
         assert_eq!(send(&_engine, &answer).await["ok"], false);
+    }
+
+    /// Pastes `url` again and answers the prompt it raises.
+    async fn pasted_again(e: &Arc<Engine>, seen: &Seen, url: &str, choice: &str) -> Value {
+        seen.lock().unwrap().clear();
+        let (engine, line) = (e.clone(), json!({"id":9,"cmd":"add","url":url}).to_string());
+        let adding = tokio::spawn(async move { send(&engine, &line).await });
+        let prompt = loop {
+            let found = seen.lock().unwrap().iter().find(|event| event["event"] == "duplicate").cloned();
+            match found {
+                Some(prompt) => break prompt,
+                None => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+            assert!(!adding.is_finished(), "added without asking");
+        };
+        assert_eq!(prompt["source"], "link");
+        // The two sides of the dialog: what is already here, and the link, whose size follows.
+        assert_eq!((&prompt["newName"], &prompt["host"]), (&json!("file.bin"), &json!("127.0.0.1")));
+        let size = loop {
+            let found = seen.lock().unwrap().iter().find(|event| event["event"] == "preview").cloned();
+            match found {
+                Some(preview) => break preview,
+                None => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+        };
+        assert_eq!((&size["offer"], &size["bytes"]), (&prompt["offer"], &json!(8192)));
+        let answer = json!({"id":10,"cmd":"duplicate","offer":prompt["offer"],"choice":choice,"remember":false}).to_string();
+        assert_eq!(send(e, &answer).await["ok"], true);
+        adding.await.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pasted_link_that_repeats_a_download_asks_first() {
+        let server = start(Behavior::new(8192), 0).await;
+        let url = server.url();
+        let dir = temp("pasted");
+        let (offers, seen) = page();
+        let e = Arc::new(Engine::open(&dir.join("store"), dir.join("downloads"), offers).await);
+        let first = send(&e, &json!({"id":1,"cmd":"add","url":url}).to_string()).await["result"]["id"].clone();
+        let id = Uuid::parse_str(first.as_str().unwrap()).unwrap();
+        e.coordinator().unwrap().wait_idle(id).await;
+        let original = e.coordinator().unwrap().get(id).unwrap().destination;
+
+        assert_eq!(pasted_again(&e, &seen, &url, "cancel").await["result"], Value::Null);
+        assert_eq!(pasted_again(&e, &seen, &url, "existing").await["result"]["id"], first);
+        assert_eq!(e.rows().as_array().unwrap().len(), 1);
+
+        let numbered = pasted_again(&e, &seen, &url, "numbered").await["result"].clone();
+        assert_ne!(numbered["destination"], json!(original));
+        e.coordinator().unwrap().wait_idle(Uuid::parse_str(numbered["id"].as_str().unwrap()).unwrap()).await;
+        assert_eq!(e.rows().as_array().unwrap().len(), 2);
+
+        // Replacing leaves one file under the old name and drops the old row.
+        let replacing = pasted_again(&e, &seen, &url, "replace").await["result"]["id"].clone();
+        let replacing = Uuid::parse_str(replacing.as_str().unwrap()).unwrap();
+        e.coordinator().unwrap().wait_idle(replacing).await;
+        assert_eq!(e.coordinator().unwrap().get(replacing).unwrap().destination, original);
+        let replaced = e.coordinator().unwrap().get(replacing).unwrap();
+        assert_eq!(replaced.message, "Download complete. Replaced the previous file.");
+        assert_eq!(std::fs::metadata(&original).unwrap().len(), 8192);
+        let old = e.coordinator().unwrap().get(id).unwrap();
+        assert_eq!(old.message, "Replaced by a fresh download. Previous bytes retained.");
+        assert!(old.destination != original && old.destination.is_file());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_already_on_disk_can_be_kept_and_a_remembered_choice_is_not_asked_again() {
+        let server = start(Behavior::new(8192), 0).await;
+        let dir = temp("kept");
+        let (offers, seen) = page();
+        let e = Arc::new(Engine::open(&dir.join("store"), dir.join("downloads"), offers).await);
+        let name = syphon_coordinator::url_filename(&Url::parse(&server.url()).unwrap());
+        let file = dir.join("downloads").join(syphon_coordinator::category(&name, None)).join(&name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "mine").unwrap();
+        let kept = pasted_again(&e, &seen, &server.url(), "existing").await;
+        assert_eq!(kept["result"], json!({ "message": "Existing file was kept on disk." }));
+        assert_eq!(e.rows(), json!([]));
+
+        set(&e, "duplicate", json!("existing")).await;
+        let again = send(&e, &json!({"id":1,"cmd":"add","url":server.url()}).to_string()).await;
+        assert_eq!(again["result"], json!({ "message": "Existing file was kept on disk." }));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
     }
 
     #[tokio::test(flavor = "multi_thread")]
