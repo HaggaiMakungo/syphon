@@ -82,6 +82,38 @@ fn quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// The windows that open on request, each with what to show: the link for Add download, the group for Review.
+const POPUPS: [&str; 3] = ["add", "connect", "review"];
+
+#[tauri::command]
+fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
+    let label = POPUPS.iter().find(|l| **l == label).ok_or("No such window.")?;
+    let window = app.get_webview_window(label).ok_or("The window is not available.")?;
+    if !window.is_visible().unwrap_or(false) {
+        let _ = window.center();
+    }
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
+    app.emit_to(*label, "popup-open", payload.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn popup_hide(label: String, app: tauri::AppHandle) -> tauri::Result<()> {
+    match POPUPS.contains(&label.as_str()).then(|| app.get_webview_window(&label)).flatten() {
+        Some(window) => window.hide(),
+        None => Ok(()),
+    }
+}
+
+/// The window is as tall as its page; it grows when more of the form unfolds.
+#[tauri::command]
+fn popup_fit(label: String, height: f64, app: tauri::AppHandle) -> tauri::Result<()> {
+    let Some(window) = POPUPS.contains(&label.as_str()).then(|| app.get_webview_window(&label)).flatten() else { return Ok(()) };
+    let scale = window.scale_factor()?;
+    let width = window.inner_size()?.width as f64 / scale;
+    window.set_size(tauri::LogicalSize::new(width, height.clamp(120.0, 700.0)))
+}
+
 #[tauri::command]
 fn done_hide(app: tauri::AppHandle) -> tauri::Result<()> {
     app.get_webview_window("done").map_or(Ok(()), |done| done.hide())
@@ -264,7 +296,7 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit])
         .setup(|app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -283,6 +315,9 @@ pub fn run() {
             if !demo {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[1])?.build()?;
                 tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[2])?.build()?;
+                for window in &app.config().app.windows[3..] {
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+                }
                 start_tray(app.handle())?;
             }
             // How the native host starts the app: out of the way until something needs an answer.
@@ -330,6 +365,15 @@ pub fn run() {
                         engine.completion_dismiss_shown();
                     }
                     if let Some(window) = app.get_webview_window("done") {
+                        let _ = window.hide();
+                    }
+                }
+            }
+            // Closing one of these from the keyboard only hides it, ready for the next.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if POPUPS.contains(&label.as_str()) {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window(label) {
                         let _ = window.hide();
                     }
                 }

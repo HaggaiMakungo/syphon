@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{category, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
+use syphon_coordinator::{AcceptError, BrowserDownload, category, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -508,7 +508,14 @@ impl Engine {
                 if opens_sheet(&url) {
                     return Ok(json!({ "sheet": url.as_str() }));
                 }
-                let name = message["name"].as_str();
+                let name = message["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+                let paused = message["paused"] == true;
+                // Nothing is added if the checksum cannot be used.
+                let sha256 = message["sha256"].as_str().map(str::trim).filter(|s| !s.is_empty());
+                if sha256.is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+                    return Err("Enter a 64-character SHA-256 hex checksum.".into());
+                }
+                let chosen = message["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).map(PathBuf::from).filter(|f| *f != self.folder());
                 let id = match self.repeated(coordinator, &url, name) {
                     Some(found) => match self.settle(coordinator, &url, found).await? {
                         Pasted::Task(id) => id,
@@ -516,8 +523,32 @@ impl Engine {
                         Pasted::Dropped => return Ok(Value::Null),
                     },
                     None => {
-                        let id = coordinator.add_link(url.as_str(), &self.folder(), name)?.id;
-                        coordinator.resume(id)?;
+                        let folder = chosen.clone().unwrap_or_else(|| self.folder());
+                        let media = syphon_coordinator::media::is_known_video_page(&url);
+                        let id = match message["format"].as_str().filter(|_| media) {
+                            // A video page, with the format and quality the person picked.
+                            Some(format) => {
+                                let name = name.map(|n| if n.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(format)) { n.to_string() } else { format!("{n}.{format}") });
+                                let request = BrowserDownload {
+                                    request_id: Uuid::new_v4(),
+                                    url: url.to_string(),
+                                    folder,
+                                    filename: name,
+                                    format: Some(format.to_string()),
+                                    youtube_format: message["quality"].as_str().filter(|q| !q.is_empty()).map(String::from),
+                                    ..BrowserDownload::default()
+                                };
+                                let accepted = if paused { coordinator.accept_paused(request) } else { coordinator.accept(request) };
+                                accepted.map_err(|e| match e { AcceptError::Rejected(m) | AcceptError::Unavailable(m) => m })?.task_id
+                            }
+                            None => coordinator.add_link_in(url.as_str(), &folder, name, chosen.is_none())?.id,
+                        };
+                        coordinator.set_expected_sha256(id, sha256)?;
+                        coordinator.prepare(id, message["single"] == true, paused)?;
+                        // A video taken with a chosen format was started when it was accepted.
+                        if !paused && !(media && message["format"].is_string()) {
+                            coordinator.resume(id)?;
+                        }
                         id
                     }
                 };
@@ -608,6 +639,29 @@ impl Engine {
                 }
                 self.settings_view()
             }
+            Some("pick-folder") => {
+                let pick = self.pick_folder.as_ref().ok_or("The folder picker is not available.")?;
+                let start = message["folder"].as_str().map(PathBuf::from).unwrap_or_else(|| self.folder());
+                json!(pick(start).await.map(|p| p.to_string_lossy().into_owned()))
+            }
+            // The qualities a video page offers, for the Add dialog.
+            Some("inspect") => {
+                let url = message["url"].as_str().and_then(|u| Url::parse(u.trim()).ok()).filter(syphon_coordinator::media::is_known_video_page).ok_or("Enter a supported video page link first.")?;
+                let info = syphon_coordinator::media::inspect_page(&self.sheets.tools, &url, None, &CancellationToken::new()).await.map_err(|e| e.message)?;
+                let mb = |b: i64| { let mb = b as f64 / 1048576.0; if mb >= 1024.0 { format!("{:.2} GB", mb / 1024.0) } else { format!("{:.*} MB", usize::from(mb < 10.0), mb) } };
+                let qualities: Vec<Value> = info.qualities.iter().map(|q| {
+                    let tier = q.quality_height.unwrap_or(q.height);
+                    let codec = if q.codec.trim().is_empty() { String::new() } else { format!(" \u{b7} {}", q.codec) };
+                    let size = q.estimated_bytes.map(|b| format!(" \u{b7} ~{}", mb(b))).unwrap_or_default();
+                    json!({ "format": q.youtube_format, "label": format!("{tier}p{codec}{size}") })
+                }).collect();
+                json!({ "title": info.title, "duration": info.duration, "qualities": qualities })
+            }
+            Some("extension") => json!({ "folder": extension_folder() }),
+            Some("extension-open") => {
+                show(Show::Folder(extension_folder().ok_or("Extension folder not found next to Syphon.")?))?;
+                Value::Null
+            }
             Some("open-data-folder") => {
                 let file = self.offers.settings().ok_or("Settings are not available yet.")?;
                 let folder = file.parent().ok_or("Settings are not available yet.")?;
@@ -686,6 +740,20 @@ impl Engine {
 }
 
 /// Something to show in the file manager.
+/// Where the browser extension to load sits: bundled beside the app, else in the source tree above it.
+fn find_extension(start: &Path) -> Option<PathBuf> {
+    let has = |dir: &Path| dir.join("manifest.json").is_file();
+    let bundled = start.join("extensions");
+    if has(&bundled) {
+        return Some(bundled);
+    }
+    start.ancestors().map(|dir| dir.join("extensions").join("syphon")).find(|dir| has(dir))
+}
+
+fn extension_folder() -> Option<PathBuf> {
+    find_extension(std::env::current_exe().ok()?.parent()?)
+}
+
 #[derive(Debug, PartialEq)]
 enum Show {
     /// The file, with whatever opens it.
@@ -957,6 +1025,57 @@ mod tests {
         assert_eq!(restarted["ok"], true, "{restarted}");
         e.coordinator().unwrap().wait_idle(id).await;
         assert_eq!(e.coordinator().unwrap().get(id).unwrap().state, State::Completed);
+    }
+
+    #[test]
+    fn the_extension_folder_is_found_beside_the_app_or_in_the_source_tree() {
+        let dir = temp("extension");
+        assert_eq!(find_extension(&dir), None);
+        let source = dir.join("extensions").join("syphon");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("manifest.json"), "{}").unwrap();
+        let deep = dir.join("target").join("debug");
+        std::fs::create_dir_all(&deep).unwrap();
+        assert_eq!(find_extension(&deep), Some(source));
+        let bundled = deep.join("extensions");
+        std::fs::create_dir_all(&bundled).unwrap();
+        std::fs::write(bundled.join("manifest.json"), "{}").unwrap();
+        assert_eq!(find_extension(&deep), Some(bundled));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_add_dialog_chooses_folder_name_checksum_and_whether_to_start() {
+        let dir = temp("options");
+        let e = engine(&dir).await;
+        let elsewhere = dir.join("elsewhere");
+        let sha = "AB".repeat(32);
+        let sent = json!({ "id": 1, "cmd": "add", "url": "http://127.0.0.1:9/a.bin", "folder": elsewhere, "name": "mine.bin", "paused": true, "single": true, "sha256": sha });
+        let reply = send(&e, &sent.to_string()).await;
+        assert_eq!(reply["ok"], true, "{reply}");
+        let task = e.coordinator().unwrap().tasks().remove(0);
+        assert_eq!(task.destination, elsewhere.join("mine.bin"));
+        assert_eq!((task.state, task.single_connection, task.expected_sha256.as_deref()), (State::Paused, true, Some(sha.to_lowercase().as_str())));
+        // A wrong checksum adds nothing.
+        let bad = send(&e, &json!({ "id": 2, "cmd": "add", "url": "http://127.0.0.1:9/b.bin", "sha256": "12" }).to_string()).await;
+        assert_eq!((bad["ok"].clone(), bad["error"].as_str()), (json!(false), Some("Enter a 64-character SHA-256 hex checksum.")));
+        assert_eq!(e.coordinator().unwrap().tasks().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_add_dialog_can_pick_a_folder_and_says_when_a_video_cannot_be_inspected() {
+        let dir = temp("pick");
+        let mut e = engine(&dir).await;
+        let chosen = dir.join("picked");
+        let reply = chosen.clone();
+        e.pick_folder = Some(Box::new(move |_| { let reply = reply.clone(); Box::pin(async move { Some(reply) }) }));
+        let picked = send(&e, r#"{"id":1,"cmd":"pick-folder"}"#).await;
+        assert_eq!(picked["result"], json!(chosen.to_string_lossy()));
+        e.sheets.tools = syphon_coordinator::media::Lookup { directory: None, base: dir.join("none"), fixed: Vec::new(), path: Vec::new() };
+        let none = send(&e, r#"{"id":2,"cmd":"inspect","url":"https://www.youtube.com/watch?v=abcdefghijk"}"#).await;
+        assert_eq!(none["ok"], false);
+        assert!(none["error"].as_str().unwrap().contains("yt-dlp"), "{none}");
+        let plain = send(&e, r#"{"id":3,"cmd":"inspect","url":"http://127.0.0.1:9/a.bin"}"#).await;
+        assert_eq!(plain["error"], "Enter a supported video page link first.");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1506,6 +1625,9 @@ mod tests {
             ("+3700s", "bad", "c \u{b7} 1:05:00 \u{b7} +3700s longer", false),
             ("", "", "c \u{b7} unknown duration", false),
         ]);
+        // How close each length is, for the meter: full when exact, never empty.
+        let close: Vec<_> = rows.as_array().unwrap().iter().map(|r| r["closeness"].clone()).collect();
+        assert_eq!(close, [json!(90), json!(99), json!(90), json!(8), Value::Null]);
         assert_eq!(candidate_rows(None, &found)[1]["detail"], "c \u{b7} 3:21");
     }
 }

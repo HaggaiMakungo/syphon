@@ -931,6 +931,11 @@ impl Coordinator {
     /// Records a link to be saved in `folder`, the downloads folder, under `name`, or else under the name the server
     /// gives; never over a file or another download. Call `resume` to start it.
     pub fn add_link(&self, url: &str, folder: &Path, name: Option<&str>) -> Result<Task, String> {
+        self.add_link_in(url, folder, name, true)
+    }
+
+    /// `add_link`; a folder the person chose is used as it is, not sorted into a folder for the kind of file.
+    pub fn add_link_in(&self, url: &str, folder: &Path, name: Option<&str>, sort: bool) -> Result<Task, String> {
         let mut parsed = validate_url(url).map_err(|e| e.message)?;
         let page = page_url(&parsed)?;
         let media = page.is_some();
@@ -943,7 +948,7 @@ impl Coordinator {
             None if media => format!("{}.mp4", crate::media::placeholder_stem(&parsed)),
             None => url_filename(&parsed),
         };
-        let folder = if media { folder } else { sorted(&folder, &provisional)? };
+        let folder = if media || !sort { folder } else { sorted(&folder, &provisional)? };
         let mut inner = self.shared.lock();
         if inner.closing {
             return Err(CLOSING.into());
@@ -963,6 +968,21 @@ impl Coordinator {
         drop(inner);
         self.shared.notify();
         Ok(added)
+    }
+
+    /// What the Add dialog asks for a new task before it starts: one connection only, and left paused.
+    pub fn prepare(&self, id: Uuid, single_connection: bool, paused: bool) -> Result<(), String> {
+        let mut inner = self.shared.lock();
+        inner.change(id, |t| {
+            t.single_connection |= single_connection;
+            if paused {
+                t.state = State::Paused;
+                t.message = "Added to queue. Select Resume to start.".into();
+            }
+        })?;
+        drop(inner);
+        self.shared.notify();
+        Ok(())
     }
 
     /// Looks for the media tools somewhere else.

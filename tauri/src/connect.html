@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect your browser</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="popup.css">
+<style>
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 4px #000; }
+  .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .seg button[aria-pressed=true] { background: var(--lavender); color: #100d23; }
+  .steps { gap: 12px; }
+  .stp { display: grid; grid-template-columns: 24px minmax(0,1fr); gap: 10px; font-size: 12.5px; color: #d6d0de; align-items: start; }
+  .stp .num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 99px; background: rgba(143,133,240,.18); font-size: 11px; font-weight: 700; color: #bcadff; }
+  .subrow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .subrow .field { flex: 1; }
+</style>
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>Connect your browser</h1><button type="button" class="x" data-c="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="well"><div class="scroll">
+    <div class="card"><div class="pair"><div class="what"><b>Set up browser integration</b><span data-c="sub">Chrome setup</span></div>
+      <span class="seg" role="group" aria-label="Browser"><button type="button" aria-pressed="true" data-c="Chrome">Chrome</button><button type="button" aria-pressed="false" data-c="Edge">Edge</button></span></div></div>
+    <div class="card steps">
+      <div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="addr" aria-label="Extensions page" value="chrome://extensions"></div><button type="button" class="btn" data-c="copy-addr">Copy address</button></div></div></div>
+      <div class="stp"><span class="num">2</span><div>Turn on Developer mode.</div></div>
+      <div class="stp"><span class="num">3</span><div>Choose Load unpacked and select the Syphon extension folder below.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="folder" aria-label="Extension folder"></div></div>
+        <div class="subrow"><button type="button" class="btn" data-c="open">Open folder</button><button type="button" class="btn" data-c="copy-folder">Copy folder path</button></div></div></div>
+      <div class="stp"><span class="num">4</span><div>Open the Syphon extension and click Check connection.</div></div>
+    </div>
+  </div></div>
+  <div class="dock"><span class="err" data-c="note" role="status"></span><button type="button" class="btn pri" data-c="close">Close</button></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const part = name => document.querySelector(`[data-c=${name}]`);
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+  const note = (text, bad) => { part('note').textContent = text; part('note').style.color = bad ? '#ffb8c2' : '#c2baff'; };
+  const away = () => invoke('popup_hide', { label: 'connect' });
+  const fit = () => invoke('popup_fit', { label: 'connect', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
+  new ResizeObserver(fit).observe(document.querySelector('.box'));
+  const copy = (text, done) => navigator.clipboard.writeText(text).then(() => note(done), e => note(String(e), true));
+  function open() {
+    note('');
+    call('extension').then(r => {
+      part('folder').value = r.folder || 'Extension folder not found next to Syphon.';
+      part('open').disabled = part('copy-folder').disabled = !r.folder;
+    });
+    part('close').focus();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'), k = b?.dataset.c;
+    if (!k) return;
+    if (k === 'Chrome' || k === 'Edge') {
+      document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      part('sub').textContent = `${k} setup`; part('addr').value = k === 'Edge' ? 'edge://extensions' : 'chrome://extensions'; return note('');
+    }
+    if (k === 'copy-addr') return copy(part('addr').value, 'Extensions page address copied.');
+    if (k === 'copy-folder') return copy(part('folder').value, 'Extension folder path copied.');
+    if (k === 'open') return call('extension-open').then(() => note('Opened extension folder.'), e => note(String(e), true));
+    if (k === 'close') away();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') away(); });
+  window.__TAURI__.event.listen('popup-open', open);
+  open();
+</script>

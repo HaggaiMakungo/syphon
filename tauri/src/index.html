@@ -4,6 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Syphon</title>
 <link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="dropdown.css">
+<script src="dropdown.js"></script>
 <style>
   :root { color-scheme: dark; font: 14px "Chivo", "Segoe UI", sans-serif; color: #f2eff5; background: #121215;
     --lavender: #8f85f0; --muted: #b4afb9; --well: #171719;
@@ -263,7 +265,7 @@
   .sheet > .sub2 { flex: none; } /* A long list scrolls; it never squeezes the line above it. */
   .sheet .keep { display: flex; gap: 8px; align-items: center; font-size: 12px; }
   .sheet .rows { display: grid; grid-auto-rows: max-content; align-content: start; gap: 3px; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6b6390 transparent; }
-  .sheet.review .rows { flex: 1; }
+  .sheet.review .rows { display: grid; gap: 6px; }
   .sheet .rows:empty { display: none; }
   .sheet .tick, .sheet .hit { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 9px; border-radius: 9px; background: #ffffff08; font-size: 12px; }
   .sheet .hit > .mid { flex: 1; }
@@ -391,6 +393,8 @@ body.min .sheet.sweep { gap: 6px; padding: 8px; }
 .dlg .opt:disabled { opacity: .4; cursor: default; }
 .dlg .opt:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .dlg .keep { justify-content: space-between; }
+.sweep-dock .sub2.bad { color: #ffb8c2; }
+.dlg .btn:disabled { opacity: .4; }
 .dlg .keep[hidden] { display: none; }
 body.min .kinds { gap: 6px; padding: 6px; }
 body.min .kind { padding: 5px 12px 5px 6px; }
@@ -398,22 +402,6 @@ body.min .kind .tag { width: 34px; height: 34px; }
 .btn.danger { background: #f2a0b4; color: #2a1119; }
 .btn.danger:hover { background: #f7b6c6; }
 
-/* Dropdowns: Floating Card (A in design/arachne-dropdown-mockups.html) */
-select.native { display: none !important; }
-.dd { position: relative; flex: none; }
-.dd[hidden], .dd .pop[hidden] { display: none; }
-.dd .trig { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 30px; padding: 0 10px 0 14px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; cursor: pointer; }
-.dd .trig:hover { background: #ffffff1c; }
-.dd .trig svg { width: 12px; height: 12px; transition: rotate .15s; }
-.dd.open .trig svg { rotate: 180deg; }
-.dd .pop { position: absolute; left: 0; right: 0; top: 34px; z-index: 8; min-width: 200px; padding: 5px; border-radius: 12px; background: #252528; box-shadow: inset 0 1px 0 #ffffff12, 0 0 0 1px #ffffff14, 0 12px 26px #000c; }
-.dd.up .pop { top: auto; bottom: 34px; }
-.dd .opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: #e8e4ee; font: inherit; font-size: 12px; text-align: left; white-space: nowrap; cursor: pointer; }
-.dd .opt:hover, .dd .opt:focus-visible { background: #ffffff12; outline: none; }
-.dd .opt[aria-selected=true] { background: #8f85f033; color: #e4defc; font-weight: 700; }
-.dd .opt svg { width: 13px; height: 13px; stroke-width: 2; visibility: hidden; }
-.dd .opt[aria-selected=true] svg { visibility: visible; }
-.dd button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 
 /* Settings (Woven Sections, solid cards) and Help (Thread Walkthrough), Comfortable sizes */
 .body > [hidden], .body > .away { display: none !important; }
@@ -872,88 +860,6 @@ const worlds = LISTS.map(s => {
   });
   sweep.addEventListener('keydown', e => { if (e.key === 'Escape') sweep.hidden = true; });
 
-  // The tracks of a collection that failed or were never matched.
-  const review = sheetOf('review', 'Review tracks', `<h3></h3><div class="queue"></div><div class="sub2" data-r="meta"></div>
-    <div class="field">${svg('search')}<input type="text" data-r="query" placeholder="Search YouTube" aria-label="Search YouTube" spellcheck="false">${button('search', 'Search')}</div>
-    <div class="sub2" data-r="status" role="status"></div><div class="rows"></div>
-    <div class="field">${svg('link')}<input type="text" data-r="link" placeholder="Paste a YouTube watch link" aria-label="YouTube watch link" spellcheck="false">${button('verify', 'Verify &amp; Use')}</div>
-    <div class="bad-line" role="alert"></div><div class="row">${button('skip', 'Skip track')}<span class="grow"></span>${button('done', 'Done', 'pri')}</div>`);
-  let rv = { turn: 0, collection: '', items: [], index: 0, busy: false, search: 0, found: new Map() };
-  const at = name => review.querySelector(name);
-  const busy = on => { rv.busy = on; review.querySelectorAll('[data-k]:not([data-k=done])').forEach(b => b.disabled = on); };
-  const wrong = text => at('.bad-line').textContent = text || '';
-  function openReview(collection) {
-    rv = { turn: rv.turn + 1, collection, items: [], index: 0, busy: false, search: 0, found: new Map() };
-    at('h3').textContent = 'Review tracks'; at('.queue').replaceChildren(); at('.rows').replaceChildren(); at('[data-r=meta]').textContent = ''; wrong();
-    at('[data-r=status]').textContent = 'Loading\u2026'; review.hidden = false; busy(true); at('[data-k=done]').focus();
-    const turn = rv.turn;
-    request({ cmd: 'review', collection }).then(v => { if (turn === rv.turn) show(v, 0); }, error => { if (turn === rv.turn) wrong(error); });
-  }
-  function show(view, index) {
-    busy(false);
-    if (!view?.items.length) { review.hidden = true; return; }
-    rv.items = view.items;
-    at('h3').textContent = `Review tracks \u00b7 ${view.name}`;
-    choose(Math.min(index, rv.items.length - 1));
-  }
-  function choose(index) {
-    rv.index = index;
-    at('.queue').replaceChildren(...rv.items.map((item, i) => {
-      const b = make('button'); b.type = 'button'; b.dataset.track = i; b.setAttribute('aria-current', i === index);
-      b.append(make('span', 'nm', item.title), make('span', 'sub2', item.subtitle)); b.title = item.title;
-      return b;
-    }));
-    const item = rv.items[index];
-    at('[data-r=meta]').textContent = item.meta; at('[data-r=query]').value = item.query; at('[data-r=link]').value = ''; wrong();
-    search();
-  }
-  function search() {
-    const query = at('[data-r=query]').value.trim(), item = rv.items[rv.index], turn = rv.turn, asked = ++rv.search;
-    const say = text => at('[data-r=status]').textContent = text;
-    at('.rows').replaceChildren();
-    if (!query) return say('Enter a search query or paste a YouTube URL below.');
-    const list = found => {
-      if (turn !== rv.turn || asked !== rv.search) return;
-      say(found.length ? '' : 'No matching YouTube uploads found. Adjust the search query or paste a URL below.');
-      at('.rows').replaceChildren(...found.map(c => {
-        const hit = make('div', 'hit'), mid = make('div', 'mid'), use = make('button', 'btn pri', 'Use');
-        mid.append(make('span', 'nm', c.title), make('span', 'sub2', c.detail));
-        use.type = 'button'; use.dataset.k = 'use'; use.dataset.url = c.url; use.disabled = rv.busy;
-        hit.append(mid, ...(c.best ? [make('span', 'best', 'Best match')] : []), make('span', 'delta ' + c.tone, c.delta), use);
-        hit.title = c.title;
-        return hit;
-      }));
-    };
-    const key = `${query}|${item.durationMs}`;
-    if (rv.found.has(key)) return list(rv.found.get(key));
-    say('Searching YouTube candidates\u2026');
-    request({ cmd: 'review-search', query, durationMs: item.durationMs }).then(found => { rv.found.set(key, found); list(found); },
-      error => { if (turn === rv.turn && asked === rv.search) say(error); });
-  }
-  function settleTrack(message) {
-    if (rv.busy || !rv.items[rv.index]) return;
-    const turn = rv.turn, index = rv.index;
-    wrong(); busy(true);
-    request({ ...message, collection: rv.collection, item: rv.items[index].key }).then(v => { if (turn === rv.turn) show(v, index); },
-      error => { if (turn === rv.turn) { busy(false); wrong(error); } });
-  }
-  review.addEventListener('click', e => {
-    const track = e.target.closest('[data-track]'); if (track) return rv.busy || choose(+track.dataset.track);
-    const b = e.target.closest('[data-k]'); if (!b) return;
-    const k = b.dataset.k;
-    if (k === 'done') { review.hidden = true; rv.turn++; return; }
-    if (rv.busy) return;
-    if (k === 'search') return search();
-    if (k === 'use') return settleTrack({ cmd: 'review-use', url: b.dataset.url });
-    if (k === 'verify') return settleTrack({ cmd: 'review-use', url: at('[data-r=link]').value.trim() });
-    if (k === 'skip') return settleTrack({ cmd: 'review-skip' });
-  });
-  review.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { review.hidden = true; rv.turn++; return; }
-    if (e.key !== 'Enter' || rv.busy) return;
-    if (e.target.dataset.r === 'query') { e.preventDefault(); search(); }
-    if (e.target.dataset.r === 'link') { e.preventDefault(); settleTrack({ cmd: 'review-use', url: e.target.value.trim() }); }
-  });
   // A new link for a download whose old one stopped working.
   const renew = sheetOf('pick', 'Refresh expired link', `<h3>Refresh expired link</h3><div class="sub2" data-l="name"></div>
     <div class="note">The saved link no longer gives Syphon access to this file. Reopen the download page in your browser, sign in if needed, and send the same direct link to Syphon again.</div>
@@ -1100,8 +1006,10 @@ const worlds = LISTS.map(s => {
   }
   function submit(input) {
     const v = input.value.trim();
+    if (REAL && !v) return window.__TAURI__.core.invoke('popup_open', { label: 'add', payload: '' });
     if (!isLink(v)) return say('Paste a full link, like https://example.com/file.zip');
     if (panel) panel.hidden = true;
+    if (REAL) { command(''); return window.__TAURI__.core.invoke('popup_open', { label: 'add', payload: v }); }
     command(''); add(v);
   }
   function command(v) {
@@ -1147,6 +1055,7 @@ const worlds = LISTS.map(s => {
       if (k === 'focus') { const i = page.querySelector('[data-in=linkbar], [data-in=command]'); i.value = 'https://example.com/new-album.zip'; command(i.value); return i.select(); }
       if (k === 'clear') { query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); const sel = page.querySelector('[data-filter]'); if (sel) sel.value = filter; command(''); return build(); }
       if (k === 'float' && REAL) return window.__TAURI__.core.invoke('float_toggle').catch(e => say(String(e)));
+      if (k === 'browser' && REAL) return window.__TAURI__.core.invoke('popup_open', { label: 'connect', payload: null });
       return say(k === 'float' ? 'Would show the floating window' : 'Would open browser connection');
     }
     const b = e.target.closest('[data-act]');
@@ -1154,7 +1063,7 @@ const worlds = LISTS.map(s => {
       const f = find(b.dataset.id), k = b.dataset.act, set = files();
       if (k === 'primary') {
         if (f.action === 'Open folder') return REAL ? send({ cmd: 'open', task: f.id, what: 'folder' }) : say('Would show the folder');
-        if (f.action.startsWith('Review')) return openReview(f.id);
+        if (f.action.startsWith('Review')) return window.__TAURI__.core.invoke('popup_open', { label: 'review', payload: f.id });
         const go = () => send({ cmd: { Pause: 'pause', Restart: 'retry' }[f.action] || 'resume', task: f.id });
         // (A group's own Restart covers its failed members.)
         if (f.action === 'Restart') return askRestart(f, go);
@@ -1230,51 +1139,16 @@ const worlds = LISTS.map(s => {
     full.splice(0, full.length, ...next);
     if (same) patch(); else build();
   };
+  // The Add download window has finished with a link.
+  tick.added = r => {
+    page.querySelectorAll('input[data-in=linkbar]').forEach(i => i.value = ''); command('');
+    if (r?.sheet) openPick(r.sheet); else if (r?.message) say(r.message);
+  };
   tick.refresh = build;
   return tick;
 });
 
 
-// Draws a select as the approved dropdown. The select stays, hidden, and keeps the value.
-function dropdown(select) {
-  const el = (name, cls) => { const e = document.createElement(name); e.className = cls; if (name === 'button') e.type = 'button'; return e; };
-  const box = el('div', 'dd'), trig = el('button', 'trig'), pop = el('div', 'pop');
-  trig.setAttribute('aria-haspopup', 'listbox'); trig.setAttribute('aria-label', select.getAttribute('aria-label'));
-  pop.setAttribute('role', 'listbox');
-  box.append(trig, pop); select.after(box); select.classList.add('native');
-  const options = () => [...pop.children];
-  const shut = () => { pop.hidden = true; box.classList.remove('open', 'up'); trig.setAttribute('aria-expanded', 'false'); };
-  function show() {
-    pop.hidden = false; box.classList.add('open'); trig.setAttribute('aria-expanded', 'true');
-    // Upwards when the window has no room below.
-    box.classList.toggle('up', pop.getBoundingClientRect().bottom > box.closest('.win').getBoundingClientRect().bottom - 8);
-    (options()[select.selectedIndex] || options()[0])?.focus();
-  }
-  function draw() {
-    shut(); box.hidden = select.hidden;
-    const text = el('span', ''); text.textContent = select.selectedOptions[0]?.text ?? '';
-    trig.innerHTML = svg('down'); trig.prepend(text);
-    pop.replaceChildren(...[...select.options].map((option, i) => {
-      const b = el('button', 'opt'); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === select.selectedIndex); b.tabIndex = -1;
-      const name = el('span', ''); name.textContent = option.text;
-      b.innerHTML = svg('check'); b.append(name);
-      b.addEventListener('click', () => { select.selectedIndex = i; select.dispatchEvent(new Event('change', { bubbles: true })); draw(); trig.focus(); });
-      return b;
-    }));
-  }
-  trig.addEventListener('click', () => pop.hidden ? show() : shut());
-  box.addEventListener('keydown', e => {
-    const at = options().indexOf(e.target), last = options().length - 1;
-    const to = { ArrowDown: Math.min(last, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: last }[e.key];
-    if (to !== undefined) { e.preventDefault(); e.stopPropagation(); return pop.hidden ? show() : options()[to]?.focus(); }
-    // Escape closes the list only, not the dialog around it.
-    if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); shut(); trig.focus(); }
-    if (e.key === 'Tab') shut();
-  });
-  document.addEventListener('pointerdown', e => { if (!box.contains(e.target)) shut(); });
-  new MutationObserver(draw).observe(select, { childList: true, attributes: true, attributeFilter: ['hidden'] });
-  draw();
-}
 
 // Settings and Help take the whole well; Downloads keeps its list and graph.
 function pages() {
@@ -1400,6 +1274,7 @@ if (!DEMO) setInterval(() => worlds.forEach(tick => tick()), 700); // demo mode 
 if (REAL) {
   const { invoke } = window.__TAURI__.core;
   send = obj => invoke('engine_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
+  window.__TAURI__.event.listen('added', e => { goTo('downloads'); worlds.forEach(t => t.added(e.payload)); });
   window.__TAURI__.event.listen('engine', e => {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     const waiting = replies.get(m.id);

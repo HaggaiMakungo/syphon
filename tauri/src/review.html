@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Spotify tracks</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="popup.css">
+<style>
+  :root, body { height: 100%; }
+  .box { height: 100vh; grid-template-rows: 32px minmax(0,1fr) auto; }
+  .well { min-height: 0; padding: 10px; }
+  .sp { display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 10px; height: 100%; min-height: 0; }
+  .pane { display: grid; grid-template-rows: auto minmax(0,1fr); gap: 8px; min-height: 0; }
+  .lst { overflow-y: auto; display: grid; align-content: start; gap: 6px; padding-right: 2px; }
+  .lst::-webkit-scrollbar { width: 8px; } .lst::-webkit-scrollbar-button { display: none; } .lst::-webkit-scrollbar-track { background: transparent; }
+  .lst::-webkit-scrollbar-thumb { background: #6b6390; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+  .cap { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: #8d8793; display: flex; gap: 8px; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cap i { font-style: normal; padding: 1px 7px; border-radius: 99px; background: #8f85f024; color: #cfc8ff; }
+  .trk { display: grid; grid-template-columns: 18px minmax(0,1fr); gap: 8px; align-items: center; padding: 8px 10px; border: 0; border-radius: 12px; background: #ffffff08; color: #e8e4ee; text-align: left; cursor: pointer; font: inherit; }
+  .trk:hover { background: #ffffff10; }
+  .trk[aria-pressed=true] { background: #8f85f024; box-shadow: inset 0 0 0 1px #8f85f066; }
+  .trk b, .cd b { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trk .s, .cd .s { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trk .st { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #6f6a76; }
+  .trk[aria-pressed=true] .st { background: var(--lavender); border-color: var(--lavender); }
+  .rows { display: grid; gap: 6px; }
+  .cd { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 12px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; min-width: 0; }
+  .cd > div { display: grid; gap: 3px; min-width: 0; }
+  .best { padding: 2px 8px; border-radius: 99px; background: #9fdcb526; color: #9fdcb5; font-size: 10px; font-weight: 800; margin-left: 6px; }
+  .mt { display: block; height: 5px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 2px #000; overflow: hidden; }
+  .mt i { display: block; height: 100%; border-radius: 99px; background: #9fdcb5; } .mt i.bad { background: #f2a0b4; }
+  .sub2 { font-size: 11.5px; color: var(--muted); } .sub2:empty { display: none; }
+  .dock .btn.ghost { margin-right: auto; }
+</style>
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>Review Spotify tracks</h1><button type="button" class="x" data-k="done" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="well"><div class="sp">
+    <div class="pane"><div class="cap">TRACKS TO REVIEW <i data-r="left"></i></div><div class="lst queue"></div></div>
+    <div class="pane"><div class="cap" data-r="meta"></div>
+      <div class="lst"><div class="pair"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"/></svg><input type="text" data-r="query" placeholder="Search YouTube for a matching audio upload&hellip;" aria-label="Search YouTube" spellcheck="false"></div><button type="button" class="btn" data-k="search">Search</button></div>
+        <div class="sub2" data-r="status" role="status"></div><div class="rows"></div>
+        <div class="pair"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M3 3l3 3"/></svg><input type="text" data-r="link" placeholder="Or paste a direct YouTube watch URL" aria-label="YouTube watch link" spellcheck="false"></div><button type="button" class="btn" data-k="verify">Verify &amp; Use</button></div></div></div>
+  </div></div>
+  <div class="dock"><button type="button" class="btn ghost" data-k="skip">Skip track</button><span class="err" role="alert"></span><button type="button" class="btn pri" data-k="done">Done</button></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+  const request = message => { const { cmd, ...rest } = message; return call(cmd, rest); };
+  const make = (name, cls, text) => { const el = document.createElement(name); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
+  const review = document.querySelector('.box');
+  let rv = { turn: 0, collection: '', items: [], index: 0, busy: false, search: 0, found: new Map() };
+  const at = name => review.querySelector(name);
+  const busy = on => { rv.busy = on; review.querySelectorAll('[data-k]:not([data-k=done])').forEach(b => b.disabled = on); };
+  const wrong = text => at('.err').textContent = text || '';
+  const hide = () => { rv.turn++; invoke('popup_hide', { label: 'review' }); };
+  function openReview(collection) {
+    rv = { turn: rv.turn + 1, collection, items: [], index: 0, busy: false, search: 0, found: new Map() };
+    at('h1').textContent = 'Review Spotify tracks'; at('[data-r=left]').textContent = ''; at('.queue').replaceChildren(); at('.rows').replaceChildren(); at('[data-r=meta]').textContent = ''; wrong();
+    at('[data-r=status]').textContent = 'Loading…'; busy(true); at('[data-k=done].btn').focus();
+    const turn = rv.turn;
+    request({ cmd: 'review', collection }).then(v => { if (turn === rv.turn) show(v, 0); }, error => { if (turn === rv.turn) wrong(error); });
+  }
+  function show(view, index) {
+    busy(false);
+    if (!view?.items.length) return hide();
+    rv.items = view.items;
+    at('h1').textContent = `Review Spotify tracks · ${view.name}`; at('[data-r=left]').textContent = view.items.length;
+    choose(Math.min(index, rv.items.length - 1));
+  }
+  function choose(index) {
+    rv.index = index;
+    at('.queue').replaceChildren(...rv.items.map((item, i) => {
+      const b = make('button', 'trk'), text = make('span');
+      b.type = 'button'; b.dataset.track = i; b.setAttribute('aria-pressed', i === index);
+      text.append(make('b', '', item.title), make('span', 's', item.subtitle)); b.append(make('span', 'st'), text); b.title = item.title;
+      return b;
+    }));
+    const item = rv.items[index];
+    at('[data-r=meta]').textContent = `CANDIDATES FOR ${item.title.toUpperCase()}${item.meta ? ' · ' + item.meta : ''}`; at('[data-r=query]').value = item.query; at('[data-r=link]').value = ''; wrong();
+    search();
+  }
+  function search() {
+    const query = at('[data-r=query]').value.trim(), item = rv.items[rv.index], turn = rv.turn, asked = ++rv.search;
+    const say = text => at('[data-r=status]').textContent = text;
+    at('.rows').replaceChildren();
+    if (!query) return say('Enter a search query or paste a YouTube URL below.');
+    const list = found => {
+      if (turn !== rv.turn || asked !== rv.search) return;
+      say(found.length ? '' : 'No matching YouTube uploads found. Adjust the search query or paste a URL below.');
+      at('.rows').replaceChildren(...found.map(c => {
+        const hit = make('div', 'cd'), mid = make('div'), name = make('b', '', c.title), use = make('button', 'btn pri', 'Use');
+        if (c.best) name.append(make('span', 'best', 'Best match'));
+        mid.append(name, make('span', 's', c.detail));
+        if (c.closeness != null) { const bar = make('span', 'mt'), fill = make('i', c.tone === 'good' ? '' : 'bad'); fill.style.width = c.closeness + '%'; bar.append(fill); mid.append(bar); }
+        use.type = 'button'; use.dataset.k = 'use'; use.dataset.url = c.url; use.disabled = rv.busy;
+        hit.append(mid, use);
+        hit.title = c.title;
+        return hit;
+      }));
+    };
+    const key = `${query}|${item.durationMs}`;
+    if (rv.found.has(key)) return list(rv.found.get(key));
+    say('Searching YouTube candidates…');
+    request({ cmd: 'review-search', query, durationMs: item.durationMs }).then(found => { rv.found.set(key, found); list(found); },
+      error => { if (turn === rv.turn && asked === rv.search) say(error); });
+  }
+  function settleTrack(message) {
+    if (rv.busy || !rv.items[rv.index]) return;
+    const turn = rv.turn, index = rv.index;
+    wrong(); busy(true);
+    request({ ...message, collection: rv.collection, item: rv.items[index].key }).then(v => { if (turn === rv.turn) show(v, index); },
+      error => { if (turn === rv.turn) { busy(false); wrong(error); } });
+  }
+  document.addEventListener('click', e => {
+    const track = e.target.closest('[data-track]'); if (track) return rv.busy || choose(+track.dataset.track);
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'done') return hide();
+    if (rv.busy) return;
+    if (k === 'search') return search();
+    if (k === 'use') return settleTrack({ cmd: 'review-use', url: b.dataset.url });
+    if (k === 'verify') return settleTrack({ cmd: 'review-use', url: at('[data-r=link]').value.trim() });
+    if (k === 'skip') return settleTrack({ cmd: 'review-skip' });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') return hide();
+    if (e.key !== 'Enter' || rv.busy) return;
+    if (e.target.dataset.r === 'query') { e.preventDefault(); search(); }
+    if (e.target.dataset.r === 'link') { e.preventDefault(); settleTrack({ cmd: 'review-use', url: e.target.value.trim() }); }
+  });
+  window.__TAURI__.event.listen('popup-open', e => openReview(e.payload));
+</script>

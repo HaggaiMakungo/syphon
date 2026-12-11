@@ -290,10 +290,11 @@ pub fn candidate_rows(duration_ms: Option<i32>, found: &[Candidate]) -> Value {
         .enumerate()
         .map(|(i, c)| {
             let mut detail = format!("{} \u{b7} {}", c.channel, c.duration_seconds.map_or_else(|| "unknown duration".into(), clock));
-            let (mut delta, mut tone) = (String::new(), "");
+            let (mut delta, mut tone, mut closeness) = (String::new(), "", Value::Null);
             if let (Some(wanted), Some(actual)) = (wanted, c.duration_seconds) {
                 let difference = (actual - wanted).round() as i64;
                 let size = difference.abs();
+                closeness = json!((100.0 - size as f64 * 0.8).max(8.0).round() as i64);
                 let fits = size as f64 <= close;
                 delta = match difference {
                     0 => "exact".into(),
@@ -309,7 +310,7 @@ pub fn candidate_rows(duration_ms: Option<i32>, found: &[Candidate]) -> Value {
                 };
                 detail = format!("{detail} \u{b7} {verdict}");
             }
-            json!({ "title": c.title, "url": c.url, "detail": detail, "delta": delta, "tone": tone, "best": best == Some(i) })
+            json!({ "title": c.title, "url": c.url, "detail": detail, "delta": delta, "tone": tone, "closeness": closeness, "best": best == Some(i) })
         })
         .collect()
 }

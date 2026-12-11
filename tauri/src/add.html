@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add download</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="dropdown.css">
+<script src="dropdown.js"></script>
+<link rel="stylesheet" href="popup.css">
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>Add download</h1><button type="button" class="x" data-a="cancel" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="well"><div class="scroll">
+    <div class="card"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M3 3l3 3"/></svg><input type="text" data-a="link" placeholder="https://example.com/file.iso, video, playlist, or Spotify link" aria-label="Download link" spellcheck="false"></div>
+      <div class="hint">Direct file, video, playlist or Spotify link</div></div>
+    <div class="reveal" data-a="reveal" hidden>
+      <div class="card" data-a="video" hidden><div class="pair"><div class="what"><b>Video page detected</b><span data-a="vstatus"></span></div><button type="button" class="btn" data-a="inspect">Inspect qualities</button></div>
+        <div class="two"><label><span class="lab">Format</span><select data-a="format" aria-label="Format"></select></label>
+          <label><span class="lab">Quality</span><select data-a="quality" aria-label="Quality"></select></label></div></div>
+      <div class="card"><div><span class="lab">Save to folder</span><div class="pair"><div class="field ro"><input type="text" readonly data-a="folder" aria-label="Save to folder"></div><button type="button" class="btn" data-a="browse">Browse&hellip;</button></div></div>
+        <div><span class="lab">Filename (optional)</span><div class="field"><input type="text" data-a="name" placeholder="Auto-detected from URL or video title" aria-label="Filename" spellcheck="false"></div></div></div>
+      <div class="card"><label class="keep">Use a single connection (disable segmented transfer)<input type="checkbox" class="sw" role="switch" data-a="single"></label>
+        <div><span class="lab">Expected SHA-256 checksum (optional)</span><div class="field"><input type="text" data-a="sha" placeholder="64-character SHA-256 hex digest" aria-label="Expected SHA-256 checksum" spellcheck="false"></div></div></div>
+    </div>
+  </div></div>
+  <div class="dock"><span class="err" data-a="error" role="alert"></span><button type="button" class="btn ghost" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="paused" disabled>Add paused</button><button type="button" class="btn pri" data-a="now" disabled>Download now</button></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const part = name => document.querySelector(`[data-a=${name}]`);
+  const FORMATS = [['mp4', 'MP4 Video'], ['mp3', 'MP3 Audio'], ['m4a', 'M4A Audio'], ['opus', 'OPUS Audio'], ['flac', 'FLAC Audio'], ['wav', 'WAV Audio']];
+  const VIDEO = /^https?:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch|shorts|live)|youtu\.be\/|vimeo\.com\/)/i;
+  const isLink = t => /^(https?:\/\/|www\.)\S+$/i.test(t.trim());
+  const HELP = 'Choose MP4 or audio extraction, or inspect available qualities.';
+  let busy = false, turn = 0;
+
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+  const fill = (select, options, value) => { select.replaceChildren(...options.map(([v, label]) => new Option(label, v))); select.value = value; };
+  fill(part('format'), FORMATS, 'mp4'); fill(part('quality'), [['', 'Best available']], '');
+  document.querySelectorAll('select').forEach(dropdown);
+
+  const sync = () => {
+    const text = part('link').value.trim();
+    part('reveal').hidden = !text; part('video').hidden = !VIDEO.test(text);
+    part('paused').disabled = part('now').disabled = !text || busy;
+  };
+  const fit = () => invoke('popup_fit', { label: 'add', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
+  new ResizeObserver(fit).observe(document.querySelector('.box'));
+
+  function open(link) {
+    turn++; busy = false;
+    part('link').value = link || ''; part('name').value = ''; part('sha').value = ''; part('single').checked = false; part('error').textContent = '';
+    fill(part('format'), FORMATS, 'mp4'); fill(part('quality'), [['', 'Best available']], ''); part('vstatus').textContent = HELP; part('name').placeholder = 'Auto-detected from URL or video title';
+    sync();
+    call('settings').then(v => part('folder').value = v.folder).catch(e => part('error').textContent = String(e));
+    fit(); part('link').focus();
+  }
+  const away = () => { turn++; invoke('popup_hide', { label: 'add' }); };
+
+  async function submit(started) {
+    const text = part('link').value.trim();
+    if (!isLink(text)) return void (part('error').textContent = 'Enter a valid HTTP or HTTPS download link.');
+    part('error').textContent = ''; busy = true; sync();
+    const mine = turn, video = !part('video').hidden;
+    try {
+      const r = await call('add', { url: text.startsWith('www.') ? 'https://' + text : text, folder: part('folder').value, name: part('name').value.trim() || undefined, paused: !started,
+        single: part('single').checked, sha256: part('sha').value.trim() || undefined, format: video ? part('format').value : undefined, quality: video ? part('quality').value : undefined });
+      busy = false;
+      if (mine !== turn) return;
+      away(); window.__TAURI__.event.emit('added', r ?? null);
+    } catch (error) { busy = false; if (mine === turn) { part('error').textContent = String(error); sync(); } }
+  }
+
+  document.addEventListener('input', e => { if (e.target.dataset.a === 'link') { part('error').textContent = ''; sync(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') away();
+    if (e.key === 'Enter' && e.target.dataset.a === 'link' && !part('now').disabled) { e.preventDefault(); submit(true); }
+  });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'), k = b?.dataset.a;
+    if (!k) return;
+    if (k === 'cancel') return away();
+    if (k === 'now') return submit(true);
+    if (k === 'paused') return submit(false);
+    if (k === 'browse') return call('pick-folder', { folder: part('folder').value }).then(f => { if (f) part('folder').value = f; }, error => part('error').textContent = String(error));
+    if (k === 'inspect') {
+      const mine = turn;
+      b.disabled = true; b.textContent = 'Inspecting…'; part('vstatus').textContent = 'Fetching video streams and formats…'; part('error').textContent = '';
+      call('inspect', { url: part('link').value.trim() }).then(v => {
+        if (mine !== turn) return;
+        fill(part('quality'), [['', 'Best available'], ...v.qualities.filter(q => q.format).map(q => [q.format, q.label])], '');
+        part('vstatus').textContent = v.title ? `${v.title}${v.duration ? ' · ' + Math.floor(v.duration / 60) + ':' + String(Math.floor(v.duration % 60)).padStart(2, '0') : ''}` : `Detected ${v.qualities.length} video qualities.`;
+        if (v.title) part('name').placeholder = v.title;
+      }, error => { if (mine === turn) part('vstatus').textContent = String(error); }).finally(() => { b.disabled = false; b.textContent = 'Inspect qualities'; });
+    }
+  });
+  window.__TAURI__.event.listen('popup-open', e => open(e.payload));
+  open('');
+</script>

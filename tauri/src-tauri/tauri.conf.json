@@ -3,7 +3,9 @@
   "productName": "Syphon",
   "version": "0.0.0",
   "identifier": "app.syphon.spike",
-  "build": { "frontendDist": "../src" },
+  "build": {
+    "frontendDist": "../src"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
@@ -49,9 +51,72 @@
         "transparent": true,
         "shadow": false,
         "center": true
+      },
+      {
+        "label": "add",
+        "create": false,
+        "url": "add.html",
+        "title": "Add download",
+        "width": 540,
+        "height": 300,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true
+      },
+      {
+        "label": "connect",
+        "create": false,
+        "url": "connect.html",
+        "title": "Connect your browser",
+        "width": 520,
+        "height": 420,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true
+      },
+      {
+        "label": "review",
+        "create": false,
+        "url": "review.html",
+        "title": "Review Spotify tracks",
+        "width": 780,
+        "height": 470,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
 }
