@@ -3,13 +3,14 @@
 //!   out: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
 //! and, unasked: confirm (a browser download to allow), dismiss, notice.
 
+use crate::settings::Settings;
 use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, Task, TransferOptions};
+use syphon_coordinator::{read_preview, BoxFuture, Coordinator, Desktop, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -52,12 +53,17 @@ impl Offers {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// What is saved, or the defaults.
+    fn saved(&self) -> Settings {
+        Settings::load(&self.settings().unwrap_or_default())
+    }
+
     /// Answers a duplicate prompt, saving the choice for the next one when asked to.
     fn resolve(&self, id: u64, choice: &str, remember: bool) -> Result<(), String> {
         let (_, waiting) = self.duplicates().remove(&id).ok_or("That request is no longer waiting.")?;
         let found = CHOICES.iter().find(|(name, _)| *name == choice);
         let saved = match (found, remember, self.settings()) {
-            (Some((name, _)), true, Some(path)) => std::fs::write(path, json!({ "DuplicateAction": name }).to_string()),
+            (Some((name, _)), true, Some(path)) => crate::settings::write(&path, "DuplicateAction", json!(name)),
             _ => Ok(()),
         };
         let _ = waiting.send(found.map_or(Resolution::Cancel, |(_, resolution)| *resolution));
@@ -168,6 +174,10 @@ impl Drop for Waiting<'_> {
 }
 
 impl Desktop for Offers {
+    fn download_folder(&self) -> Option<PathBuf> {
+        self.saved().save_folder
+    }
+
     fn activate(&self) {
         (self.front)();
     }
@@ -251,13 +261,19 @@ pub struct Engine {
     file_check: Mutex<CancellationToken>,
     /// Something the person should know, such as browser handoff being off.
     pub notice: Option<String>,
+    /// Asks for a folder, starting at the given one. Set once there is a window to ask from.
+    pub pick_folder: Option<Box<dyn Fn(PathBuf) -> BoxFuture<'static, Option<PathBuf>> + Send + Sync>>,
 }
 
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
-        let coordinator = Coordinator::open(store, TransferOptions::default()).await.map_err(|e| e.to_string());
         *offers.settings.lock().unwrap_or_else(|e| e.into_inner()) = store.parent().map(|data| data.join("settings.json"));
-        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), notice: None }
+        let saved = offers.saved();
+        let coordinator = Coordinator::open(store, saved.options()).await.map_err(|e| e.to_string());
+        if let Ok(coordinator) = &coordinator {
+            coordinator.prefer_single_connection(saved.single);
+        }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), notice: None, pick_folder: None }
     }
 
     /// What answers the browser's requests.
@@ -267,6 +283,35 @@ impl Engine {
 
     fn coordinator(&self) -> Result<&Coordinator, String> {
         self.coordinator.as_ref().map_err(Clone::clone)
+    }
+
+    /// Where new downloads go.
+    fn folder(&self) -> PathBuf {
+        self.offers.saved().save_folder.unwrap_or_else(|| self.downloads.clone())
+    }
+
+    /// What the Settings and Help pages show.
+    fn settings_view(&self) -> Value {
+        let saved = self.offers.saved();
+        let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
+        json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
+            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate,
+            "dataFolder": data, "notice": self.notice })
+    }
+
+    /// Writes one setting and puts it to work.
+    fn save_setting(&self, key: &str, value: Value) -> Result<(), String> {
+        let file = self.offers.settings().ok_or("Settings are not available yet.")?;
+        crate::settings::write(&file, key, value)?;
+        let saved = self.offers.saved();
+        let coordinator = self.coordinator()?;
+        coordinator.prefer_single_connection(saved.single);
+        coordinator.configure(saved.options())
+    }
+
+    /// `None` goes back to the usual downloads folder.
+    pub fn set_folder(&self, folder: Option<PathBuf>) -> Result<(), String> {
+        self.save_setting("SaveFolder", folder.map_or(Value::Null, |f| f.to_string_lossy().into()))
     }
 
     /// The list the page shows.
@@ -320,7 +365,7 @@ impl Engine {
                 if opens_sheet(&url) {
                     return Ok(json!({ "sheet": url.as_str() }));
                 }
-                let id = coordinator.add_link(url.as_str(), &self.downloads, message["name"].as_str())?.id;
+                let id = coordinator.add_link(url.as_str(), &self.folder(), message["name"].as_str())?.id;
                 coordinator.resume(id)?;
                 coordinator.get(id).as_ref().map(row).unwrap_or_default()
             }
@@ -347,6 +392,15 @@ impl Engine {
                 }
                 stuck.map_or(Ok(Value::Null), Err)?
             }
+            // The rows the page picked, each with all its members. All of them go, or none.
+            Some("clear") => {
+                let all = coordinator.tasks();
+                let ids: Vec<Uuid> = message["tasks"].as_array().into_iter().flatten()
+                    .filter_map(|t| t.as_str().and_then(|t| Uuid::parse_str(t).ok()))
+                    .flat_map(|id| members(&all, id))
+                    .collect();
+                coordinator.clear_history(&ids)?.into()
+            }
             Some("replace-link") => {
                 let cancel = CancellationToken::new();
                 *self.link_check.lock().unwrap_or_else(|e| e.into_inner()) = cancel.clone();
@@ -369,10 +423,38 @@ impl Engine {
                 Value::Null
             }
             Some("collection-load") => self.sheets.load(text("url")).await?,
+            Some("collection-art") => self.sheets.art(text("url")).await,
             Some("collection-queue") => {
                 let keys: Vec<String> = message["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect();
                 let say = |status: String| self.offers.send(json!({ "event": "sheet-status", "text": status }));
-                self.sheets.queue(coordinator, &self.downloads, text("url"), text("format"), &keys, say).await?;
+                self.sheets.queue(coordinator, &self.folder(), text("url"), text("format"), &keys, say).await?;
+                Value::Null
+            }
+            Some("settings") => self.settings_view(),
+            Some("settings-set") => {
+                let (key, value) = crate::settings::entry(text("name"), &message["value"])?;
+                self.save_setting(key, value)?;
+                self.settings_view()
+            }
+            Some("settings-folder") => {
+                if message["reset"] == true {
+                    self.set_folder(None)?;
+                } else {
+                    let pick = self.pick_folder.as_ref().ok_or("The folder picker is not available.")?;
+                    // Closing the picker changes nothing.
+                    let Some(picked) = pick(self.folder()).await else { return Ok(Value::Null) };
+                    self.set_folder(Some(picked))?;
+                }
+                self.settings_view()
+            }
+            Some("open-data-folder") => {
+                let file = self.offers.settings().ok_or("Settings are not available yet.")?;
+                let folder = file.parent().ok_or("Settings are not available yet.")?;
+                std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+                std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" })
+                    .arg(folder)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
                 Value::Null
             }
             Some("collection-cancel") => {
@@ -532,6 +614,69 @@ mod tests {
 
     async fn send(engine: &Engine, line: &str) -> Value {
         serde_json::from_str(&engine.handle(line).await).unwrap()
+    }
+
+    async fn set(e: &Engine, name: &str, value: Value) -> Value {
+        send(e, &json!({ "id": 1, "cmd": "settings-set", "name": name, "value": value }).to_string()).await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn settings_are_saved_applied_and_still_there_next_time() {
+        let dir = temp("settings");
+        let e = engine(&dir).await;
+        let first = send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"].clone();
+        assert_eq!(
+            (&first["connections"], &first["concurrent"], &first["speed"], &first["single"], &first["duplicate"], &first["customFolder"]),
+            (&json!(4), &json!(2), &json!(0), &json!(false), &json!(""), &json!(false))
+        );
+        assert_eq!(first["folder"], json!(dir.join("downloads").to_string_lossy()));
+        set(&e, "connections", json!(8)).await;
+        set(&e, "concurrent", json!(6)).await;
+        set(&e, "speed", json!("100")).await;
+        set(&e, "single", json!(true)).await;
+        set(&e, "duplicate", json!("replace")).await;
+        let options = e.coordinator().unwrap().options();
+        assert_eq!((options.maximum_connections_per_file, options.maximum_connections_per_origin, options.maximum_concurrent_downloads, options.global_bytes_per_second), (8, 8, 6, 102_400));
+        let refused = set(&e, "speed", json!("-1")).await;
+        assert_eq!(refused["error"], "Enter a non-negative whole number in KB/s (0 for unlimited).");
+        e.close().await;
+
+        let e = engine(&dir).await;
+        let again = send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"].clone();
+        assert_eq!(
+            (&again["connections"], &again["concurrent"], &again["speed"], &again["single"], &again["duplicate"]),
+            (&json!(8), &json!(6), &json!(100), &json!(true), &json!("replace"))
+        );
+        assert_eq!(e.coordinator().unwrap().options().maximum_concurrent_downloads, 6);
+        let link = send(&e, r#"{"id":1,"cmd":"add","url":"http://127.0.0.1:9/one.bin"}"#).await;
+        assert_eq!(link["ok"], true, "{link}");
+        assert!(e.coordinator().unwrap().tasks()[0].single_connection);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chosen_folder_takes_new_downloads_until_it_is_reset() {
+        let dir = temp("folder");
+        let e = engine(&dir).await;
+        let chosen = dir.join("elsewhere");
+        std::fs::create_dir_all(&chosen).unwrap();
+        e.set_folder(Some(chosen.clone())).unwrap();
+        let view = send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"].clone();
+        assert_eq!((&view["folder"], &view["customFolder"]), (&json!(chosen.to_string_lossy()), &json!(true)));
+        send(&e, r#"{"id":1,"cmd":"add","url":"http://127.0.0.1:9/one.bin"}"#).await;
+        assert!(e.coordinator().unwrap().tasks()[0].destination.starts_with(&chosen));
+        assert_eq!(syphon_coordinator::Desktop::download_folder(&*e.offers), Some(chosen));
+        let view = send(&e, r#"{"id":1,"cmd":"settings-folder","reset":true}"#).await["result"].clone();
+        assert_eq!((&view["folder"], &view["customFolder"]), (&json!(dir.join("downloads").to_string_lossy()), &json!(false)));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saving_one_setting_keeps_the_others() {
+        let dir = temp("keep");
+        std::fs::write(dir.join("settings.json"), r#"{"ShowCompletionDialogs":false,"DuplicateAction":"existing"}"#).unwrap();
+        let e = engine(&dir).await;
+        set(&e, "connections", json!(2)).await;
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved, json!({ "ShowCompletionDialogs": false, "DuplicateAction": "existing", "MaximumConnectionsPerFile": 2 }));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -773,6 +918,39 @@ mod tests {
             assert_eq!(coordinator.get(ids[1]).unwrap().state, State::Completed, "{command}: {:?}", coordinator.get(ids[1]));
             engine.close().await;
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clearing_forgets_whole_rows_or_nothing() {
+        let dir = temp("clear");
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "Road".into(), track_count: 2, unmatched: Vec::new(), source_url: None, positions: None };
+        let file = dir.join("downloads").join("kept.mp3");
+        std::fs::write(&file, b"kept").unwrap();
+        let (single, paused) = {
+            let saved = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            for name in ["a", "b"] {
+                saved.save(&member(&group, name, State::Completed)).unwrap();
+            }
+            let mut task = member(&group, "one", State::Completed);
+            (task.spotify_collection, task.destination) = (None, file.clone());
+            let mut held = member(&group, "held", State::Paused);
+            held.spotify_collection = None;
+            saved.save(&task).unwrap();
+            saved.save(&held).unwrap();
+            (task.id, held.id)
+        };
+        let e = engine(&dir).await;
+        let clear = |ids: &[Uuid]| json!({ "id": 1, "cmd": "clear", "tasks": ids }).to_string();
+
+        assert_eq!(send(&e, &clear(&[single, paused])).await["ok"], false);
+        assert_eq!(e.rows().as_array().unwrap().len(), 3);
+
+        assert_eq!(send(&e, &clear(&[group.id, single])).await["result"], 3);
+        let rows = e.rows();
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["id"], json!(paused));
+        assert!(file.exists());
+        e.close().await;
     }
 
     #[test]
