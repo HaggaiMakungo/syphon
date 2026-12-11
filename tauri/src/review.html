@@ -23,6 +23,8 @@
   .trk .s, .cd .s { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trk .st { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #6f6a76; }
   .trk[aria-pressed=true] .st { background: var(--lavender); border-color: var(--lavender); }
+  .trk .st.done, .trk[aria-pressed=true] .st.done { background: #9fdcb5; border-color: #9fdcb5; display: grid; place-items: center; }
+  .trk .st svg { width: 10px; height: 10px; fill: none; stroke: #0f2418; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
   .rows { display: grid; gap: 6px; }
   .cd { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 12px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; min-width: 0; }
   .cd > div { display: grid; gap: 3px; min-width: 0; }
@@ -109,11 +111,16 @@
     request({ cmd: 'review-search', query, durationMs: item.durationMs }).then(found => { rv.found.set(key, found); list(found); },
       error => { if (turn === rv.turn && asked === rv.search) say(error); });
   }
+  // The track just settled shows a tick before it leaves the list.
+  function tick(index) {
+    const dot = at('.queue').children[index]?.querySelector('.st');
+    if (dot) { dot.classList.add('done'); dot.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'; }
+  }
   function settleTrack(message) {
     if (rv.busy || !rv.items[rv.index]) return;
     const turn = rv.turn, index = rv.index;
     wrong(); busy(true);
-    request({ ...message, collection: rv.collection, item: rv.items[index].key }).then(v => { if (turn === rv.turn) show(v, index); },
+    request({ ...message, collection: rv.collection, item: rv.items[index].key }).then(v => { if (turn !== rv.turn) return; tick(index); setTimeout(() => { if (turn === rv.turn) show(v, index); }, 450); },
       error => { if (turn === rv.turn) { busy(false); wrong(error); } });
   }
   document.addEventListener('click', e => {

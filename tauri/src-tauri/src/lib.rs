@@ -84,7 +84,7 @@ fn quit(app: tauri::AppHandle) {
 }
 
 /// The windows that open on request, each with what to show: the link for Add download, the group for Review.
-const POPUPS: [&str; 3] = ["add", "connect", "review"];
+const POPUPS: [&str; 4] = ["add", "connect", "review", "offer"];
 
 #[tauri::command]
 fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
@@ -93,8 +93,12 @@ fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::App
     if !window.is_visible().unwrap_or(false) {
         let _ = window.center();
     }
+    // A browser offer is sent again as its details arrive; that must not take the keyboard back.
+    let was_open = window.is_visible().unwrap_or(false);
     window.show().map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
+    if !was_open || *label != "offer" {
+        let _ = window.set_focus();
+    }
     app.emit_to(*label, "popup-open", payload.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())
 }
 

@@ -108,7 +108,9 @@ impl Offers {
     }
 
     fn ask(&self, id: u64, offer: &Offer) {
-        self.send(json!({ "event": "confirm", "offer": id, "name": offer.name, "host": offer.host }));
+        // Video and audio are sorted by what they turn out to be, so they name no folder yet.
+        let sorted = (!offer.media).then(|| category(&offer.name, None));
+        self.send(json!({ "event": "confirm", "offer": id, "name": offer.name, "host": offer.host, "category": sorted }));
     }
 
     fn answer(&self, id: u64, accept: bool) -> Result<(), String> {
@@ -901,7 +903,7 @@ mod tests {
         let e = Engine::open(&temp("confirm").join("store"), temp("confirm-files"), offers.clone()).await;
         for accept in [true, false] {
             let (waiting, id) = asked(&offers, &seen).await;
-            assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com"}));
+            assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed"}));
             let answer = json!({"id":1,"cmd":"confirm","offer":id,"accept":accept}).to_string();
             assert_eq!(send(&e, &answer).await, json!({"id":1,"ok":true,"result":null}));
             assert_eq!(waiting.await.unwrap(), accept);
@@ -920,7 +922,18 @@ mod tests {
         let (_waiting, id) = asked(&offers, &seen).await;
         seen.lock().unwrap().clear();
         send(&e, r#"{"cmd":"list"}"#).await;
-        assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com"})]);
+        assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed"})]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_video_offer_names_no_folder_because_its_type_is_not_known_yet() {
+        let (offers, seen) = page();
+        let mut video = offer();
+        video.media = true;
+        let waiting = { let offers = offers.clone(); tokio::spawn(async move { offers.confirm(video).await }) };
+        while seen.lock().unwrap().is_empty() { tokio::task::yield_now().await; }
+        assert_eq!(seen.lock().unwrap()[0]["category"], json!(null));
+        waiting.abort();
     }
 
     #[tokio::test(flavor = "multi_thread")]

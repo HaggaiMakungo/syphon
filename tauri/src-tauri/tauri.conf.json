@@ -102,6 +102,23 @@
         "transparent": true,
         "shadow": false,
         "center": true
+      },
+      {
+        "label": "offer",
+        "create": false,
+        "url": "offer.html",
+        "title": "New download",
+        "width": 460,
+        "height": 260,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true
       }
     ],
     "security": {

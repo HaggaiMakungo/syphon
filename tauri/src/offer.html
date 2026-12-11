@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New download</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="popup.css">
+<style>
+  .tile { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; gap: 12px; align-items: center; }
+  .ft { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #8f85f024; color: #cfc8ff; }
+  .ft svg { width: 20px; height: 20px; }
+  .what b, .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { padding: 3px 10px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 3px #000; font-size: 11.5px; font-weight: 700; color: #cfc8ff; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .dock .src { flex: 1; font-size: 12px; color: var(--muted); }
+</style>
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>New download</h1><button type="button" class="x" data-o="no" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="well"><div class="scroll">
+    <div class="card"><div class="tile"><span class="ft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg></span>
+      <div class="what"><b data-o="name"></b><span data-o="host"></span></div><span class="pill" data-o="details"></span></div></div>
+    <div class="card" data-o="where" hidden><span class="lab" style="margin:0">Saving to</span>
+      <div class="field ro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><input type="text" readonly data-o="folder" aria-label="Saving to"></div>
+      <div class="hint">Sorted by file type. Change the default folder in Settings.</div></div>
+  </div></div>
+  <div class="dock"><span class="src">From your browser</span><button type="button" class="btn" data-o="no">Cancel</button><button type="button" class="btn pri" data-o="yes">Add</button></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core, { emit, listen } = window.__TAURI__.event;
+  const part = name => document.querySelector(`[data-o=${name}]`);
+  let base = '';
+  const call = async cmd => {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  };
+  const fit = () => invoke('popup_fit', { label: 'offer', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
+  new ResizeObserver(fit).observe(document.querySelector('.box'));
+  const answer = accept => emit('offer-answer', accept);
+  // The default folder is read when the window first opens, and again if the person changed it.
+  const folder = () => call('settings').then(v => { base = v.folder; }, () => {});
+  async function show(offer) {
+    if (!offer) return;
+    part('name').textContent = offer.name; part('name').title = offer.name;
+    part('host').textContent = offer.host;
+    part('details').textContent = offer.details || 'Checking the link\u2026'; part('details').title = offer.details || '';
+    await folder();
+    part('where').hidden = !offer.category || !base;
+    part('folder').value = offer.category ? base.replace(/[\\/]+$/, '') + '\\' + offer.category : '';
+    if (!document.hasFocus()) return;
+    if (!document.activeElement || document.activeElement === document.body) document.querySelector('.dock [data-o=no]').focus();
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b?.dataset.o === 'yes') answer(true); else if (b?.dataset.o === 'no') answer(false); });
+  // Cancel has the keyboard, so a stray Enter adds nothing.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') answer(false); });
+  window.__TAURI__.window.getCurrentWindow().onCloseRequested(() => answer(false));
+  listen('popup-open', e => show(e.payload));
+</script>

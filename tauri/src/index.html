@@ -682,11 +682,14 @@ const worlds = LISTS.map(s => {
     send({ cmd: 'duplicate', offer: id, choice, remember: choice !== 'cancel' && twin.querySelector('input').checked });
     settle(id);
   }
+  const popup = (label, payload) => window.__TAURI__.core.invoke(label, payload);
   function offer() {
     const next = asking[0];
-    if (!next) { ask.hidden = twin.hidden = true; return; }
-    if (next.headline) { ask.hidden = true; return showTwin(next); }
+    if (!next) { ask.hidden = twin.hidden = true; if (REAL) popup('popup_hide', { label: 'offer' }); return; }
+    if (next.headline) { ask.hidden = true; if (REAL) popup('popup_hide', { label: 'offer' }); return showTwin(next); }
     twin.hidden = true;
+    // A browser download asks in its own window; the list of waiting offers stays here.
+    if (REAL) { ask.hidden = true; return popup('popup_open', { label: 'offer', payload: next }); }
     ask.querySelector('[data-ask=name]').textContent = next.name;
     ask.querySelector('[data-ask=host]').textContent = next.host;
     ask.querySelector('[data-ask=details]').textContent = next.details || 'Checking the link\u2026';
@@ -1111,6 +1114,7 @@ const worlds = LISTS.map(s => {
   tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
+  tick.answered = accept => answer(accept);
   tick.closing = closing;
   tick.list = openPick;
   tick.preview = m => {
@@ -1245,7 +1249,9 @@ function pages() {
   document.addEventListener('keydown', e => {
     const to = e.ctrlKey && !e.altKey && !e.shiftKey && { n: 'linkbar', f: 'find' }[e.key.toLowerCase()];
     if (!to) return;
-    e.preventDefault(); go('downloads');
+    e.preventDefault();
+    if (to === 'linkbar' && REAL) return window.__TAURI__.core.invoke('popup_open', { label: 'add', payload: '' });
+    go('downloads');
     const input = winEl.querySelector(`.content.page [data-in=${to}]`); input?.focus(); input?.select();
   });
   return go;
@@ -1274,6 +1280,7 @@ if (!DEMO) setInterval(() => worlds.forEach(tick => tick()), 700); // demo mode 
 if (REAL) {
   const { invoke } = window.__TAURI__.core;
   send = obj => invoke('engine_send', { line: JSON.stringify(obj) }).catch(e => worlds.forEach(t => t.say(String(e))));
+  window.__TAURI__.event.listen('offer-answer', e => worlds.forEach(t => t.answered(e.payload)));
   window.__TAURI__.event.listen('added', e => { goTo('downloads'); worlds.forEach(t => t.added(e.payload)); });
   window.__TAURI__.event.listen('engine', e => {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
