@@ -65,6 +65,21 @@ fn tools_are_found_in_the_order_a_development_build_uses() {
 }
 
 #[test]
+fn bundled_tools_folder_takes_priority_over_base_fixed_and_path() {
+    let root = temp("bundled");
+    let base = root.join("install");
+    let bundled = base.join("tools");
+    let fixed = root.join("fixed");
+    let path = root.join("path");
+    touch(&fixed, "yt-dlp.exe");
+    touch(&path, "yt-dlp.exe");
+    touch(&base, "yt-dlp.exe");
+    let expected = touch(&bundled, "yt-dlp.exe");
+    let lookup = Lookup { directory: None, base, fixed: vec![fixed], path: vec![path] };
+    assert_eq!(lookup.find(Tool::YtDlp).unwrap(), expected);
+}
+
+#[test]
 fn a_missing_tool_says_what_to_install() {
     let lookup = Lookup { directory: None, base: temp("empty"), fixed: vec![], path: vec![] };
     assert_eq!(lookup.find(Tool::YtDlp).unwrap_err(), "Video page support needs yt-dlp. Run install-youtube.ps1 in the Syphon folder.");

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Syphon",
-  "version": "0.0.0",
-  "identifier": "app.syphon.spike",
+  "version": "0.2.0-beta.1",
+  "identifier": "app.syphon.desktop",
   "build": {
     "frontendDist": "../src"
   },

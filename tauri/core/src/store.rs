@@ -184,4 +184,67 @@ impl Store {
             .optional()?;
         row.map(|(task, hash)| Ok((Uuid::parse_str(&task).map_err(|_| StoreError::Damaged)?, hash))).transpose()
     }
+
+    /// One-time read-only import of a C# `tasks.db` into `store_dir/tasks.db`.
+    /// Never modifies `legacy_db` or its `-wal`/`-shm` sidecar files.
+    pub fn import_legacy(legacy_db: &Path, store_dir: &Path) -> Result<bool, StoreError> {
+        let target = store_dir.join("tasks.db");
+        if target.exists() || !legacy_db.is_file() {
+            return Ok(false);
+        }
+        fs::create_dir_all(store_dir)?;
+        let _ownership = own(&store_dir.join("session.lock"))?;
+        let staged = store_dir.join(".import-tasks.db");
+        let sidecar = |base: &Path, suffix: &str| {
+            let mut os = base.as_os_str().to_os_string();
+            os.push(suffix);
+            std::path::PathBuf::from(os)
+        };
+        let clean_staged = || {
+            let _ = fs::remove_file(&staged);
+            for suffix in ["-wal", "-shm"] {
+                let _ = fs::remove_file(sidecar(&staged, suffix));
+            }
+        };
+        clean_staged();
+        if let Err(e) = fs::copy(legacy_db, &staged) {
+            clean_staged();
+            return Err(e.into());
+        }
+        for suffix in ["-wal", "-shm"] {
+            let src = sidecar(legacy_db, suffix);
+            if src.is_file() {
+                if let Err(e) = fs::copy(&src, sidecar(&staged, suffix)) {
+                    clean_staged();
+                    return Err(e.into());
+                }
+            }
+        }
+        let check = (|| -> Result<(), StoreError> {
+            let conn = Connection::open(&staged)?;
+            let quick: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+            if quick != "ok" {
+                return Err(StoreError::Damaged);
+            }
+            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if version > SCHEMA {
+                return Err(StoreError::Newer);
+            }
+            // Fold any copied WAL frames into the standalone database file before renaming.
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
+            Ok(())
+        })();
+        if let Err(e) = check {
+            clean_staged();
+            return Err(e);
+        }
+        for suffix in ["-wal", "-shm"] {
+            let _ = fs::remove_file(sidecar(&staged, suffix));
+        }
+        if let Err(e) = fs::rename(&staged, &target) {
+            clean_staged();
+            return Err(e.into());
+        }
+        Ok(true)
+    }
 }

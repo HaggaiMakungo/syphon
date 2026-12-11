@@ -1,2 +1,17 @@
-{ "bundle": { "targets": ["nsis"], "resources": { "payload/tools": "tools" },
-  "windows": { "nsis": { "installMode": "currentUser", "compression": "lzma" } } } }
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "payload/tools": "tools",
+      "payload/host": "host",
+      "payload/extensions": "extensions"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}

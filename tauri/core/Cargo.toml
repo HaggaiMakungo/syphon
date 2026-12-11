@@ -1,8 +1,8 @@
 [package]
 name = "syphon-coordinator"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 edition = "2021"
-description = "Rust port of Syphon's download coordinator"
+description = "Rust download coordinator for Syphon"
 
 [lib]
 name = "syphon_coordinator"

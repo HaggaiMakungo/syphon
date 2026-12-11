@@ -33,3 +33,22 @@ Run `tests/release_page_browser_test.mjs` against the site with its fourth argum
 ## Scope of evidence
 
 A published prerelease is not clean-machine certification, trusted code signing, legal certification or a promise of byte-identical dependency rebuilds. Preserve the exact acceptance status in the release notes. Browser store publication is a separate task.
+
+## Tauri NSIS installer (`0.2.0-beta.1+`)
+
+Build the per-user Windows NSIS installer from `tauri/` with:
+
+```powershell
+./packaging/build-tauri-installer.ps1 -OutputDirectory artifacts/tauri-installer-0.2.0-beta.1
+```
+
+This builds `syphon-host.exe` (`tauri/host`), stages `extensions/syphon` and the bundled media tools (`ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe`, `node.exe`), compiles the NSIS installer via `tauri/src-tauri/nsis.conf.json` (with `tauri/src-tauri/windows/hooks.nsh`), and writes `Syphon-Setup-<version>-win-x64.exe` plus `SHA256SUMS.txt`.
+
+To apply the local self-signed Authenticode signature (requires PowerShell 7):
+
+```powershell
+pwsh -File packaging/self-sign-installer.ps1 `
+  -Installer artifacts/tauri-installer-0.2.0-beta.1/Syphon-Setup-0.2.0-beta.1-win-x64.exe `
+  -OutputDirectory artifacts/tauri-installer-0.2.0-beta.1-signed
+```
+

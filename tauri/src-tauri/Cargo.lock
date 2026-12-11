@@ -3502,8 +3502,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "syphon"
+version = "0.2.0-beta.1"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "rfd",
+ "serde",
+ "serde_json",
+ "syphon-coordinator",
+ "syphon-engine",
+ "tauri",
+ "tauri-build",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "windows",
+]
+
+[[package]]
 name = "syphon-coordinator"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "chrono",
  "fs4",
@@ -3525,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-engine"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3542,7 +3562,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-host"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "hex",
  "serde",
@@ -3551,26 +3571,6 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "syphon-tauri-spike"
-version = "0.0.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "rfd",
- "serde",
- "serde_json",
- "syphon-coordinator",
- "syphon-engine",
- "tauri",
- "tauri-build",
- "tokio",
- "tokio-util",
- "url",
- "uuid",
- "windows",
 ]
 
 [[package]]

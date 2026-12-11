@@ -55,9 +55,11 @@ impl Lookup {
 
     pub fn find(&self, tool: Tool) -> Result<PathBuf, String> {
         let file = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+        let bundled = self.base.join("tools");
         let local = self.base.ancestors().map(|parent| parent.join(".tools").join("media"));
         self.directory
             .iter()
+            .chain(std::iter::once(&bundled))
             .chain(std::iter::once(&self.base))
             .chain(&self.fixed)
             .cloned()

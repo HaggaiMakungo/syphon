@@ -1,8 +1,8 @@
 [package]
 name = "syphon-engine"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 edition = "2021"
-description = "Rust port of Syphon's HTTP segment engine (spike)"
+description = "Rust HTTP segment download engine for Syphon"
 
 [lib]
 name = "syphon_engine"

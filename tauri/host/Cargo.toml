@@ -1,8 +1,8 @@
 [package]
 name = "syphon-host"
-version = "0.0.0"
+version = "0.2.0-beta.1"
 edition = "2021"
-description = "Rust native messaging host for the Syphon browser extension (spike)"
+description = "Rust native messaging host for the Syphon browser extension"
 
 [lib]
 name = "syphon_host"

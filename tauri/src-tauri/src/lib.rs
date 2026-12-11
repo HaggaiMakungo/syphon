@@ -3,6 +3,7 @@ mod completion;
 #[cfg(windows)]
 mod drag;
 mod float;
+mod migrate;
 mod settings;
 mod sheets;
 
@@ -241,21 +242,31 @@ fn start_handoff(_: &tauri::AppHandle, _: &Engine) -> Result<(), String> {
 
 /// Opens the coordinator and keeps the page's list current.
 fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let data = match std::env::var_os("SYPHON_SPIKE_DATA") {
-        Some(dir) => dir.into(),
-        None => app.path().local_data_dir()?.join("SyphonSpike"),
+    let env_dir = |primary: &str, legacy: &str| {
+        std::env::var_os(primary).or_else(|| std::env::var_os(legacy)).map(std::path::PathBuf::from)
     };
-    let downloads = match std::env::var_os("SYPHON_SPIKE_DOWNLOADS") {
-        Some(dir) => dir.into(),
-        None => app.path().download_dir()?.join("Syphon Spike"),
+    let data = match env_dir("SYPHON_DATA", "SYPHON_SPIKE_DATA") {
+        Some(dir) => dir,
+        None => app.path().local_data_dir()?.join("Syphon"),
+    };
+    let downloads = match env_dir("SYPHON_DOWNLOADS", "SYPHON_SPIKE_DOWNLOADS") {
+        Some(dir) => dir,
+        None => app.path().download_dir()?,
     };
     // If this fails, adding a download reports why.
     let _ = std::fs::create_dir_all(&downloads);
+    let migration_notice = migrate::from_csharp(&data);
     let (page, window) = (app.clone(), app.clone());
     let offers = Offers::new(move |line| { let _ = page.emit("engine", line); }, move || bring_forward(&window));
     let mut engine = tauri::async_runtime::block_on(Engine::open(&data.join("store"), downloads, Arc::new(offers)));
     if let Err(reason) = start_handoff(app, &engine) {
         engine.notice = Some(format!("Browser handoff is off: {reason}"));
+    }
+    if let Some(note) = migration_notice {
+        engine.notice = Some(match engine.notice {
+            Some(existing) => format!("{existing} {note}"),
+            None => note,
+        });
     }
     // Owned by the window, so it stays on top of it until answered.
     let owner = app.clone();
@@ -320,9 +331,13 @@ pub fn run() {
                 }
                 start_tray(app.handle())?;
             }
-            // How the native host starts the app: out of the way until something needs an answer.
-            if std::env::args().any(|a| a == "--background") && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
+            // How the native host or Windows startup launches the app: out of the way until something needs an answer.
+            let open = std::env::args().any(|a| a == "--open");
+            let background = std::env::args().any(|a| a == "--background" || a == "--startup");
+            if background && !open && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
                 let _ = minimise(app.handle().clone());
+            } else if open {
+                bring_forward(app.handle());
             }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
                 // Lets a screenshot script crop the window out of a full-screen capture on any OS.
