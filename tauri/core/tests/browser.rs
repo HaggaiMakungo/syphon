@@ -24,8 +24,12 @@ struct Window {
     duplicates: Mutex<Vec<String>>,
     /// Links the window was asked to list.
     sheets: Mutex<Vec<String>>,
+    folder: Option<PathBuf>,
 }
 impl Desktop for Window {
+    fn download_folder(&self) -> Option<PathBuf> {
+        self.folder.clone()
+    }
     fn activate(&self) {
         *self.activations.lock().unwrap() += 1;
     }
@@ -372,4 +376,15 @@ async fn an_unanswered_prompt_times_out() {
     a.receiver = Receiver::new(Ok(a.coordinator.clone()), a.folder(), window).prompt_limit(Duration::from_millis(100));
     assert_eq!(said(&a.send(&a.download(json!({}))).await), ("cancelled", PROMPT_TIMED_OUT));
     assert_eq!(a.coordinator.tasks().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_download_goes_to_the_folder_the_window_names() {
+    let mut a = app(true).await;
+    let chosen = a.dir.join("chosen");
+    a.window = Arc::new(Window { accept: true, folder: Some(chosen.clone()), ..Window::default() });
+    a.receiver = Receiver::new(Ok(a.coordinator.clone()), a.dir.join("in"), a.window.clone());
+    let reply = a.send(&a.download(json!({ "suggestedFilename": "moved.bin" }))).await;
+    a.coordinator.wait_idle(reply.task_id.unwrap()).await;
+    assert!(chosen.join("Misc").join("moved.bin").exists());
 }

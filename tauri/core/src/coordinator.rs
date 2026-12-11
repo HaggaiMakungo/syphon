@@ -62,6 +62,8 @@ struct Inner {
     pending_options: Option<TransferOptions>,
     /// Set while everything is being paused, so no waiting download slips into a freed slot.
     suspended: bool,
+    /// New downloads are not split into parts.
+    single_by_default: bool,
     /// Minute of the local day, for the schedule.
     clock: Clock,
     /// The schedule and window last acted on.
@@ -816,6 +818,7 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         options,
         pending_options: None,
         suspended: false,
+        single_by_default: false,
         clock,
         observed: None,
         schedule_error: None,
@@ -911,6 +914,7 @@ impl Coordinator {
             return Err("A task already uses this destination. Select it to resume or choose a different filename.".into());
         }
         let mut task = new_task(&parsed, &destination)?;
+        task.single_connection = inner.single_by_default;
         task.media_format = media.then(|| "mp4".into());
         if add_paused {
             task.state = State::Paused;
@@ -946,6 +950,7 @@ impl Coordinator {
         }
         let destination = free_destination(&folder, &provisional, &inner.destinations_besides(Uuid::nil()))?;
         let mut task = new_task(&parsed, &destination)?;
+        task.single_connection = inner.single_by_default;
         task.resolve_filename_from_response = chosen.is_none() && !media;
         // A video page is renamed to its title unless the person chose the name.
         if chosen.is_some() && media {
@@ -1245,6 +1250,11 @@ impl Coordinator {
         drop(inner);
         self.shared.notify();
         Ok(())
+    }
+
+    /// Whether downloads added from now on use a single connection.
+    pub fn prefer_single_connection(&self, on: bool) {
+        self.shared.lock().single_by_default = on;
     }
 
     pub fn options(&self) -> TransferOptions {

@@ -55,6 +55,10 @@ pub trait Desktop: Send + Sync {
         None
     }
     fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution>;
+    /// Where downloads go, when it is not the folder the receiver was given.
+    fn download_folder(&self) -> Option<PathBuf> {
+        None
+    }
     /// Lists a playlist or Spotify link's tracks for the person to choose from.
     fn sheet(&self, _url: &str) {}
 }
@@ -180,12 +184,16 @@ impl Receiver {
         self
     }
 
+    fn folder(&self) -> PathBuf {
+        self.desktop.download_folder().unwrap_or_else(|| self.downloads.clone())
+    }
+
     /// For a plain file that repeats a download or a file: asks what to do and does it. `None`
     /// carries on with an ordinary, numbered download.
     async fn resolve_duplicate(&self, coordinator: &Coordinator, download: &BrowserDownload, link: &Url) -> Option<BrowserReply> {
         let id = download.request_id;
         let name = download.filename.clone().unwrap_or_else(|| suggested_filename(link, download.title.as_deref()));
-        let destination = self.downloads.join(category(&name, None)).join(&name);
+        let destination = self.folder().join(category(&name, None)).join(&name);
         let mut found = coordinator.find_duplicate(&download.url, &destination)?;
         // A fresh sign-in for a waiting job is not a second copy.
         if download.context.is_some() && found.task.as_ref().is_some_and(|t| coordinator.awaits_sign_in(t.id)) {
@@ -295,7 +303,7 @@ impl Receiver {
         let download = BrowserDownload {
             request_id: id,
             url,
-            folder: self.downloads.clone(),
+            folder: self.folder(),
             filename,
             title: request.title,
             source_page: request.source_page,

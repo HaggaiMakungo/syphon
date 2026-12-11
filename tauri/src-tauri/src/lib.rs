@@ -1,4 +1,5 @@
 mod bridge;
+mod settings;
 mod sheets;
 
 use bridge::{Engine, Offers};
@@ -68,6 +69,16 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     if let Err(reason) = start_handoff(app, &engine) {
         engine.notice = Some(format!("Browser handoff is off: {reason}"));
     }
+    // Owned by the window, so it stays on top of it until answered.
+    let owner = app.clone();
+    engine.pick_folder = Some(Box::new(move |start| {
+        let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose default download folder").set_directory(start);
+        if let Some(window) = owner.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let picked = dialog.pick_folder();
+        Box::pin(async move { picked.await.map(|folder| folder.path().to_path_buf()) })
+    }));
     let engine = Arc::new(engine);
     app.manage(engine.clone());
     let handle = app.clone();

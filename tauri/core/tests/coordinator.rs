@@ -673,3 +673,13 @@ async fn a_video_page_is_recorded_as_a_media_download() {
     let named = c.add_link("https://youtu.be/dQw4w9WgXcQ", &d, Some("talk.webm")).unwrap();
     assert_eq!(named.destination, d.join("talk.mp4"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_downloads_use_one_connection_while_that_is_preferred() {
+    let d = temp("single-by-default");
+    let c = open(&d).await;
+    assert!(!c.add_link("http://127.0.0.1:9/a.bin", &d, None).unwrap().single_connection);
+    c.prefer_single_connection(true);
+    assert!(c.add_link("http://127.0.0.1:9/b.bin", &d, None).unwrap().single_connection);
+    assert!(c.add("http://127.0.0.1:9/c.bin", &d.join("c.bin"), true).unwrap().single_connection);
+}

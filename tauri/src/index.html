@@ -109,7 +109,6 @@
   .queued .pc, .done .pc { font: 400 11px "Chivo", "Segoe UI", sans-serif; color: #8d8793; }
   .failed .pc { font: 700 11px "Chivo", "Segoe UI", sans-serif; color: #f2a0b4; }
   .paused .pc { color: var(--muted); }
-  .done .tag { color: #100d23; background: var(--lavender); }
   .weft { height: 5px; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 2px #000c; overflow: hidden; }
   .weft i { display: block; height: 100%; border-radius: inherit; background: repeating-linear-gradient(135deg, #bcadff 0 3px, #7a6fe0 3px 6px); }
   .paused .weft i { background: repeating-linear-gradient(135deg, #7a7390 0 3px, #565068 3px 6px); }
@@ -267,8 +266,6 @@
   .sheet.review .rows { flex: 1; }
   .sheet .rows:empty { display: none; }
   .sheet .tick, .sheet .hit { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 9px; border-radius: 9px; background: #ffffff08; font-size: 12px; }
-  .sheet .tick span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .sheet .tick input { accent-color: var(--lavender); }
   .sheet .hit > .mid { flex: 1; }
   .sheet .best { font-size: 10px; font-weight: 700; color: #8fd9a8; flex: none; }
   .sheet .delta { font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
@@ -286,11 +283,213 @@
   .btn:disabled { opacity: .45; cursor: default; }
 
 /* Tauri host overrides */
-html, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: transparent; }
+:root, body { margin: 0; height: 100%; padding: 0; overflow: hidden; background: transparent; }
 #app { display: block; height: 100vh; }
-.win { width: 100vw !important; height: 100vh !important; }
+.win { width: 100vw !important; height: 100vh !important; box-shadow: inset 0 1px 1px #ffffff1c, inset 0 -1px 1px #ffffff14; }
 .win.max { width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
 .bar { -webkit-user-select: none; user-select: none; }
+
+/* Crown and Tide: the list well, and a second well below it for the total speed */
+.body { grid-template-rows: minmax(0,1fr) 90px; }
+.content.strip { overflow: hidden; display: block; }
+.strip svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; }
+.readout { position: absolute; left: 14px; top: 50%; translate: 0 -50%; display: grid; gap: 2px; padding: 7px 12px; border-radius: 12px; background: #171719e6; box-shadow: 0 0 14px 8px #171719cc; }
+.readout b { font: 600 20px "Zalando Sans Expanded", "Segoe UI", sans-serif; white-space: nowrap; }
+.readout span { color: var(--muted); font-size: 11px; }
+
+/* The same scrollbar as the browser popup: thin, inset, no arrows, only while pointed at */
+.m1 .scroll { scrollbar-width: auto; scrollbar-color: auto; --thumb: transparent; padding-right: 0; }
+.m1 .scroll:hover, .m1 .scroll:focus-within { --thumb: #6b6390; }
+.m1 .scroll::-webkit-scrollbar { width: 11px; }
+.m1 .scroll::-webkit-scrollbar-button { display: none; }
+.m1 .scroll::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--thumb) padding-box; }
+
+/* Comfortable sizes */
+.b .page { padding: 12px; }
+.n1 .bar nav button { font-size: 13px; }
+.m1 .field.linkbar { height: 40px; }
+.m1 .linkbar .btn { height: 30px; }
+.m1 .field input { font-size: 13px; }
+.m1 .chip { font-size: 13px; }
+.toast { bottom: 12px; }
+.tabs { display: flex; align-items: center; gap: 6px; flex: none; }
+.m1 .tabs .find { background: transparent; box-shadow: none; }
+.m1 .tabs .find:focus-within, .m1 .tabs .find.filled { background: #0b0b0d; box-shadow: inset 0 1px 4px #000, 0 0 0 2px var(--lavender); }
+.tabs .btn.round { background: transparent; }
+.tabs .btn.round:hover { background: #ffffff14; }
+
+/* Filling Square tiles: the square is the progress */
+.m1 .list { gap: 8px; }
+.e4 .list > .item { grid-template-columns: 56px minmax(0,1fr) auto; column-gap: 14px; padding: 8px 16px 8px 8px; border-radius: 14px; background: linear-gradient(#2a2a2e, #222225); box-shadow: inset 0 1px 0 #ffffff12, 0 2px 6px #0008; }
+.e4 .list > .item:hover { background: linear-gradient(#2f2f34, #26262a); }
+.e4 .list > .item[aria-selected=true] { background: linear-gradient(#34304a, #25242b); box-shadow: inset 0 1px 0 #ffffff1c, 0 4px 12px #000a; }
+.e4 .list > .item .nm { font-size: 14px; }
+.e4 .list > .item .mid .sub2 { font-size: 12px; }
+.e4 .list > .item > .tag { position: relative; overflow: hidden; width: 56px; height: 56px; border-radius: 12px; background: #0e0e10; box-shadow: inset 0 1px 4px #000c; }
+.e4 .list > .item > .tag svg { position: relative; width: 22px; height: 22px; }
+/* A finished square is full colour; one still going is a dark glass that fills. */
+.e4 .list > .done > .tag.t-video { background: linear-gradient(#573c55, #432e41); box-shadow: inset 0 1px 0 #ffffff22, 0 2px 6px #0007; }
+.e4 .list > .done > .tag.t-music { background: linear-gradient(#3d4370, #2e3252); box-shadow: inset 0 1px 0 #ffffff22, 0 2px 6px #0007; }
+.e4 .list > .done > .tag.t-list { background: linear-gradient(#376058, #29453f); box-shadow: inset 0 1px 0 #ffffff22, 0 2px 6px #0007; }
+.e4 .list > .done > .tag.t-file { background: linear-gradient(#3b3950, #2b2a3a); box-shadow: inset 0 1px 0 #ffffff22, 0 2px 6px #0007; }
+.tag u { position: absolute; left: 0; right: 0; bottom: 0; background: repeating-linear-gradient(135deg, #bcadff66 0 3px, #8f85f033 3px 7px); border-top: 1.5px solid #cfc4ff; transition: height .5s linear; }
+.paused .tag u { background: repeating-linear-gradient(135deg, #7a739066 0 3px, #56506855 3px 7px); border-color: #8d8793; }
+.failed .tag u { background: repeating-linear-gradient(135deg, #d9708b88 0 3px, #7a3a4c55 3px 6px); border-color: #f2a0b4; }
+.tag.t-video { background: linear-gradient(#573c55, #432e41); color: #f0a8cf; }
+.tag.t-music { background: linear-gradient(#3d4370, #2e3252); color: #aab4ff; }
+.tag.t-list { background: linear-gradient(#376058, #29453f); color: #8fd9c8; }
+.tag.t-file { background: linear-gradient(#3b3950, #2b2a3a); color: #bcadff; }
+.e4 .list > .queued > .tag { filter: saturate(.25) brightness(.8); }
+.side { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.e4 .list > .item > .side > .pc { min-width: 62px; font: 600 16px "Zalando Sans Expanded", "Segoe UI", sans-serif; color: #bcadff; }
+.e4 .list > .item.failed > .side > .pc { color: #f2a0b4; }
+.e4 .list > .item.done > .side > .pc, .e4 .list > .item.queued > .side > .pc, .e4 .list > .item.paused > .side > .pc { color: var(--muted); }
+.e4 .item.group > .side > .acts { visibility: visible; align-items: center; gap: 4px; }
+body.min .body { grid-template-rows: minmax(0,1fr) 62px; }
+body.min .readout b { font-size: 15px; }
+body.min .e4 .list > .item { grid-template-columns: 44px minmax(0,1fr) auto; column-gap: 10px; }
+body.min .e4 .list > .item > .tag { width: 44px; height: 44px; }
+body.min .m1 .chip { font-size: 11px; }
+
+/* Clear downloads: two switches */
+.shade:has(+ .sweep:not([hidden])) { display: block; }
+.sheet.sweep { left: 50%; top: 50%; right: auto; bottom: auto; translate: -50% -50%; width: min(440px, calc(100% - 24px)); max-height: calc(100% - 16px); overflow-y: auto; gap: 8px; padding: 10px; border-radius: 22px; background: linear-gradient(#232326, #2d2d31); box-shadow: inset 0 1px 1px #ffffff22, 0 0 0 1px #ffffff12, 0 24px 60px #000e; }
+.crown { display: flex; align-items: center; gap: 9px; padding-left: 8px; }
+.sheet .crown h3 { flex: 1; }
+.kinds { display: grid; gap: 8px; padding: 10px; border-radius: 16px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; }
+.kind { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 8px 14px 8px 8px; border-radius: 14px; background: linear-gradient(#2a2a2e, #222225); box-shadow: inset 0 1px 0 #ffffff12, 0 2px 6px #0008; cursor: pointer; }
+.kind:has(input:disabled) { opacity: .5; cursor: default; }
+.kind .tag { width: 44px; height: 44px; }
+.kind .tag svg { width: 19px; height: 19px; }
+.kind .tag.t-failed { background: linear-gradient(#5a2f3c, #43232d); color: #f2a0b4; }
+input.sw { appearance: none; position: relative; width: 40px; height: 22px; margin: 0; border-radius: 99px; background: #0e0e10; box-shadow: inset 0 1px 3px #000c; cursor: pointer; }
+input.sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #8d8793; }
+input.sw:checked { background: var(--lavender); }
+input.sw:checked::after { left: 21px; background: #fff; }
+input.sw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sweep-dock { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 99px; background: #131315; box-shadow: inset 0 1px 4px #000c; }
+.sweep-dock .sub2 { flex: 1; min-width: 0; }
+body.min .sheet.sweep { gap: 6px; padding: 8px; }
+body.min .kinds { gap: 6px; padding: 6px; }
+body.min .kind { padding: 5px 12px 5px 6px; }
+body.min .kind .tag { width: 34px; height: 34px; }
+.btn.danger { background: #f2a0b4; color: #2a1119; }
+.btn.danger:hover { background: #f7b6c6; }
+
+/* Dropdowns: Floating Card (A in design/arachne-dropdown-mockups.html) */
+select.native { display: none !important; }
+.dd { position: relative; flex: none; }
+.dd[hidden], .dd .pop[hidden] { display: none; }
+.dd .trig { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 30px; padding: 0 10px 0 14px; border: 0; border-radius: 99px; background: #ffffff10; color: #e8e4ee; font: inherit; font-size: 12px; cursor: pointer; }
+.dd .trig:hover { background: #ffffff1c; }
+.dd .trig svg { width: 12px; height: 12px; transition: rotate .15s; }
+.dd.open .trig svg { rotate: 180deg; }
+.dd .pop { position: absolute; left: 0; right: 0; top: 34px; z-index: 8; min-width: 200px; padding: 5px; border-radius: 12px; background: #252528; box-shadow: inset 0 1px 0 #ffffff12, 0 0 0 1px #ffffff14, 0 12px 26px #000c; }
+.dd.up .pop { top: auto; bottom: 34px; }
+.dd .opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: #e8e4ee; font: inherit; font-size: 12px; text-align: left; white-space: nowrap; cursor: pointer; }
+.dd .opt:hover, .dd .opt:focus-visible { background: #ffffff12; outline: none; }
+.dd .opt[aria-selected=true] { background: #8f85f033; color: #e4defc; font-weight: 700; }
+.dd .opt svg { width: 13px; height: 13px; stroke-width: 2; visibility: hidden; }
+.dd .opt[aria-selected=true] svg { visibility: visible; }
+.dd button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+/* Settings (Woven Sections, solid cards) and Help (Thread Walkthrough), Comfortable sizes */
+.body > [hidden], .body > .away { display: none !important; }
+.body > .view { grid-row: 1 / -1; position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px; overflow: hidden; place-items: stretch; }
+.view h2 { margin: 0 2px; font: 600 18px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+.view .sec { margin: 6px 2px -2px; font-size: 12px; }
+.view .card-s, .view .hcard { border-radius: 14px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; }
+.view .card-s { display: grid; padding: 2px 16px; }
+.view .set { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-width: 0; padding: 12px 0; }
+.view .set + .set { border-top: 1px solid #ffffff10; }
+.view .set[hidden] { display: none; }
+.view .what { min-width: 0; }
+.view .pair { display: flex; flex: none; gap: 8px; }
+.view .what b { display: block; font-size: 14px; }
+.view .what span { display: block; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.view .btn { flex: none; height: 30px; font-size: 13px; }
+.view .btn[hidden] { display: none; }
+.view .dd { width: 220px; }
+.view .dd .trig, .view .dd .opt { font-size: 13px; }
+.view .sw { position: relative; flex: none; width: 40px; height: 22px; padding: 0; border: 0; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 4px #000, 0 1px 0 #ffffff12; cursor: pointer; }
+.view .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #8d8793; transition: left .15s; }
+.view .sw[aria-checked=true] { background: repeating-linear-gradient(135deg, #8f85f0 0 3px, #7a6fe0 3px 6px); }
+.view .sw[aria-checked=true]::after { left: 21px; background: #fff; }
+.view .seg { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 4px #000; }
+.view .seg button { min-width: 32px; height: 26px; padding: 0 7px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.view .seg button:hover { color: #fff; background: #ffffff12; }
+.view .seg button[aria-pressed=true] { background: var(--lavender); color: #100d23; font-weight: 700; }
+.view .sw:focus-visible, .view .seg button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.view .speed { width: 170px; height: 36px; flex: none; }
+.view .speed input { text-align: right; font-size: 13px; }
+.view .speed .btn { height: 26px; padding: 0 11px; }
+.view .what span.status { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.view .status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lavender); box-shadow: 0 0 0 3px #8f85f033; }
+.view .thread { position: relative; display: grid; gap: 8px; flex: none; }
+.view .thread::before { content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px; width: 2px; background: repeating-linear-gradient(#8f85f0 0 6px, transparent 6px 10px); opacity: .55; }
+.view .step { position: relative; display: grid; grid-template-columns: 44px minmax(0,1fr); align-items: center; }
+.view .num { z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; margin-left: 7px; border-radius: 50%; background: var(--lavender); color: #100d23; box-shadow: 0 0 0 5px #1b1b1e; font-weight: 700; }
+.view .hcard { padding: 11px 16px; }
+.view .hcard b { display: block; font-size: 14px; }
+.view .hcard span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.view .keys-strip { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.view .keys-strip > span { display: flex; align-items: center; gap: 8px; color: #e8e4ee; font-size: 13px; }
+.view .keys-strip i { font-style: normal; }
+.view kbd { display: inline-block; min-width: 26px; margin-right: 3px; padding: 3px 8px; border-radius: 7px; background: #34323a; box-shadow: 0 2px 0 #131315, inset 0 1px 0 #ffffff18; font: 700 12px "Chivo", "Segoe UI", sans-serif; text-align: center; }
+.view .facts { display: flex; flex-wrap: wrap; gap: 7px; }
+.view .facts span { padding: 4px 11px; border-radius: 99px; background: #8f85f01c; color: #e4defc; }
+.view .store { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 11px; padding-top: 11px; border-top: 1px solid #ffffff10; }
+body.min .body > .view { padding: 10px; gap: 6px; }
+body.min .view .set { flex-wrap: wrap; gap: 8px; }
+
+/* The playlist and album dialog: cover on the left, tracks on the right */
+.body { position: relative; }
+.shade { display: none; position: absolute; inset: 0; z-index: 4; background: #0b0b0dc4; border-radius: 18px; }
+.shade:has(+ .album:not([hidden])) { display: block; }
+.sheet.pick.album { left: 50%; top: 50%; right: auto; bottom: auto; translate: -50% -50%; width: min(700px, calc(100% - 16px)); height: min(400px, calc(100% - 16px)); max-height: none; display: grid; grid-template-columns: 220px minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 8px 10px; padding: 10px; border-radius: 26px; background: linear-gradient(#232326, #2d2d31); box-shadow: inset 0 1px 1px #ffffff22, 0 0 0 1px #ffffff12, 0 24px 60px #000e; }
+.sheet.pick.album[hidden], .album [hidden] { display: none; }
+.album .crown { grid-column: 1 / -1; }
+.cover { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 0 2px; }
+.cover .tag { width: 100%; height: auto; flex: 1 1 0; min-height: 0; margin-bottom: 4px; border-radius: 16px; }
+.cover .tag svg { width: 56px; height: 56px; }
+.cover .kicker { font-size: 11px; color: #bcadff; }
+.cover .title { font: 600 16px/1.3 "Zalando Sans Expanded", "Segoe UI", sans-serif; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; }
+.cover .sub2 { white-space: normal; flex: none; }
+.cover .kicker:empty, .cover .sub2:empty { display: none; }
+.cover .dd { margin-top: 2px; }
+.cover .tag { position: relative; overflow: hidden; }
+.cover .tag:has(img) { background: none; box-shadow: none; }
+.cover .tag img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 14px; }
+.cover .btn.pri { height: 36px; flex: none; }
+.tracks { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.tracks > .sub2 { flex: none; white-space: normal; }
+.tracks > .sub2:empty { display: none; }
+.al-all { display: flex; align-items: center; gap: 10px; padding: 0 12px; flex: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.al-all .grow { flex: 1; }
+.album .rows { flex: 1; gap: 6px; padding: 8px 4px 8px 8px; border-radius: 18px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; scrollbar-width: auto; scrollbar-color: auto; --thumb: transparent; }
+.album .rows:empty { display: block; }
+.album .rows:hover, .album .rows:focus-within { --thumb: #6b6390; }
+.album .rows::-webkit-scrollbar { width: 11px; }
+.album .rows::-webkit-scrollbar-button { display: none; }
+.album .rows::-webkit-scrollbar-track { margin: 10px 0; }
+.album .rows::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--thumb) padding-box; }
+.album .tick { gap: 10px; padding: 6px 12px; min-height: 30px; border-radius: 12px; background: linear-gradient(#2a2a2e, #222225); box-shadow: inset 0 1px 0 #ffffff12, 0 2px 5px #0007; cursor: pointer; }
+.album .tick:hover { background: linear-gradient(#303035, #27272b); }
+.album .tick:has(input:disabled) { opacity: .5; cursor: default; }
+.album .tick .no { width: 20px; flex: none; text-align: right; color: #8b8694; font-size: 11px; font-variant-numeric: tabular-nums; }
+.album .tick .mid { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.album .tick .mid .nm { flex: 0 1 auto; }
+.album .tick .mid .sub2 { flex: 0 100 auto; min-width: 0; }
+.album .tick .nm { font-size: 13px; }
+.album .tick .time { flex: none; }
+.album input[type=checkbox] { appearance: none; width: 18px; height: 18px; margin: 0; flex: none; border: 0; border-radius: 5px; background: #0e0e10; box-shadow: inset 0 0 0 1.5px #6f6a78; display: grid; place-content: center; cursor: pointer; }
+.album input[type=checkbox]:checked, .album input[type=checkbox]:indeterminate { background: var(--lavender); box-shadow: none; }
+.album input[type=checkbox]:checked::after { content: ""; width: 9px; height: 5px; border: solid #100d23; border-width: 0 0 2px 2px; rotate: -45deg; translate: 0 -1px; }
+.album input[type=checkbox]:indeterminate::after { content: ""; width: 8px; height: 2px; background: #100d23; }
+.album input[type=checkbox]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+body.min .sheet.pick.album { grid-template-columns: 160px minmax(0,1fr); border-radius: 20px; }
+body.min .cover .tag svg { width: 32px; height: 32px; }
+body.min .cover .title { font-size: 13px; }
 </style>
 <body>
 <div id="app"></div>
@@ -310,6 +509,7 @@ const ICON = {
   file: 'M6 3h8l5 5v13H6zM14 3v5h5', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3z', list: 'M4 6h12M4 11h12M4 16h7M16 14v7l5-3.5z',
   shield: 'M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6zM9 12l2 2 4-4',
   link: 'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M3 3l3 3', chev: 'm9 6 6 6-6 6', check: 'M20 6 9 17l-5-5', down: 'm6 9 6 6 6-6',
+  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   downloads: 'M12 3v12m0 0 5-5m-5 5-5-5M4 20h16', settings: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4', help: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.5-2.9 4M12 18h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
@@ -337,9 +537,9 @@ const PHASE = /^(Starting media transfer|Refreshing source|Checking source|Downl
 const running = f => [PHASE.test(f.msg) && f.msg, f.got && (f.est ? `${size(f.got)} of ~${size(f.mb)}` : size(f.got)), f.kind === 'paused' ? 'paused' : f.speed && `${f.speed.toFixed(1)} MB/s`].filter(Boolean).join(' · ');
 const sub = f => f.group ? f.msg : f.kind === 'failed' ? (f.msg || 'Link expired · send it again from your browser')
   : f.kids ? `${f.count[0]} of ${f.count[1]} saved${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : f.kind === 'paused' ? ' · paused' : ''}`
-  : f.kind === 'done' ? `Finished · ${size(f.mb)}` : f.approx && f.kind !== 'queued' ? running(f) : f.kind === 'queued' ? `${f.approx && f.est ? '~' : ''}${size(f.mb)} · waiting for a free slot`
+  : f.kind === 'done' ? `${/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1].toUpperCase() || 'Finished'} · ${size(f.mb)}` : f.approx && f.kind !== 'queued' ? running(f) : f.kind === 'queued' ? `${f.approx && f.est ? '~' : ''}${size(f.mb)} · waiting for a free slot`
   : `${PHASE.test(f.msg) && f.kind === 'active' ? f.msg + ' · ' : ''}${size(f.mb * f.p / 100)} of ${size(f.mb)}${f.kind === 'active' ? ` · ${f.speed.toFixed(1)} MB/s` : ' · paused'}`;
-const state = f => f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : f.approx && !f.est ? '…' : Math.floor(f.p) + '%';
+const state = f => f.kids && !['done', 'failed'].includes(f.kind) ? `${f.count[0]}/${f.count[1]}` : f.kind === 'done' ? 'Done' : f.kind === 'queued' ? 'Queued' : f.kind === 'failed' ? (REAL ? 'Failed' : 'Expired') : f.approx && !f.est ? '…' : Math.floor(f.p) + '%';
 const big = f => f.kind === 'active' ? `${f.speed.toFixed(1)}<small>MB/s</small>` : state(f);
 const act = (k, f, label, icon) => `<button type="button" class="act" data-act="${k}" data-id="${f.id}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
 function acts(f) {
@@ -352,8 +552,11 @@ function acts(f) {
 const twist = f => f.kids ? `<button type="button" class="twist" data-act="expand" data-id="${f.id}" aria-expanded="${!!f.open}" aria-label="${f.open ? 'Hide' : 'Show'} items">${svg(f.open ? 'down' : 'chev')}</button>` : '';
 const meter = f => `<div class="meter"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
 
-const tag = f => `<span class="tag">${svg(f.kind === 'failed' ? 'link' : f.kind === 'done' ? 'check' : f.icon)}</span>`;
-const nameLine = f => `<div class="line">${twist(f)}<span class="nm">${esc(f.name)}</span></div>`;
+// The square fills from the bottom as the download goes; a failed one always shows a little.
+const filled = f => f.kind === 'failed' ? Math.max(f.p, 12) : f.p;
+const tag = f => `<span class="tag t-${f.icon}">${f.kind === 'done' ? '' : `<u data-fill="${f.id}" style="height:${filled(f)}%"></u>`}${svg(f.icon)}</span>`;
+const kindOf = name => /\.(mp4|mkv|webm|mov|avi)$/i.test(name) ? 'video' : /\.(mp3|m4a|opus|flac|wav|aac|ogg)$/i.test(name) ? 'music' : 'file';
+const nameLine = f => `<div class="line"><span class="nm">${esc(f.name)}</span>${twist(f)}</div>`;
 const detailLine = f => `<span class="sub2" data-sub="${f.id}">${esc(sub(f))}</span>`;
 const pc = f => `<span class="pc" data-state="${f.id}">${state(f)}</span>`;
 const weft = f => `<div class="weft"><i data-bar="${f.id}" style="width:${f.p}%"></i></div>`;
@@ -377,7 +580,7 @@ const ROW = {
   },
   e4: (f, a, child) => child
     ? `<div ${a}>${svg(f.kind === 'done' ? 'check' : f.icon)}<span class="nm">${esc(f.name)}</span>${pc(f)}<span class="acts">${acts(f)}</span></div>`
-    : `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}${f.kind === 'done' ? '' : `<div class="track">${f.kids ? segs(f) : weft(f)}${pc(f)}</div>`}</div><span class="acts">${acts(f)}</span>${f.kids && f.open ? `<div class="kids">${f.kids.map(k => KID(k)).join('')}</div>` : ''}</div>`
+    : `<div ${a}>${tag(f)}<div class="mid">${nameLine(f)}${detailLine(f)}</div><span class="side"><span class="acts">${acts(f)}</span>${pc(f)}</span>${f.kids && f.open ? `<div class="kids">${f.kids.map(k => KID(k)).join('')}</div>` : ''}</div>`
 };
 let KID;
 
@@ -386,34 +589,30 @@ const LISTS = [{ key: 'm1', name: 'A · Paste Above, Find Below', note: '' }];
 const items = ['downloads', 'settings', 'help'].map((k, i) => `<button type="button" data-page="${k}" ${i ? '' : 'aria-current="page"'}>${svg(k)}<span>${k[0].toUpperCase() + k.slice(1)}</span></button>`).join('');
 const shell = s => `<section class="win b n1 wr e4 v1 ${s.key}" aria-label="${s.name}"><div class="bar" data-tauri-drag-region><span class="brand" data-tauri-drag-region><img class="logo" src="brand/lavender-transparent.png" alt="" data-tauri-drag-region>Syphon</span><nav aria-label="Pages">${items}</nav>
   <span class="tools" role="group" aria-label="Window controls"><button type="button" class="ico" data-do="min" aria-label="Minimise">${win('M3.5 8h9')}</button><button type="button" class="ico" data-do="max" aria-label="Maximise">${win(MAX)}</button><button type="button" class="ico close" data-do="close" aria-label="Close">${win('m4 4 8 8M12 4l-8 8')}</button></span></div>
-  <div class="body"><div class="content page"></div></div></section>`;
+  <div class="body"><div class="content page"></div><div class="content strip" aria-label="Total speed"><svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="tide-${s.key}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#8f85f0" fill-opacity=".16"/><rect width="2.5" height="7" fill="#bcadff" fill-opacity=".42"/></pattern></defs><path data-tide="area" fill="url(#tide-${s.key})"/><path data-tide="line" fill="none" stroke="#cfc4ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg><div class="readout"><b data-tide="speed"></b><span data-tide="load"></span></div></div></div></section>`;
 
 const main = document.querySelector('#app');
 main.innerHTML = shell(LISTS[0]);
 
-Object.assign(ICON, { search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', plus: 'M12 5v14M5 12h14', popout: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M12 12l8-8' });
+Object.assign(ICON, { sweep: 'M4 6h12M4 12h8M4 18h8M15 14l6 6M21 14l-6 6', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', plus: 'M12 5v14M5 12h14', popout: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5M14 4h6v6M12 12l8-8' });
 const FILTERS = ['All downloads', 'Active', 'Paused', 'Completed', 'Failed', 'Cancelled'];
 const KINDS = { Active: ['active', 'queued'], Paused: ['paused'], Completed: ['done'], Failed: ['failed'], Cancelled: [] };
 const isLink = t => /^(https?:\/\/|www\.)\S+$/i.test(t.trim());
 const worlds = LISTS.map(s => {
   const w = document.querySelector('.win.' + s.key), page = w.querySelector('.page');
-  const full = REAL ? [] : data(), blank = [], hist = Array.from({ length: 60 }, (_, i) => 62 + 20 * Math.sin(i * .31) + 7 * Math.sin(i * .93));
+  const full = REAL ? [] : data(), blank = [];
   const files = () => document.body.classList.contains('empty') ? blank : full;
   const opened = new Set();
-  let selected = 'iso', lead = 'iso', query = '', filter = 'All downloads', timer, added = 0;
+  let selected = 'iso', query = '', filter = 'All downloads', timer, added = 0;
   const all = () => files().flatMap(f => [f, ...(f.kids || [])]);
   const find = id => all().find(f => f.id === id);
   const row = (f, child) => ROW.e4(f, `class="item ${f.group ? 'group ' : ''}${f.kind} ${child ? 'child' : 'top'}" role="option" tabindex="0" data-id="${f.id}" aria-selected="${f.id === selected}" title="${esc(f.name)}"`, child);
   const list = set => `<div class="list" role="listbox" aria-label="Downloads">${set.map(f => row(f)).join('')}</div>`;
-  const spot = () => files().find(f => f.id === lead && !['done', 'failed'].includes(f.kind)) || files().find(f => f.kind === 'active' && !f.kids) || files().find(f => !['done', 'failed'].includes(f.kind) && !f.kids);
-  const wave = live => { const d = hist.map((v, i) => `${i ? 'L' : 'M'}${(i * 600 / 59).toFixed(1)} ${(100 - (live ? v : 3)).toFixed(1)}`).join('');
-    return `<path d="${d}L600 100L0 100Z" fill="url(#weave-${s.key})"/><path d="${d}" fill="none" stroke="#cfc4ff" stroke-opacity=".75" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`; };
-  const hero = f => `<div class="panel hero ${f.kind}"><svg class="wave" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="weave-${s.key}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#8f85f0" fill-opacity=".12"/><rect width="2" height="6" fill="#bcadff" fill-opacity=".28"/></pattern></defs><g data-wave>${wave(f.kind === 'active')}</g></svg>
-    <div class="in"><div style="min-width:0"><h3>${esc(f.name)}</h3><div class="sub2" data-sub="${f.id}">${esc(sub(f))}</div></div><div class="big-n" data-speed="${f.id}">${big(f)}</div><div class="foot">${weft(f)}<b data-state="${f.id}">${state(f)}</b><span class="acts">${acts(f)}</span></div></div></div>`;
 
   const field = (cls, icon, label, extra = '') => `<div class="field ${cls}">${svg(icon)}<input type="text" data-in="${cls.split(' ')[0]}" placeholder="${label}" aria-label="${label}" spellcheck="false">${extra}</div>`;
   const btn = (go, label, cls = '', icon = '') => `<button type="button" class="btn ${cls}" data-go="${go}">${icon ? svg(icon) : ''}${label}</button>`;
   const float = `<button type="button" class="btn round" data-go="float" aria-label="Floating transfers" title="Floating transfers">${svg('popout')}</button>`;
+  const sweepButton = `<button type="button" class="btn round" data-go="sweep" aria-label="Clear downloads" title="Clear downloads">${svg('sweep')}</button>`;
   const chips = '<div class="chips" role="group" aria-label="Filter"></div>';
   const sheet = `<div class="sheet" hidden role="dialog" aria-label="New download"><h3>New download</h3>${field('sheetlink', 'link', 'Download link')}<div class="row"><span class="grow count">Folder and format choices stay in the existing window</span>${btn('cancel', 'Cancel')}${btn('sheet', 'Download now', 'pri')}</div></div>`;
   ICON.link2 = 'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2';
@@ -421,14 +620,15 @@ const worlds = LISTS.map(s => {
   const link = field('linkbar mixbar', 'link2', 'Paste a link to download', btn('link', 'Add', 'pri', 'plus'));
   const findBox = field('find', 'search', 'Search downloads');
   const count = '<span class="count" data-count></span>';
+  let hist = REAL ? [] : Array.from({ length: 60 }, (_, i) => 9 + 3 * Math.sin(i * .31) + 1.5 * Math.sin(i * .93));
   const TOP = {
-    m1: link,
+    m1: link + `<div class="tabs">${chips}<span style="flex:1"></span>${findBox}${sweepButton}${float}</div>`,
     m2: `<div class="row"><h2>Downloads</h2><div class="grow">${chips}</div>${findBox}</div>`,
     m3: field('linkbar mixbar', 'link2', 'Paste a link to download', findBox + btn('link', 'Add', 'pri', 'plus')),
     m4: `<div class="dock top-dock">${link}${float}</div>`
   };
   const BOTTOM = {
-    m1: `<div class="dock">${chips}${count}${findBox}${float}</div>`,
+    m1: '',
     m2: `<div class="dock">${link}${float}</div>`,
     m3: `<div class="pill">${chips}${float}</div>`,
     m4: `<div class="dock">${findBox}<select data-filter aria-label="Filter">${FILTERS.map(f => `<option>${f}</option>`).join('')}</select><span style="flex:1"></span>${count}</div>`
@@ -491,31 +691,57 @@ const worlds = LISTS.map(s => {
   };
   const make = (name, cls, text) => { const el = document.createElement(name); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
   const button = (key, label, cls = '') => `<button type="button" class="btn ${cls}" data-k="${key}">${label}</button>`;
-  const pick = sheetOf('pick', 'Choose what to download', `<h3></h3><div class="sub2" data-p="status" role="status"></div>
-    <div class="row" data-p="options"><select aria-label="Output format"></select><span class="grow"></span>${button('all', 'Select all')}${button('none', 'None')}</div>
-    <div class="rows"></div><div class="row"><span class="grow"></span>${button('close', 'Cancel')}${button('go', 'Download', 'pri')}</div>`);
+  const pick = sheetOf('pick album', 'Choose what to download', `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3 data-p="kind"></h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
+    <div class="cover"><span class="tag t-list" data-p="art">${svg('list')}</span><span class="kicker" data-p="source"></span><span class="title" data-p="title"></span><span class="sub2" data-p="facts"></span><select aria-label="Output format"></select>${button('go', 'Download', 'pri')}</div>
+    <div class="tracks"><div class="sub2" data-p="status" role="status"></div><label class="al-all"><input type="checkbox" data-p="all" aria-label="Select all">Select all<span class="grow"></span><span data-p="chosen"></span></label><div class="rows"></div></div>`);
+  // It spreads over the list and the graph; the bar above stays usable for moving or closing the window.
+  w.querySelector('.body').append(pick);
+  // Dims what is behind the dialog and takes its clicks; focus stays in the dialog so Escape still works.
+  const shade = make('div', 'shade'); pick.before(shade); shade.addEventListener('mousedown', e => e.preventDefault());
+  ['click', 'keydown'].forEach(type => shade.addEventListener(type, e => e.stopPropagation()));
   let picking = { turn: 0, url: '' };
   const part = name => pick.querySelector(name);
   const status = text => part('[data-p=status]').textContent = text;
+  const boxes = () => [...pick.querySelectorAll('.rows input:not(:disabled)')];
+  function counted() {
+    const on = boxes().filter(box => box.checked).length, all = part('[data-p=all]');
+    all.checked = on > 0 && on === boxes().length; all.indeterminate = on > 0 && on < boxes().length;
+    part('[data-p=chosen]').textContent = `${on} selected`;
+    part('[data-k=go]').textContent = on ? `Download ${on}` : 'Download';
+  }
+  function heading(source, title, facts, art) {
+    part('[data-p=source]').textContent = source; part('[data-p=title]').textContent = title; part('[data-p=facts]').textContent = facts;
+    part('[data-p=kind]').textContent = /playlist/i.test(`${source} ${picking.url}`) ? 'Add playlist' : /\/track\//i.test(picking.url) ? 'Add track' : /\/album\//i.test(picking.url) ? 'Add album' : 'Add downloads';
+    const square = part('[data-p=art]'); square.className = `tag t-${art}`; square.innerHTML = svg(art);
+  }
   function openPick(url) {
     const turn = picking.turn + 1; picking = { turn, url };
     const spotify = /open\.spotify\.com/i.test(url), track = spotify && /\/track\//i.test(url);
-    part('h3').textContent = track ? 'Spotify track detected' : spotify ? 'Spotify collection detected' : 'YouTube playlist detected';
+    heading('', track ? 'Spotify track detected' : spotify ? 'Spotify collection detected' : 'YouTube playlist detected', '', spotify ? 'music' : 'list');
     status(track ? 'Reading Spotify track info\u2026' : spotify ? 'Reading Spotify track list\u2026' : 'Inspecting YouTube playlist\u2026');
-    part('[data-p=options]').hidden = true; part('.rows').replaceChildren(); part('[data-k=go]').disabled = true;
+    part('select').hidden = part('.al-all').hidden = true; part('.rows').replaceChildren(); part('[data-k=go]').disabled = true; part('[data-k=go]').textContent = 'Download';
     pick.hidden = false; part('[data-k=close]').focus();
     request({ cmd: 'collection-load', url }).then(v => {
       if (turn !== picking.turn || pick.hidden) return;
-      part('h3').textContent = v.heading; status(v.status);
+      const art = v.kind === 'playlist' ? 'list' : 'music';
+      heading(v.title ? v.source : '', v.title || v.heading, v.subtitle || '', art); status(v.title ? '' : v.status);
       part('select').replaceChildren(...v.formats.map(f => new Option(f.label, f.id)));
-      part('[data-p=options]').hidden = false;
-      part('[data-k=all]').hidden = part('[data-k=none]').hidden = !v.items.length;
-      part('.rows').replaceChildren(...v.items.map(item => {
-        const label = make('label', 'tick'), box = make('input');
+      part('select').hidden = false; part('.al-all').hidden = !v.items.length;
+      // The cover follows; until then, and without one, the icon stays.
+      if (v.kind.startsWith('spotify')) request({ cmd: 'collection-art', url }).then(src => {
+        if (turn !== picking.turn || pick.hidden || !src) return;
+        const image = make('img'); image.alt = ''; image.src = src;
+        part('[data-p=art]').replaceChildren(image);
+      }).catch(() => {});
+      part('.rows').replaceChildren(...v.items.map((item, i) => {
+        const label = make('label', 'tick'), box = make('input'), mid = make('div', 'mid');
         box.type = 'checkbox'; box.value = item.key; box.checked = item.available; box.disabled = !item.available;
-        label.append(box, make('span', '', item.label)); label.title = item.label;
+        mid.append(make('span', 'nm', item.title || item.label));
+        if (item.artist) mid.append(make('span', 'sub2', item.artist));
+        label.append(box, make('span', 'no', item.number ?? i + 1), mid, make('span', 'sub2 time', item.duration || '')); label.title = item.label;
         return label;
       }));
+      if (v.items.length) counted();
       part('[data-k=go]').disabled = false;
     }, error => { if (turn === picking.turn) status(error); });
   }
@@ -523,14 +749,59 @@ const worlds = LISTS.map(s => {
   pick.addEventListener('click', e => {
     const k = e.target.closest('[data-k]')?.dataset.k;
     if (k === 'close') return closePick();
-    if (k === 'all' || k === 'none') return pick.querySelectorAll('input[type=checkbox]:not(:disabled)').forEach(box => box.checked = k === 'all');
     if (k !== 'go') return;
-    const turn = picking.turn, keys = [...pick.querySelectorAll('input:checked')].map(box => box.value);
+    const turn = picking.turn, keys = boxes().filter(box => box.checked).map(box => box.value);
     part('[data-k=go]').disabled = true;
     request({ cmd: 'collection-queue', url: picking.url, format: part('select').value, keys }).then(() => { if (turn === picking.turn) pick.hidden = true; },
       error => { if (turn === picking.turn) { status(error); part('[data-k=go]').disabled = false; } });
   });
   pick.addEventListener('keydown', e => { if (e.key === 'Escape') closePick(); });
+  pick.addEventListener('change', e => {
+    if (e.target.matches('[data-p=all]')) boxes().forEach(box => box.checked = e.target.checked);
+    if (e.target.type === 'checkbox') counted();
+  });
+
+  // Clear downloads: finished rows leave the list by kind. Their files stay on disk.
+  const kindRow = (name, look, icon, title) => `<label class="kind"><span class="tag t-${look}">${svg(icon)}</span><span class="mid"><span class="nm">${title}</span><span class="sub2" data-c="${name}-of"></span></span><input type="checkbox" class="sw" role="switch" data-c="${name}" aria-label="${title}"></label>`;
+  const sweep = sheetOf('sweep', 'Clear downloads', `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3>Clear downloads</h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
+    <div class="kinds">${kindRow('done', 'video', 'downloads', 'Completed')}${kindRow('failed', 'failed', 'clear', 'Failed and cancelled')}</div>
+    <div class="sweep-dock"><span class="sub2" data-c="note" role="status"></span>${button('close', 'Cancel')}${button('go', 'Clear', 'danger')}</div>`);
+  const dim = make('div', 'shade'); sweep.before(dim); dim.addEventListener('mousedown', e => e.preventDefault());
+  ['click', 'keydown'].forEach(type => dim.addEventListener(type, e => e.stopPropagation()));
+  const KEPT = 'Your files stay on disk.';
+  const swept = name => sweep.querySelector(`[data-c=${name}]`);
+  const rowsOf = kind => files().filter(f => f.kind === kind);
+  const chosen = () => ['done', 'failed'].flatMap(kind => swept(kind).checked ? rowsOf(kind) : []);
+  function sweepCount() {
+    for (const kind of ['done', 'failed']) {
+      const set = rowsOf(kind), mb = set.flatMap(f => f.kids || [f]).reduce((sum, f) => sum + (f.mb || 0), 0);
+      swept(`${kind}-of`).textContent = `${set.length} ${set.length === 1 ? 'download' : 'downloads'}${kind === 'done' && mb ? ` \u00b7 ${size(mb)}` : ''}`;
+      swept(kind).disabled = !set.length;
+    }
+    const on = chosen().length, go = sweep.querySelector('[data-k=go]');
+    go.textContent = on ? `Clear ${on}` : 'Clear'; go.disabled = !on;
+  }
+  function openSweep() {
+    swept('done').checked = true; swept('failed').checked = false; swept('note').textContent = KEPT;
+    sweepCount(); sweep.hidden = false; sweep.querySelector('[data-k=close]').focus();
+  }
+  function clearChosen() {
+    const set = chosen();
+    if (!REAL) {
+      set.forEach(f => full.splice(full.indexOf(f), 1));
+      sweep.hidden = true; return build();
+    }
+    sweep.querySelector('[data-k=go]').disabled = true;
+    request({ cmd: 'clear', tasks: set.map(f => f.id) }).then(() => sweep.hidden = true,
+      error => { sweepCount(); swept('note').textContent = error; });
+  }
+  sweep.addEventListener('change', sweepCount);
+  sweep.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'close') sweep.hidden = true;
+    if (k === 'go') clearChosen();
+  });
+  sweep.addEventListener('keydown', e => { if (e.key === 'Escape') sweep.hidden = true; });
 
   // The tracks of a collection that failed or were never matched.
   const review = sheetOf('review', 'Review tracks', `<h3></h3><div class="queue"></div><div class="sub2" data-r="meta"></div>
@@ -705,6 +976,28 @@ const worlds = LISTS.map(s => {
     const head = `<h3>No downloads yet</h3><p>${text}</p>`;
     return `<div class="blank">${knot}${head}<div class="row">${btn('focus', s.key === 'm2' ? 'Paste a link below' : 'Paste a link above', 'pri')}${btn('browser', 'Connect browser')}</div></div>`;
   }
+  // The total speed of everything running. The line covers this run only: it starts with the first
+  // bytes, spans the whole strip, holds about forty seconds, and goes when nothing is running.
+  const strip = w.querySelector('.strip'), tide = name => strip.querySelector(`[data-tide=${name}]`);
+  const speed = () => files().filter(f => f.kind === 'active').reduce((sum, f) => sum + (f.speed || 0), 0);
+  function sample() {
+    const v = speed();
+    if (!files().some(f => f.kind === 'active')) hist = [];
+    else if (v > 0 || hist.length) hist = [...hist, v].slice(-60);
+  }
+  function drawTide() {
+    // Each point is evened out with its neighbours, and the line curves through them.
+    const even = hist.map((_, i) => { const near = hist.slice(Math.max(0, i - 1), i + 2); return near.reduce((sum, v) => sum + v, 0) / near.length; });
+    // Scaled to the usual speed, so one burst does not flatten everything after it.
+    const top = Math.max(.1, 1.35 * ([...even].sort((a, b) => a - b)[Math.floor(even.length / 2)] || 0));
+    const points = even.map((v, i) => [i * 600 / (even.length - 1), Math.max(8, 92 - v / top * 62)]);
+    const at = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+    const d = points.length < 2 ? '' : `M${at(points[0])}` + points.slice(1, -1).map((p, i) => `Q${at(p)} ${at([(p[0] + points[i + 2][0]) / 2, (p[1] + points[i + 2][1]) / 2])}`).join('') + `L${at(points.at(-1))}`;
+    tide('area').setAttribute('d', d && `${d}L600 100L0 100Z`); tide('line').setAttribute('d', d);
+    tide('speed').textContent = `${speed().toFixed(1)} MB/s`;
+    const active = counts('Active'), waiting = files().filter(f => f.kind === 'queued').length, running = active - waiting;
+    tide('load').textContent = running || waiting ? [running && `${running} active`, waiting && `${waiting} queued`].filter(Boolean).join(' \u00b7 ') : 'Nothing downloading';
+  }
   function build() {
     const y = scroll.scrollTop;
     KID = k => row(k, true);
@@ -714,10 +1007,7 @@ const worlds = LISTS.map(s => {
       const set = files().filter(matches);
       scroll.innerHTML = set.length ? `<div class="sec">${set.length} of ${files().length}</div>${list(set)}`
         : `<div class="blank"><h3>No matching downloads</h3><p>Try a different filename or clear your search and status filter.</p>${btn('clear', 'Clear filters', 'pri')}</div>`;
-    } else {
-      const f = spot();
-      scroll.innerHTML = (f ? hero(f) + '<div class="sec">Everything else</div>' : '') + list(files().filter(g => g !== f));
-    }
+    } else scroll.innerHTML = list(files());
     scroll.scrollTop = y;
     const box = page.querySelector('.chips');
     if (box) {
@@ -725,6 +1015,8 @@ const worlds = LISTS.map(s => {
       box.innerHTML = ['All downloads', 'Active', 'Paused', 'Completed', 'Failed'].map(n => `<button type="button" class="chip" data-chip="${n}" aria-pressed="${filter === n}">${n === 'All downloads' ? 'All' : n}<b>${counts(n === 'All downloads' ? null : n)}</b></button>`).join('');
       if (at) box.querySelector(`[data-chip="${at}"]`).focus();
     }
+    drawTide();
+    if (!sweep.hidden) sweepCount();
     const total = page.querySelector('[data-count]');
     if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
   }
@@ -732,7 +1024,7 @@ const worlds = LISTS.map(s => {
     if (REAL) { request({ cmd: 'add', url }).then(r => r?.sheet && openPick(r.sheet), say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
     const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
     const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
-    files().unshift(f); lead = selected = f.id; query = ''; filter = 'All downloads';
+    files().unshift(f); selected = f.id; query = ''; filter = 'All downloads';
     page.querySelectorAll('input').forEach(i => i.value = '');
     page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled'));
     scroll.scrollTop = 0; build(); say('Added (simulated)');
@@ -766,10 +1058,8 @@ const worlds = LISTS.map(s => {
   page.addEventListener('change', e => { if (e.target.matches('[data-filter]')) { filter = e.target.value; build(); } });
   function select(id) {
     selected = id;
-    const f = files().find(g => g.id === id);
-    if (f && !f.kids && ['active', 'paused', 'queued'].includes(f.kind) && !query && filter === 'All downloads') { lead = id; scroll.scrollTop = 0; }
     build();
-    (page.querySelector(`.item[data-id="${id}"]`) || page.querySelector('.panel .act'))?.focus({ preventScroll: true });
+    page.querySelector(`.item[data-id="${id}"]`)?.focus({ preventScroll: true });
   }
   page.addEventListener('click', e => {
     const box = e.target.closest('.field'); if (box && e.target.tagName !== 'INPUT' && !e.target.closest('button')) return box.querySelector('input').focus();
@@ -779,6 +1069,7 @@ const worlds = LISTS.map(s => {
       e.preventDefault();
       const k = go.dataset.go;
       if (k === 'allow' || k === 'deny') return answer(k === 'allow');
+      if (k === 'sweep') return openSweep();
       if (k.startsWith('dup-')) return answerTwin(k.slice(4));
       if (k === 'link') return submit(page.querySelector('[data-in=linkbar]'));
       if (k === 'cmd') return submit(page.querySelector('[data-in=command]'));
@@ -815,17 +1106,13 @@ const worlds = LISTS.map(s => {
     all().filter(f => f.kind === 'active').forEach(f => {
       if (!REAL) f.p = Math.min(99, f.p + .25);
       page.querySelectorAll(`[data-bar="${f.id}"]`).forEach(n => n.style.width = f.p + '%');
+      page.querySelectorAll(`[data-fill="${f.id}"]`).forEach(n => n.style.height = f.p + '%');
       page.querySelectorAll(`[data-sub="${f.id}"]`).forEach(n => n.textContent = sub(f));
       page.querySelectorAll(`[data-state="${f.id}"]`).forEach(n => n.textContent = state(f));
       page.querySelectorAll(`[data-speed="${f.id}"]`).forEach(n => n.innerHTML = big(f));
     });
   };
-  const tick = () => {
-    const t = Date.now();
-    hist.shift(); hist.push(62 + 20 * Math.sin(t / 2100) + 7 * Math.sin(t / 520));
-    patch();
-    const g = page.querySelector('[data-wave]'); if (g) g.innerHTML = wave(spot()?.kind === 'active');
-  };
+  const tick = () => { patch(); sample(); drawTide(); };
   const KIND = { Queued: 'queued', RetryWaiting: 'queued', Starting: 'active', Downloading: 'active', Pausing: 'active', Assembling: 'active', Publishing: 'active', Paused: 'paused', Completed: 'done', Failed: 'failed', Cancelled: 'failed' };
   tick.say = say;
   tick.status = text => { if (!pick.hidden) status(text); };
@@ -844,7 +1131,7 @@ const worlds = LISTS.map(s => {
       const est = r.total ? 0 : r.estimatedTotal || 0;
       const all = r.total || Math.max(est, r.received);
       const p = r.state === 'Completed' ? 100 : all && (r.total || est) ? Math.min(r.total ? 100 : 99, r.received * 100 / all) : 0;
-      return { id: r.id, name: r.name, icon: /\.(mp4|mkv|webm|mov|avi)$/i.test(r.name) ? 'video' : 'file', mb: all / 1048576, p,
+      return { id: r.id, name: r.name, icon: kindOf(r.name), mb: all / 1048576, p,
         got: r.received / 1048576, est, approx: !r.total, refreshable: r.refreshable, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued', msg: r.message };
     };
     const group = r => ({ id: r.id, name: r.name, icon: 'list', group: r.group.kind, action: r.action, msg: r.message, mb: 0,
@@ -862,8 +1149,146 @@ const worlds = LISTS.map(s => {
 });
 
 
+// Draws a select as the approved dropdown. The select stays, hidden, and keeps the value.
+function dropdown(select) {
+  const el = (name, cls) => { const e = document.createElement(name); e.className = cls; if (name === 'button') e.type = 'button'; return e; };
+  const box = el('div', 'dd'), trig = el('button', 'trig'), pop = el('div', 'pop');
+  trig.setAttribute('aria-haspopup', 'listbox'); trig.setAttribute('aria-label', select.getAttribute('aria-label'));
+  pop.setAttribute('role', 'listbox');
+  box.append(trig, pop); select.after(box); select.classList.add('native');
+  const options = () => [...pop.children];
+  const shut = () => { pop.hidden = true; box.classList.remove('open', 'up'); trig.setAttribute('aria-expanded', 'false'); };
+  function show() {
+    pop.hidden = false; box.classList.add('open'); trig.setAttribute('aria-expanded', 'true');
+    // Upwards when the window has no room below.
+    box.classList.toggle('up', pop.getBoundingClientRect().bottom > box.closest('.win').getBoundingClientRect().bottom - 8);
+    (options()[select.selectedIndex] || options()[0])?.focus();
+  }
+  function draw() {
+    shut(); box.hidden = select.hidden;
+    const text = el('span', ''); text.textContent = select.selectedOptions[0]?.text ?? '';
+    trig.innerHTML = svg('down'); trig.prepend(text);
+    pop.replaceChildren(...[...select.options].map((option, i) => {
+      const b = el('button', 'opt'); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === select.selectedIndex); b.tabIndex = -1;
+      const name = el('span', ''); name.textContent = option.text;
+      b.innerHTML = svg('check'); b.append(name);
+      b.addEventListener('click', () => { select.selectedIndex = i; select.dispatchEvent(new Event('change', { bubbles: true })); draw(); trig.focus(); });
+      return b;
+    }));
+  }
+  trig.addEventListener('click', () => pop.hidden ? show() : shut());
+  box.addEventListener('keydown', e => {
+    const at = options().indexOf(e.target), last = options().length - 1;
+    const to = { ArrowDown: Math.min(last, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: last }[e.key];
+    if (to !== undefined) { e.preventDefault(); e.stopPropagation(); return pop.hidden ? show() : options()[to]?.focus(); }
+    // Escape closes the list only, not the dialog around it.
+    if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); shut(); trig.focus(); }
+    if (e.key === 'Tab') shut();
+  });
+  document.addEventListener('pointerdown', e => { if (!box.contains(e.target)) shut(); });
+  new MutationObserver(draw).observe(select, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  draw();
+}
+
+// Settings and Help take the whole well; Downloads keeps its list and graph.
+function pages() {
+  const body = winEl.querySelector('.body'), nav = winEl.querySelector('nav');
+  const downloads = [...body.children];
+  const view = name => { const el = document.createElement('div'); el.className = 'content view'; el.dataset.view = name; el.hidden = true; body.append(el); return el; };
+  const settings = view('settings'), help = view('help');
+  const set = (title, hint, control, extra = '') => `<div class="set"${extra}><div class="what"><b>${title}</b>${hint}</div>${control}</div>`;
+  const hint = text => `<span>${text}</span>`;
+  const seg = (name, label, values) => `<span class="seg" role="group" aria-label="${label}">${values.map(v => `<button type="button" data-seg="${name}" data-v="${v}">${v}</button>`).join('')}</span>`;
+  settings.innerHTML = `<h2>Settings</h2><div class="scroll">
+    <div class="sec">Downloads &amp; behavior</div><div class="card-s">
+      ${set('Default save folder', '<span data-v="folder"></span>', '<span class="pair"><button type="button" class="btn" data-s="reset" hidden>Use default</button><button type="button" class="btn" data-s="choose">Choose folder\u2026</button></span>')}
+      ${set('Use a single connection by default', hint('Avoid multi-part splitting for servers with strict connection limits'), '<button type="button" class="sw" role="switch" data-s="single" aria-label="Use a single connection by default" aria-checked="false"></button>')}
+      ${set('Duplicate downloads', hint('What happens when a link or filename already exists'), '<select data-s="duplicate" aria-label="Duplicate downloads"></select>')}
+    </div>
+    <div class="sec">Transfer performance</div><div class="card-s">
+      ${set('Connections per file', hint('Splits large files across parallel streams'), seg('connections', 'Connections per file', [1, 2, 4, 8, 12, 16]))}
+      ${set('Concurrent downloads', hint('Most transfers running at the same time'), seg('concurrent', 'Concurrent downloads', [1, 2, 3, 4, 6, 8]))}
+      ${set('Global speed limit (KB/s)', hint('Set 0 for unlimited bandwidth'), '<div class="field speed"><input type="text" inputmode="numeric" data-s="speed" aria-label="Global speed limit in KB/s" spellcheck="false"><button type="button" class="btn" data-s="apply">Apply</button></div>')}
+    </div>
+    <div class="sec">Browser integration</div><div class="card-s">
+      <div class="set"><div class="what"><b>Browser integration</b><span>The Syphon extension for Chrome or Edge captures downloads and video links.</span><span class="status" data-v="status"></span></div></div>
+    </div></div><div class="toast" role="status"></div>`;
+  const TIPS = [['Add a download', 'Paste a link into the bar and press Add, or press Ctrl+N to go straight to it. Files and supported video, music and playlist links all work.'],
+    ['Manage transfers', 'Pause, resume or remove a download with the buttons on its row.'],
+    ['Tidy up', 'The button beside search clears finished and failed entries from the list. Downloaded files stay where they are.']];
+  const KEYS = [['New download', ['Ctrl', 'N']], ['Search downloads', ['Ctrl', 'F']], ['Close the open dialog', ['Esc']]];
+  const FACTS = ['Up to 16 connections', 'Work-stealing segments', 'SHA-256 verification', 'Resumable media fragments'];
+  help.innerHTML = `<h2>Help</h2><div class="scroll">
+    <div class="sec">Quick start</div><div class="thread">${TIPS.map(([t, d], i) => `<div class="step"><span class="num">${i + 1}</span><div class="hcard"><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>
+    <div class="sec">Shortcuts</div><div class="hcard keys-strip">${KEYS.map(([t, k]) => `<span><i>${k.map(key => `<kbd>${key}</kbd>`).join('')}</i>${t}</span>`).join('')}</div>
+    <div class="sec">Engine &amp; storage</div><div class="hcard"><div class="facts">${FACTS.map(f => `<span>${f}</span>`).join('')}</div>
+      <div class="store"><div class="what"><b>Data directory</b><span data-v="data"></span></div><button type="button" class="btn" data-s="data">Open data folder</button></div></div>
+    </div><div class="toast" role="status"></div>`;
+
+  const select = settings.querySelector('select');
+  const CHOICES = [['', 'Ask every time'], ['existing', 'Use existing download'], ['numbered', 'Save a numbered copy'], ['replace', 'Replace when complete']];
+  select.replaceChildren(...CHOICES.map(([id, label]) => new Option(label, id)));
+  let shown = null, quiet;
+  const say = (where, text) => {
+    const toast = where.querySelector('.toast'); toast.textContent = text;
+    clearTimeout(quiet); quiet = setTimeout(() => toast.textContent = '', 3200);
+  };
+  function fill(v) {
+    if (!v) return;
+    shown = v;
+    settings.querySelector('[data-v=folder]').textContent = v.folder;
+    settings.querySelector('[data-s=reset]').hidden = !v.customFolder;
+    settings.querySelector('[data-s=single]').setAttribute('aria-checked', v.single);
+    // A number saved elsewhere that is not offered shows as the nearest that is.
+    for (const name of ['connections', 'concurrent']) {
+      const buttons = [...settings.querySelectorAll(`[data-seg=${name}]`)];
+      const nearest = buttons.reduce((a, b) => Math.abs(b.dataset.v - v[name]) < Math.abs(a.dataset.v - v[name]) ? b : a);
+      buttons.forEach(b => b.setAttribute('aria-pressed', b === nearest));
+    }
+    settings.querySelector('[data-s=speed]').value = v.speed;
+    if (select.value !== v.duplicate) { select.value = v.duplicate; select.replaceChildren(...select.options); }
+    settings.querySelector('[data-v=status]').textContent = v.notice || 'Browser handoff: ready';
+    help.querySelector('[data-v=data]').textContent = v.dataFolder || '';
+  }
+  const ask = (where, message, done) => {
+    if (!REAL) return;
+    request(message).then(result => { if (result) { fill(result); if (done) say(where, done(result)); } })
+      .catch(error => { say(where, String(error)); if (shown) fill(shown); });
+  };
+  const change = (name, value, done) => ask(settings, { cmd: 'settings-set', name, value }, done);
+  settings.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.seg) return change(b.dataset.seg, Number(b.dataset.v), () => 'Transfer limits updated.');
+    if (b.dataset.s === 'single') return change('single', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'apply') return applySpeed();
+    if (b.dataset.s === 'choose') return ask(settings, { cmd: 'settings-folder' }, () => 'Default save folder updated.');
+    if (b.dataset.s === 'reset') return ask(settings, { cmd: 'settings-folder', reset: true }, () => 'Reset to system Downloads folder.');
+  });
+  const applySpeed = () => change('speed', settings.querySelector('[data-s=speed]').value, v => v.speed ? `Global speed limit set to ${v.speed.toLocaleString('en-US')} KB/s.` : 'Global speed limit removed.');
+  settings.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'speed') applySpeed(); });
+  select.addEventListener('change', () => change('duplicate', select.value, () => 'Duplicate download preference saved.'));
+  help.addEventListener('click', e => { if (e.target.closest('[data-s=data]')) ask(help, { cmd: 'open-data-folder' }); });
+
+  function go(name) {
+    nav.querySelectorAll('button').forEach(b => b.dataset.page === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+    downloads.forEach(el => el.classList.toggle('away', name !== 'downloads'));
+    settings.hidden = name !== 'settings'; help.hidden = name !== 'help';
+    if (name !== 'downloads') ask(name === 'help' ? help : settings, { cmd: 'settings' });
+  }
+  nav.addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b) go(b.dataset.page); });
+  document.addEventListener('keydown', e => {
+    const to = e.ctrlKey && !e.altKey && !e.shiftKey && { n: 'linkbar', f: 'find' }[e.key.toLowerCase()];
+    if (!to) return;
+    e.preventDefault(); go('downloads');
+    const input = winEl.querySelector(`.content.page [data-in=${to}]`); input?.focus(); input?.select();
+  });
+  return go;
+}
+
 const TAURI = window.__TAURI__?.window?.getCurrentWindow?.();
 const winEl = document.querySelector('.win');
+const goTo = pages();
+main.querySelectorAll('select').forEach(dropdown);
 const syncSize = async () => {
   document.body.classList.toggle('min', innerWidth < 700);
   if (!TAURI) return;
@@ -887,6 +1312,7 @@ if (REAL) {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     const waiting = replies.get(m.id);
     if (waiting) { replies.delete(m.id); return m.ok ? waiting.resolve(m.result) : waiting.reject(m.error); }
+    if (['confirm', 'duplicate', 'sheet'].includes(m.event)) goTo('downloads');
     if (m.event === 'sheet-status') worlds.forEach(t => t.status(m.text));
     else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     else if (m.event === 'confirm' || m.event === 'duplicate') worlds.forEach(t => t.ask(m));

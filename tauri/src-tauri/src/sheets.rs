@@ -1,6 +1,7 @@
 //! What the page shows for playlists and Spotify: the sheet that lists a link's tracks, one row
 //! per group in the list, and the review of tracks that need the person.
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -63,7 +64,9 @@ const PLAYLIST_FORMATS: [(&str, &str); 3] = [("best", "Best MP4 Video"), ("1080"
 const SPOTIFY_FORMATS: [(&str, &str); 5] = [("mp3", "MP3 Audio"), ("m4a", "M4A Audio"), ("opus", "OPUS Audio"), ("flac", "FLAC Audio"), ("wav", "WAV Audio")];
 
 fn view(loaded: &Loaded) -> Value {
-    let item = |key: String, label: String, available: bool| json!({ "key": key, "label": label, "available": available });
+    let item = |key: String, label: String, available: bool, number: usize, title: &str, artist: &str, duration: String| {
+        json!({ "key": key, "label": label, "available": available, "number": number, "title": title, "artist": artist, "duration": duration })
+    };
     match loaded {
         Loaded::Playlist(playlist) => {
             let items: Vec<Value> = playlist
@@ -72,14 +75,16 @@ fn view(loaded: &Loaded) -> Value {
                 .map(|v| {
                     let length = v.duration.map(|d| format!(" ({})", clock(d))).unwrap_or_default();
                     let missing = if v.video_id.is_some() { "" } else { " (unavailable)" };
-                    item(v.position.to_string(), format!("{}. {}{length}{missing}", v.position, v.title), v.video_id.is_some())
+                    let (note, time) = (if v.video_id.is_some() { "" } else { "Unavailable" }, v.duration.map(clock).unwrap_or_default());
+                    item(v.position.to_string(), format!("{}. {}{length}{missing}", v.position, v.title), v.video_id.is_some(), v.position, &v.title, note, time)
                 })
                 .collect();
             let available = playlist.videos.iter().filter(|v| v.video_id.is_some()).count();
-            json!({ "kind": "playlist", "heading": "YouTube playlist detected", "status": format!("{} \u{b7} {available} available videos", playlist.title),
+            json!({ "kind": "playlist", "source": "YouTube playlist", "title": playlist.title, "subtitle": format!("{available} available videos"), "heading": "YouTube playlist detected", "status": format!("{} \u{b7} {available} available videos", playlist.title),
                 "formats": formats(&PLAYLIST_FORMATS), "items": items })
         }
-        Loaded::Track(track) => json!({ "kind": "spotify-track", "heading": "Spotify track detected",
+        Loaded::Track(track) => json!({ "kind": "spotify-track", "heading": "Spotify track detected", "source": "Spotify track", "title": track.title,
+            "subtitle": format!("{} \u{b7} {}", track.artist, clock(f64::from(track.duration_ms) / 1000.0)),
             "status": format!("{} - {} ({})", track.artist, track.title, clock(f64::from(track.duration_ms) / 1000.0)),
             "formats": formats(&SPOTIFY_FORMATS), "items": [] }),
         Loaded::Collection(album) => {
@@ -87,9 +92,15 @@ fn view(loaded: &Loaded) -> Value {
                 .tracks
                 .iter()
                 .enumerate()
-                .map(|(i, t)| item(t.url.clone(), format!("{}. {} - {} ({})", i + 1, t.artist, t.title, clock(f64::from(t.duration_ms) / 1000.0)), true))
+                .map(|(i, t)| {
+                    let time = clock(f64::from(t.duration_ms) / 1000.0);
+                    item(t.url.clone(), format!("{}. {} - {} ({time})", i + 1, t.artist, t.title), true, i + 1, &t.title, &t.artist, time)
+                })
                 .collect();
-            json!({ "kind": "spotify-collection", "heading": "Spotify collection detected", "status": format!("{} \u{b7} {} tracks", album.title, album.tracks.len()),
+            let minutes = (album.tracks.iter().map(|t| t.duration_ms.max(0) as u64).sum::<u64>() + 30_000) / 60_000;
+            let mut facts: Vec<String> = album.artist.iter().filter(|a| !a.trim().is_empty()).cloned().collect();
+            facts.extend([format!("{} songs", album.tracks.len()), format!("{minutes} min")]);
+            json!({ "kind": "spotify-collection", "source": format!("Spotify {}", album.kind), "title": album.title, "subtitle": facts.join(" \u{b7} "), "heading": "Spotify collection detected", "status": format!("{} \u{b7} {} tracks", album.title, album.tracks.len()),
                 "formats": formats(&SPOTIFY_FORMATS), "items": items })
         }
     }
@@ -129,6 +140,21 @@ impl Sheets {
     pub async fn load(&self, link: &str) -> Result<Value, String> {
         let cancel = self.begin();
         Ok(view(&self.read(link, &cancel).await?))
+    }
+
+    /// The loaded link's cover as a `data:` address, or null. The page never goes online for it,
+    /// and a cover that will not load leaves the icon in place.
+    pub async fn art(&self, link: &str) -> Value {
+        let address = match lock(&self.loaded).as_ref().filter(|(url, _)| url == link) {
+            Some((_, Loaded::Collection(album))) => album.artwork.clone(),
+            Some((_, Loaded::Track(track))) => Some(track.artwork.clone()),
+            _ => None,
+        };
+        let Some(address) = address else { return Value::Null };
+        match self.spotify.read_artwork(&address, &CancellationToken::new()).await {
+            Ok(picture) => format!("data:image/jpeg;base64,{}", BASE64.encode(picture)).into(),
+            Err(_) => Value::Null,
+        }
     }
 
     /// Queues the ticked items, matching Spotify tracks first (`SubmitAsync`).
@@ -395,4 +421,46 @@ fn group_row(id: Uuid, kind: Kind<'_>, members: &[&Task]) -> Value {
         "destination": members.first().and_then(|t| t.destination.parent()),
         "members": members.iter().map(|t| row(t)).collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+    use syphon_coordinator::media::PlaylistVideo;
+
+    #[tokio::test]
+    async fn the_cover_of_the_loaded_link_comes_as_a_picture_the_page_can_show() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 2048]);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\xff\xd8\xff\xd9");
+            }
+        });
+        let sheets = Sheets { spotify: Spotify::local(base.clone(), base), ..Sheets::default() };
+        let link = "https://open.spotify.com/album/x";
+        let mut album = Album { title: "Road".into(), tracks: Vec::new(), artwork: Some("https://i.scdn.co/image/0123456789abcdef".into()), kind: "album".into(), artist: None, release_date: None };
+        sheets.remember(link, album.clone());
+        assert_eq!(sheets.art(link).await, json!("data:image/jpeg;base64,/9j/2Q=="));
+        assert_eq!(sheets.art("https://open.spotify.com/album/other").await, Value::Null);
+        album.artwork = None;
+        sheets.remember(link, album);
+        assert_eq!(sheets.art(link).await, Value::Null);
+    }
+
+    #[test]
+    fn the_sheet_gets_each_tracks_title_artist_and_length_apart() {
+        let track = |title: &str, ms| AlbumTrack { title: title.into(), url: format!("https://open.spotify.com/track/{title}"), artist: "Band".into(), duration_ms: ms, track_number: None, disc_number: None, explicit: None };
+        let album = Album { title: "Road".into(), tracks: vec![track("One", 200_000), track("Two", 3_400_000)], artwork: None, kind: "album".into(), artist: Some("Band".into()), release_date: None };
+        let v = view(&Loaded::Collection(album));
+        assert_eq!((&v["source"], &v["title"], &v["subtitle"]), (&json!("Spotify album"), &json!("Road"), &json!("Band \u{b7} 2 songs \u{b7} 60 min")));
+        assert_eq!(v["items"][0], json!({ "key": "https://open.spotify.com/track/One", "label": "1. Band - One (3:20)", "available": true, "number": 1, "title": "One", "artist": "Band", "duration": "3:20" }));
+
+        let videos = vec![PlaylistVideo { position: 4, title: "Talk".into(), video_id: None, duration: None }];
+        let v = view(&Loaded::Playlist(Playlist { title: "Talks".into(), videos }));
+        assert_eq!((&v["source"], &v["title"], &v["subtitle"]), (&json!("YouTube playlist"), &json!("Talks"), &json!("0 available videos")));
+        assert_eq!(v["items"][0], json!({ "key": "4", "label": "4. Talk (unavailable)", "available": false, "number": 4, "title": "Talk", "artist": "Unavailable", "duration": "" }));
+    }
 }

@@ -195,6 +195,7 @@ impl Coordinator {
                 };
                 let destination = free_destination(&folder, &name, &inner.destinations_besides(Uuid::nil())).map_err(rejected)?;
                 let mut task = new_task(&url, &destination).map_err(rejected)?;
+                task.single_connection = inner.single_by_default;
                 task.browser_request_id = Some(request.request_id);
                 task.requires_browser_context = context.is_some();
                 task.resolve_filename_from_response = request.filename.is_none() && format.is_none();
