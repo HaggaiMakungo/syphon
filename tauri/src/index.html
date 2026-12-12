@@ -592,7 +592,7 @@ let KID;
 const LISTS = [{ key: 'm1', name: 'A · Paste Above, Find Below', note: '' }];
 
 const items = ['downloads', 'settings', 'help'].map((k, i) => `<button type="button" data-page="${k}" ${i ? '' : 'aria-current="page"'}>${svg(k)}<span>${k[0].toUpperCase() + k.slice(1)}</span></button>`).join('');
-const shell = s => `<section class="win b n1 wr e4 v1 ${s.key}" aria-label="${s.name}"><div class="bar" data-tauri-drag-region><span class="brand" data-tauri-drag-region><img class="logo" src="brand/lavender-transparent.png" alt="" data-tauri-drag-region>Syphon</span><nav aria-label="Pages">${items}</nav>
+const shell = s => `<section class="win b n1 wr e4 v1 ${s.key}" aria-label="${s.name}"><div class="bar" data-tauri-drag-region><span class="brand" data-tauri-drag-region><img class="logo" src="brand/ribbon.png" alt="" data-tauri-drag-region>Syphon</span><nav aria-label="Pages">${items}</nav>
   <span class="tools" role="group" aria-label="Window controls"><button type="button" class="ico" data-do="min" aria-label="Minimise">${win('M3.5 8h9')}</button><button type="button" class="ico" data-do="max" aria-label="Maximise">${win(MAX)}</button><button type="button" class="ico close" data-do="close" aria-label="Close">${win('m4 4 8 8M12 4l-8 8')}</button></span></div>
   <div class="body"><div class="content page"></div><div class="content strip" aria-label="Total speed"><svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="tide-${s.key}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#8f85f0" fill-opacity=".16"/><rect width="2.5" height="7" fill="#bcadff" fill-opacity=".42"/></pattern></defs><path data-tide="area" fill="url(#tide-${s.key})"/><path data-tide="line" fill="none" stroke="#cfc4ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg><div class="readout"><b data-tide="speed"></b><span data-tide="load"></span></div></div></div></section>`;
 
@@ -648,7 +648,7 @@ const worlds = LISTS.map(s => {
   // A browser download that repeats one already here; it waits in the same queue.
   const twin = document.createElement('div');
   twin.className = 'sheet sweep dlg dup'; twin.hidden = true; twin.setAttribute('role', 'dialog'); twin.setAttribute('aria-label', 'Duplicate download');
-  const crown = (title, go) => `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3>${title}</h3><button type="button" class="ico close" data-go="${go}" aria-label="Close">${svg('clear')}</button></div>`;
+  const crown = (title, go) => `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3>${title}</h3><button type="button" class="ico close" data-go="${go}" aria-label="Close">${svg('clear')}</button></div>`;
   twin.innerHTML = `${crown('Duplicate download', 'dup-cancel')}
     <div class="kinds"><div class="gcard"><b class="headline" data-dup="headline"></b>
         <div class="versus"><div class="vs" data-dup="here"><span class="lab" data-dup="side"></span><b data-dup="name"></b><span data-dup="detail"></span><span class="meter" data-dup="bar"><i></i></span></div>
@@ -705,7 +705,7 @@ const worlds = LISTS.map(s => {
     if (!sure) {
       sure = document.createElement('div');
       sure.className = 'sheet sweep dlg quit'; sure.hidden = true; sure.setAttribute('role', 'alertdialog');
-      sure.innerHTML = `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3></h3><button type="button" class="ico close" data-k="stay" aria-label="Close">${svg('clear')}</button></div>
+      sure.innerHTML = `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3></h3><button type="button" class="ico close" data-k="stay" aria-label="Close">${svg('clear')}</button></div>
         <div class="kinds"><div class="gcard"><b class="headline"></b><p class="msg"></p><label class="keep"><span></span><input type="checkbox" class="sw" role="switch"></label></div></div>
         <div class="sweep-dock"><span class="sub2"></span><button type="button" class="btn" data-k="stay">Cancel</button><button type="button" class="btn" data-k="go"></button></div>`;
       over(sure);
@@ -744,7 +744,7 @@ const worlds = LISTS.map(s => {
   };
   const make = (name, cls, text) => { const el = document.createElement(name); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
   const button = (key, label, cls = '') => `<button type="button" class="btn ${cls}" data-k="${key}">${label}</button>`;
-  const pick = sheetOf('pick album', 'Choose what to download', `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3 data-p="kind"></h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
+  const pick = sheetOf('pick album', 'Choose what to download', `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3 data-p="kind"></h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
     <div class="cover"><span class="tag t-list" data-p="art">${svg('list')}</span><span class="kicker" data-p="source"></span><span class="title" data-p="title"></span><span class="sub2" data-p="facts"></span><select aria-label="Output format"></select>${button('go', 'Download', 'pri')}</div>
     <div class="tracks"><div class="sub2" data-p="status" role="status"></div><label class="al-all"><input type="checkbox" data-p="all" aria-label="Select all">Select all<span class="grow"></span><span data-p="chosen"></span></label><div class="rows"></div></div>`);
   // It spreads over the list and the graph; the bar above stays usable for moving or closing the window.
@@ -823,7 +823,7 @@ const worlds = LISTS.map(s => {
 
   // Clear downloads: finished rows leave the list by kind. Their files stay on disk.
   const kindRow = (name, look, icon, title) => `<label class="kind"><span class="tag t-${look}">${svg(icon)}</span><span class="mid"><span class="nm">${title}</span><span class="sub2" data-c="${name}-of"></span></span><input type="checkbox" class="sw" role="switch" data-c="${name}" aria-label="${title}"></label>`;
-  const sweep = sheetOf('sweep', 'Clear downloads', `<div class="crown"><img class="logo" src="brand/lavender-transparent.png" alt=""><h3>Clear downloads</h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
+  const sweep = sheetOf('sweep', 'Clear downloads', `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3>Clear downloads</h3><button type="button" class="ico close" data-k="close" aria-label="Close">${svg('clear')}</button></div>
     <div class="kinds">${kindRow('done', 'video', 'downloads', 'Completed')}${kindRow('failed', 'failed', 'clear', 'Failed and cancelled')}</div>
     <div class="sweep-dock"><span class="sub2" data-c="note" role="status"></span>${button('close', 'Cancel')}${button('go', 'Clear', 'danger')}</div>`);
   const dim = make('div', 'shade'); sweep.before(dim); dim.addEventListener('mousedown', e => e.preventDefault());
@@ -951,7 +951,7 @@ const worlds = LISTS.map(s => {
 
   function empty() {
     const text = 'Drop in a direct file URL, video page, or Spotify link. Syphon handles segmentation, resume, and verification automatically.';
-    const knot = '<span class="knot"><img src="brand/lavender-transparent.png" alt=""></span>';
+    const knot = '<span class="knot"><img src="brand/ribbon.png" alt=""></span>';
     const head = `<h3>No downloads yet</h3><p>${text}</p>`;
     return `<div class="blank">${knot}${head}<div class="row">${btn('focus', s.key === 'm2' ? 'Paste a link below' : 'Paste a link above', 'pri')}${btn('browser', 'Connect browser')}</div></div>`;
   }
