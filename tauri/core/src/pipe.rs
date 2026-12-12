@@ -26,7 +26,7 @@ const LINGER: Duration = Duration::from_secs(5);
 
 /// The C# app's pipe name with a suffix, so both apps can run side by side until the switch-over.
 pub fn default_pipe_name() -> io::Result<String> {
-    Ok(format!("{}.Rust", syphon_host::transport::default_pipe_name()?))
+    syphon_host::transport::rust_pipe_name()
 }
 
 /// A new instance of the pipe; `first` fails if anyone already has the name.

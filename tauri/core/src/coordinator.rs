@@ -27,6 +27,7 @@ mod inspections;
 mod links;
 mod media;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
+pub use links::{LINK_CANNOT_RESUME, LINK_DIFFERENT, LINK_NOT_SAME};
 pub use duplicates::Duplicate;
 pub use collections::{unique_subfolder, Review, ReviewItem};
 

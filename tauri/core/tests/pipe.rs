@@ -139,6 +139,8 @@ fn the_app_has_its_own_pipe_beside_the_current_one() {
     let current = syphon_host::transport::default_pipe_name().unwrap();
     assert!(current.starts_with("Syphon.Browser."));
     assert_eq!(default_pipe_name().unwrap(), format!("{current}.Rust"));
+    // The native host reaches the app with no pipe name in its settings: both must mean the same pipe.
+    assert_eq!(syphon_host::transport::rust_pipe_name().unwrap(), default_pipe_name().unwrap());
 }
 
 /// `media-inspect` has its own 45 seconds, whatever the ordinary wait is.

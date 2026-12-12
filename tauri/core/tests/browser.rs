@@ -25,8 +25,14 @@ struct Window {
     /// Links the window was asked to list.
     sheets: Mutex<Vec<String>>,
     folder: Option<PathBuf>,
+    /// What the options window returns, when it is to return more than a yes.
+    made: Option<Choice>,
 }
 impl Desktop for Window {
+    fn choose(&self, offer: Offer) -> BoxFuture<'_, Option<Choice>> {
+        self.offers.lock().unwrap().push(offer);
+        Box::pin(async move { self.accept.then(|| self.made.clone().unwrap_or_default()) })
+    }
     fn download_folder(&self) -> Option<PathBuf> {
         self.folder.clone()
     }
@@ -153,7 +159,22 @@ async fn a_suggested_name_is_made_safe() {
 
 /// The offer for a plain file at the test server.
 fn offered(app: &App, name: &str) -> Offer {
-    Offer { name: name.into(), host: "127.0.0.1".into(), link: app.server.url().parse().unwrap(), media: false }
+    Offer { name: name.into(), host: "127.0.0.1".into(), link: app.server.url().parse().unwrap(), media: false, quality: None, estimated_bytes: None }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_options_window_can_set_the_name_the_folder_and_the_queue() {
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("options-{}", Uuid::new_v4().simple()));
+    let mine = dir.join("mine");
+    fs::create_dir_all(&mine).unwrap();
+    let mut a = app(true).await;
+    let window = Arc::new(Window { accept: true, answer: Some(Resolution::SaveNumbered), made: Some(Choice { name: Some("renamed.bin".into()), folder: Some(mine.clone()), paused: true }), ..Window::default() });
+    a.receiver = Receiver::new(Ok(a.coordinator.clone()), a.dir.join("in"), window);
+    let reply = a.send(&a.download(json!({ "showOptions": true, "suggestedFilename": "pick.bin" }))).await;
+    let task = a.coordinator.get(reply.task_id.unwrap()).unwrap();
+    // Their folder is used as it is, not sorted into a folder for the kind of file.
+    assert_eq!(task.destination, mine.join("renamed.bin"));
+    assert_eq!(task.state, State::Paused);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

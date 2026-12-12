@@ -134,3 +134,31 @@ async fn only_a_paused_file_takes_a_direct_link() {
     assert_eq!(c.get(file).unwrap().sha256, Some(expected_sha256(TOTAL)));
     assert_eq!(replace(&c, file, &new.url()).await.unwrap_err(), "Pause an unfinished ordinary file download before updating its link.");
 }
+
+/// Checking a link reads a few saved blocks, not everything saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_samples_of_the_saved_data_are_read_again() {
+    for segmented in [false, true] {
+        let (c, id, _old) = half_done("samples", segmented).await;
+        let new = serve(|_| {}).await;
+        replace(&c, id, &new.url()).await.unwrap();
+        let read = new.served.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(read <= 4 * 2 * MB + 1, "{read}");
+    }
+}
+
+/// A site that ignores ranges can only start again, and only when asked to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_site_that_cannot_resume_starts_again_only_when_asked() {
+    let (c, id, _old) = half_done("noranges", false).await;
+    let before = c.get(id).unwrap();
+    let part = fs::read(&before.part_path).unwrap();
+    let plain = serve(|b| b.ranges = false).await;
+    assert_eq!(replace(&c, id, &plain.url()).await.unwrap_err(), LINK_CANNOT_RESUME);
+    unchanged(&c, &before, &part);
+
+    c.restart_with_link(id, &plain.url(), None).unwrap();
+    c.wait_idle(id).await;
+    let t = c.get(id).unwrap();
+    assert_eq!((t.state, t.url, t.sha256), (State::Completed, plain.url(), Some(expected_sha256(TOTAL))), "{}", t.message);
+}

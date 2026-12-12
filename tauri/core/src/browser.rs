@@ -27,6 +27,20 @@ pub struct Offer {
     pub link: Url,
     /// Video or audio, whose details are only known once it downloads.
     pub media: bool,
+    /// The quality the person picked in the browser, and the size it should come to.
+    pub quality: Option<String>,
+    pub estimated_bytes: Option<i64>,
+}
+
+/// What the person set in the options window, besides saying yes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// A filename of their own; `None` keeps the offered one.
+    pub name: Option<String>,
+    /// A folder of their own; downloads there are not sorted by type.
+    pub folder: Option<PathBuf>,
+    /// Add to the queue without starting.
+    pub paused: bool,
 }
 
 /// What to do with a download that repeats one already here.
@@ -48,11 +62,23 @@ pub struct DuplicateOffer {
     pub link: Url,
 }
 
+/// A file the browser is sending, which a download with an expired link may be waiting for.
+pub struct Fresh {
+    pub link: Url,
+    /// What it would be saved as.
+    pub name: String,
+    pub context: Option<RequestContext>,
+}
+
 /// What a request can ask of the app's window.
 pub trait Desktop: Send + Sync {
     fn activate(&self);
     /// Resolves to whether the person pressed Add.
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool>;
+    /// The options window: `None` when the person cancelled. A window with no options just asks.
+    fn choose(&self, offer: Offer) -> BoxFuture<'_, Option<Choice>> {
+        Box::pin(async move { self.confirm(offer).await.then(Choice::default) })
+    }
     /// The answer the person asked to have remembered.
     fn duplicate_choice(&self) -> Option<Resolution> {
         None
@@ -64,6 +90,11 @@ pub trait Desktop: Send + Sync {
     }
     /// Lists a playlist or Spotify link's tracks for the person to choose from.
     fn sheet(&self, _url: &str) {}
+    /// The download that takes this file as its new link, if one is waiting for it. It is then
+    /// that download's, and the browser is told it was accepted.
+    fn claim(&self, _fresh: Fresh) -> BoxFuture<'_, Option<Uuid>> {
+        Box::pin(async { None })
+    }
 }
 
 /// How long the browser is kept waiting for the duplicate prompt.
@@ -288,6 +319,14 @@ impl Receiver {
         let video_stream = request.video_stream.and_then(|s| i32::try_from(s).ok());
         let audio_stream = request.audio_stream.and_then(|s| i32::try_from(s).ok());
         let quality_height = request.quality_height.and_then(|h| i32::try_from(h).ok());
+        if let (false, true, Some(link)) = (media, known.is_none(), link.as_ref().filter(|l| matches!(l.scheme(), "http" | "https"))) {
+            let name = filename.clone().unwrap_or_else(|| suggested_filename(link, request.title.as_deref()));
+            let fresh = Fresh { link: link.clone(), name, context: request.context.clone().map(sign_in) };
+            if let Some(task) = self.desktop.claim(fresh).await {
+                return BrowserReply { task_id: Some(task), task_state: Some("Queued".into()), ..reply(id, "accepted", "Added to Syphon.") };
+            }
+        }
+        let mut choice = Choice::default();
         if request.show_options && known.is_none() {
             let Some(link) = link else { return reply(id, "rejected", "This browser link is not a valid HTTP(S) download URL.") };
             let name = filename.clone().unwrap_or_else(|| {
@@ -298,16 +337,18 @@ impl Receiver {
                     suggested_filename(&link, request.title.as_deref())
                 }
             });
-            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string(), link, media };
-            if !self.desktop.confirm(offer).await {
-                return reply(id, "cancelled", "Download cancelled.");
+            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string(), link, media, quality: request.quality.clone(), estimated_bytes: request.estimated_bytes };
+            match self.desktop.choose(offer).await {
+                Some(made) => choice = made,
+                None => return reply(id, "cancelled", "Download cancelled."),
             }
         }
+        let chosen_folder = choice.folder.is_some();
         let download = BrowserDownload {
             request_id: id,
             url,
-            folder: self.folder(),
-            filename,
+            folder: choice.folder.unwrap_or_else(|| self.folder()),
+            filename: choice.name.or(filename),
             title: request.title,
             source_page: request.source_page,
             context: request.context.map(sign_in),
@@ -317,7 +358,7 @@ impl Receiver {
             youtube_format: request.youtube_format,
             quality_height,
             inspection_id: request.inspection_id,
-            categorize: true,
+            categorize: !chosen_folder,
         
         };
         if let (false, true, Some(link)) = (media, known.is_none(), Url::parse(&download.url).ok()) {
@@ -325,7 +366,7 @@ impl Receiver {
                 return reply;
             }
         }
-        match coordinator.accept(download) {
+        match if choice.paused { coordinator.accept_paused(download) } else { coordinator.accept(download) } {
             Ok(accepted) => receipt(id, accepted),
             Err(error) => refusal(id, error),
         }

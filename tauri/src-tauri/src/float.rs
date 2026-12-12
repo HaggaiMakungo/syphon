@@ -62,6 +62,8 @@ enum Action {
     RetryNow,
     Retry,
     Restart,
+    /// Opens the popup that gets a new link.
+    Renew,
 }
 
 #[derive(Serialize)]
@@ -284,6 +286,11 @@ fn waiting(task: &Task, now: DateTime<Utc>) -> Problem {
     }
 }
 
+/// A stopped file that only a new link can carry on.
+pub(crate) fn link_expired(task: &Task) -> bool {
+    task.media_format.is_none() && task.state == State::Failed && failure(task).icon == "expired"
+}
+
 /// `NeedsFreshBrowserLink`: a browser download whose link the site no longer honours.
 fn needs_fresh_link(task: &Task) -> bool {
     !task.restart_required
@@ -332,8 +339,9 @@ fn failure(task: &Task) -> Problem {
             icon: "expired",
             title: "Link expired",
             text: format!("The saved link no longer gives Syphon access to this file. Reopen the download page in your browser, sign in if needed, and send the same direct link to Syphon again.{saved}"),
-            line: "Link expired \u{b7} send it again from your browser".into(),
-            action: Action::None,
+            line: if task.media_format.is_none() { "Link expired \u{b7} refresh it to carry on" } else { "Link expired \u{b7} send it again from your browser" }.into(),
+            // A video's page gives a new link by itself when it is sent again.
+            action: if task.media_format.is_none() { Action::Renew } else { Action::None },
         };
     }
     if matches!(code, "network" | "server") {
@@ -509,8 +517,8 @@ mod tests {
     #[test]
     fn a_refused_link_is_expired_and_offers_no_retry() {
         let problem = row(&failed("a.zip", "http-403", MB, 2 * MB))["problem"].clone();
-        assert_eq!((&problem["title"], &problem["icon"], &problem["action"]), (&json!("Link expired"), &json!("expired"), &json!("none")));
-        assert_eq!(problem["line"], "Link expired \u{b7} send it again from your browser");
+        assert_eq!((&problem["title"], &problem["icon"], &problem["action"]), (&json!("Link expired"), &json!("expired"), &json!("renew")));
+        assert_eq!(problem["line"], "Link expired \u{b7} refresh it to carry on");
 
         let mut browser = failed("b.zip", "http-404", 0, 0);
         (browser.diagnostic, browser.browser_request_id) = (Some("HTTP 404".into()), Some(Uuid::new_v4()));

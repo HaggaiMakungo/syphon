@@ -4,6 +4,7 @@ mod completion;
 mod drag;
 mod float;
 mod migrate;
+mod renew;
 mod settings;
 mod sheets;
 
@@ -84,7 +85,7 @@ fn quit(app: tauri::AppHandle) {
 }
 
 /// The windows that open on request, each with what to show: the link for Add download, the group for Review.
-const POPUPS: [&str; 4] = ["add", "connect", "review", "offer"];
+const POPUPS: [&str; 5] = ["add", "connect", "review", "offer", "renew"];
 
 #[tauri::command]
 fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
@@ -244,6 +245,40 @@ fn start_handoff(_: &tauri::AppHandle, _: &Engine) -> Result<(), String> {
     Ok(())
 }
 
+/// The options window for a browser download: shown by the app itself, so it needs neither the main
+/// window nor its page, and a main window hidden in the tray stays hidden.
+fn show_offer(app: &tauri::AppHandle, view: Option<serde_json::Value>) {
+    let Some(window) = app.get_webview_window("offer") else {
+        // The browser's request can arrive before the windows are built, when it is what started the app.
+        let (app, view) = (app.clone(), view);
+        std::thread::spawn(move || {
+            for _ in 0..100 {
+                std::thread::sleep(Duration::from_millis(100));
+                if app.get_webview_window("offer").is_some() {
+                    return show_offer(&app, view);
+                }
+            }
+        });
+        return;
+    };
+    let Some(view) = view else {
+        let _ = window.set_always_on_top(false);
+        let _ = window.hide();
+        return;
+    };
+    let was_open = window.is_visible().unwrap_or(false);
+    if !was_open {
+        let _ = window.center();
+    }
+    let _ = window.show();
+    if !was_open {
+        // Over the browser it was asked from, which has the keyboard.
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_focus();
+    }
+    let _ = app.emit_to("offer", "popup-open", view);
+}
+
 /// Opens the coordinator and keeps the page's list current.
 fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     let env_dir = |primary: &str, legacy: &str| {
@@ -262,6 +297,8 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     let migration_notice = migrate::from_csharp(&data);
     let (page, window) = (app.clone(), app.clone());
     let offers = Offers::new(move |line| { let _ = page.emit("engine", line); }, move || bring_forward(&window));
+    let shower = app.clone();
+    offers.on_offer(move |view| show_offer(&shower, view));
     let mut engine = tauri::async_runtime::block_on(Engine::open(&data.join("store"), downloads, Arc::new(offers)));
     if let Err(reason) = start_handoff(app, &engine) {
         engine.notice = Some(format!("Browser handoff is off: {reason}"));
@@ -276,7 +313,9 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     let owner = app.clone();
     engine.pick_folder = Some(Box::new(move |start| {
         let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose default download folder").set_directory(start);
-        if let Some(window) = owner.get_webview_window("main") {
+        // Owned by the window the person is in, so it is not hidden behind an options window.
+        let focused = ["offer", "add", "main"].iter().filter_map(|label| owner.get_webview_window(label)).find(|w| w.is_focused().unwrap_or(false));
+        if let Some(window) = focused.or_else(|| owner.get_webview_window("main")) {
             dialog = dialog.set_parent(&window);
         }
         let picked = dialog.pick_folder();
@@ -299,6 +338,16 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
                     }
                 }
             }
+            // A refused link asks for a new one where the person is, not in the main window.
+            if engine.renewal_waiting() {
+                if let Some(renew) = handle.get_webview_window("renew") {
+                    if !renew.is_visible().unwrap_or(true) {
+                        let _ = renew.center();
+                    }
+                    let _ = renew.show();
+                    let _ = renew.set_focus();
+                }
+            }
             if rows != last {
                 last = rows;
                 let _ = handle.emit("engine", serde_json::json!({ "event": "tasks", "tasks": last }).to_string());
@@ -316,11 +365,16 @@ pub fn run() {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
             let demo = std::env::var_os("SYPHON_DEMO").is_some();
+            let open = std::env::args().any(|a| a == "--open");
+            let background = std::env::args().any(|a| a == "--background" || a == "--startup");
             let config = app.config().app.windows[0].clone();
             let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
             // Before the window, so no message arrives early.
             if !demo {
                 start_engine(app.handle())?;
+                if background && !open && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
+                    builder = builder.visible(false);
+                }
             }
             if demo {
                 builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
@@ -336,11 +390,7 @@ pub fn run() {
                 start_tray(app.handle())?;
             }
             // How the native host or Windows startup launches the app: out of the way until something needs an answer.
-            let open = std::env::args().any(|a| a == "--open");
-            let background = std::env::args().any(|a| a == "--background" || a == "--startup");
-            if background && !open && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = minimise(app.handle().clone());
-            } else if open {
+            if open || (!demo && background && WANTED.load(std::sync::atomic::Ordering::SeqCst)) {
                 bring_forward(app.handle());
             }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
@@ -386,6 +436,12 @@ pub fn run() {
                     if let Some(window) = app.get_webview_window("done") {
                         let _ = window.hide();
                     }
+                }
+            }
+            // Closing the expired-link window also stops waiting for its file.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } = &event {
+                if let (true, Some(engine)) = (label == "renew", app.try_state::<Arc<Engine>>()) {
+                    engine.renewal_dismiss();
                 }
             }
             // Closing one of these from the keyboard only hides it, ready for the next.

@@ -17,10 +17,10 @@ mod security;
 mod store;
 mod verify;
 
-pub use browser::{BoxFuture, Desktop, DuplicateOffer, Offer, Receiver, Resolution};
+pub use browser::{BoxFuture, Choice, Fresh, Desktop, DuplicateOffer, Offer, Receiver, Resolution};
 pub use categories::{category, ensure_category_folders, CATEGORIES};
 pub use preview::{read_preview, Preview};
-pub use coordinator::{unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Duplicate, Review, ReviewItem};
+pub use coordinator::{LINK_CANNOT_RESUME, LINK_DIFFERENT, LINK_NOT_SAME, unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Duplicate, Review, ReviewItem};
 pub use model::{QueueSchedule, State, Task, TransferOptions};
 pub use music::*;
 pub use store::{Store, StoreError};

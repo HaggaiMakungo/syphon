@@ -94,7 +94,7 @@ fn handoff(request_id: &mut Option<Uuid>) -> Result<Option<BrowserReply>, Failur
     let deadline = started + overall;
     let pipe_name = match &settings.pipe_name {
         Some(n) => n.clone(),
-        None => transport::default_pipe_name()?,
+        None => transport::rust_pipe_name()?,
     };
     let expected = settings.pipe_server_path.clone().unwrap_or_else(|| settings.desktop_path.clone());
     let secs = Duration::from_secs;

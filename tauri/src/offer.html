@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>New download</title>
+<title>Download options</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="popup.css">
 <style>
@@ -10,48 +10,88 @@
   .ft { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #8f85f024; color: #cfc8ff; }
   .ft svg { width: 20px; height: 20px; }
   .what b, .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pill { padding: 3px 10px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 3px #000; font-size: 11.5px; font-weight: 700; color: #cfc8ff; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-  .dock .src { flex: 1; font-size: 12px; color: var(--muted); }
+  .pill { padding: 3px 10px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 3px #000; font-size: 11.5px; font-weight: 700; color: #cfc8ff; white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+  .dock .src { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock .src.bad { color: #ffb8c2; }
+  .lab { margin-bottom: 6px; }
+  .field input { text-overflow: ellipsis; }
 </style>
 <div class="box">
-  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>New download</h1><button type="button" class="x" data-o="no" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <header data-tauri-drag-region><img src="brand/lavender-transparent.png" alt=""><h1 data-tauri-drag-region>Download options</h1><button type="button" class="x" data-o="no" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
   <div class="well"><div class="scroll">
     <div class="card"><div class="tile"><span class="ft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg></span>
-      <div class="what"><b data-o="name"></b><span data-o="host"></span></div><span class="pill" data-o="details"></span></div></div>
-    <div class="card" data-o="where" hidden><span class="lab" style="margin:0">Saving to</span>
-      <div class="field ro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><input type="text" readonly data-o="folder" aria-label="Saving to"></div>
-      <div class="hint">Sorted by file type. Change the default folder in Settings.</div></div>
+      <div class="what"><b data-o="title"></b><span data-o="host"></span></div><span class="pill" data-o="pill"></span></div></div>
+    <div class="card">
+      <div><span class="lab">Filename</span><div class="field"><input type="text" data-o="name" aria-label="Filename" spellcheck="false"></div></div>
+      <div><span class="lab">Save to folder</span><div class="pair"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><input type="text" data-o="folder" aria-label="Save to folder" spellcheck="false"></div><button type="button" class="btn" data-o="browse">Browse&hellip;</button></div>
+        <div class="hint" data-o="sorted" style="margin-top:6px" hidden>Sorted by file type. Change the default folder in Settings.</div></div>
+      <label class="keep">Remember this folder<input type="checkbox" class="sw" role="switch" data-o="remember"></label>
+    </div>
   </div></div>
-  <div class="dock"><span class="src">From your browser</span><button type="button" class="btn" data-o="no">Cancel</button><button type="button" class="btn pri" data-o="yes">Add</button></div>
+  <div class="dock"><span class="src" data-o="note">From your browser</span><button type="button" class="btn" data-o="no">Cancel</button><button type="button" class="btn" data-o="queue">Add to queue</button><button type="button" class="btn pri" data-o="go">Download now</button></div>
 </div>
 <script>
-  const { invoke } = window.__TAURI__.core, { emit, listen } = window.__TAURI__.event;
+  const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
   const part = name => document.querySelector(`[data-o=${name}]`);
-  let base = '';
-  const call = async cmd => {
-    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd }) }));
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
     if (!reply.ok) throw reply.error;
     return reply.result;
-  };
+  }
   const fit = () => invoke('popup_fit', { label: 'offer', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
   new ResizeObserver(fit).observe(document.querySelector('.box'));
-  const answer = accept => emit('offer-answer', accept);
-  // The default folder is read when the window first opens, and again if the person changed it.
-  const folder = () => call('settings').then(v => { base = v.folder; }, () => {});
+  const MB = 1048576;
+  const size = bytes => bytes >= 1024 * MB ? `${(bytes / 1024 / MB).toFixed(2)} GB` : `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
+  const note = (text, bad) => { part('note').textContent = text || 'From your browser'; part('note').classList.toggle('bad', !!bad); };
+  let current = null, sorted = false, original = { name: '', folder: '' };
+  const pill = offer => {
+    // The quality they picked in the browser, then the size: known, estimated, or still being looked up.
+    const known = offer.bytes != null ? size(offer.bytes) : offer.estimatedBytes ? '~' + size(offer.estimatedBytes) : offer.sizeText;
+    part('pill').textContent = [offer.quality, known || (offer.media ? 'Size unavailable' : 'Checking the link\u2026')].filter(Boolean).join(' \u00b7 ');
+    part('pill').title = offer.details || '';
+  };
   async function show(offer) {
     if (!offer) return;
-    part('name').textContent = offer.name; part('name').title = offer.name;
-    part('host').textContent = offer.host;
-    part('details').textContent = offer.details || 'Checking the link\u2026'; part('details').title = offer.details || '';
-    await folder();
-    part('where').hidden = !offer.category || !base;
-    part('folder').value = offer.category ? base.replace(/[\\/]+$/, '') + '\\' + offer.category : '';
-    if (!document.hasFocus()) return;
-    if (!document.activeElement || document.activeElement === document.body) document.querySelector('.dock [data-o=no]').focus();
+    // The same offer arrives again as its size is found: only the size changes then.
+    if (current === offer.offer) return pill(offer);
+    current = offer.offer;
+    part('title').textContent = offer.name; part('title').title = offer.name; part('host').textContent = offer.host;
+    pill(offer); note();
+    let base = '';
+    try { base = (await call('settings')).folder; } catch {}
+    base = base.replace(/[\\/]+$/, '');
+    original = { name: offer.name, folder: offer.category && base ? base + '\\' + offer.category : base };
+    part('name').value = original.name; part('folder').value = original.folder; part('remember').checked = false;
+    sorted = !!offer.category; part('sorted').hidden = !sorted;
+    part('queue').disabled = part('go').disabled = part('browse').disabled = false;
+    document.querySelector('.dock [data-o=no]').focus();
   }
-  document.addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b?.dataset.o === 'yes') answer(true); else if (b?.dataset.o === 'no') answer(false); });
+  const moved = () => part('folder').value.trim() !== original.folder;
+  part('folder').addEventListener('input', () => { part('sorted').hidden = moved() || !sorted; });
+  async function finish(paused) {
+    const name = part('name').value.trim(), folder = part('folder').value.trim();
+    if (!name) return note('Enter a filename.', true);
+    const buttons = ['queue', 'go'].map(part); buttons.forEach(b => b.disabled = true); note();
+    try {
+      await call('confirm', { offer: current, accept: true, paused, name: name !== original.name ? name : undefined,
+        folder: moved() ? folder : undefined, remember: moved() && part('remember').checked });
+    } catch (error) { buttons.forEach(b => b.disabled = false); note(String(error), true); }
+  }
+  const cancel = () => call('confirm', { offer: current, accept: false }).catch(() => {});
+  document.addEventListener('click', e => {
+    const k = e.target.closest('[data-o]')?.dataset.o;
+    if (k === 'no') cancel();
+    else if (k === 'go') finish(false);
+    else if (k === 'queue') finish(true);
+    else if (k === 'browse') call('pick-folder', { folder: part('folder').value.trim() || original.folder }).then(path => { if (path) { part('folder').value = path; part('folder').dispatchEvent(new Event('input')); } }, error => note(String(error), true));
+  });
   // Cancel has the keyboard, so a stray Enter adds nothing.
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') answer(false); });
-  window.__TAURI__.window.getCurrentWindow().onCloseRequested(() => answer(false));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') cancel();
+    else if (e.key === 'Enter' && e.target.matches('input[type=text]')) { e.preventDefault(); finish(false); }
+  });
+  window.__TAURI__.window.getCurrentWindow().onCloseRequested(() => cancel());
   listen('popup-open', e => show(e.payload));
+  // It may have loaded after the offer was made.
+  call('offer-current').then(show, () => {});
 </script>

@@ -5,6 +5,7 @@
 
 use crate::completion;
 use crate::float;
+use crate::renew::Renewals;
 use crate::settings::Settings;
 use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
@@ -12,14 +13,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{AcceptError, BrowserDownload, category, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Offer, Receiver, Resolution, State, Task};
+use syphon_coordinator::{AcceptError, BrowserDownload, Choice, category, safe_filename, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Fresh, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
 /// An offer waiting for its answer, and what its link's headers said once that is known.
-type Pending = BTreeMap<u64, (Offer, oneshot::Sender<bool>, Option<Value>)>;
+type Pending = BTreeMap<u64, (Offer, oneshot::Sender<Option<Choice>>, Option<Value>)>;
 
 /// Browser downloads waiting for the person's yes or no, and the way to the window.
 pub struct Offers {
@@ -36,11 +37,77 @@ pub struct Offers {
     emit: Box<dyn Fn(String) + Send + Sync>,
     /// Brings the window forward.
     front: Box<dyn Fn() + Send + Sync>,
+    /// Shows the options window for an offer, or hides it when `None`; the app's own window, so
+    /// it needs neither the main window nor its page.
+    show: Mutex<Option<Box<dyn Fn(Option<Value>) + Send + Sync>>>,
+    /// The offer that window is on; the others wait their turn.
+    shown: Mutex<Option<u64>>,
+    /// The download whose expired link a popup is replacing.
+    renewals: Renewals,
 }
 
 impl Offers {
     pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front) }
+        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front), show: Mutex::default(), shown: Mutex::default(), renewals: Renewals::default() }
+    }
+
+    pub fn on_offer(&self, show: impl Fn(Option<Value>) + Send + Sync + 'static) {
+        *self.show.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(show));
+    }
+
+    /// What the options window shows for one offer, with its size once that is known.
+    fn view(id: u64, offer: &Offer, preview: Option<&Value>) -> Value {
+        // Video and audio are sorted by what they turn out to be, so they name no folder yet.
+        let sorted = (!offer.media).then(|| category(&offer.name, None));
+        let mut view = json!({ "offer": id, "name": offer.name, "host": offer.host, "category": sorted, "media": offer.media, "quality": offer.quality, "estimatedBytes": offer.estimated_bytes });
+        if let Some(preview) = preview {
+            view["bytes"] = preview["bytes"].clone();
+            view["details"] = preview["message"].clone();
+            view["sizeText"] = json!(if preview["bytes"].is_null() { "Size unavailable" } else { "" });
+        }
+        view
+    }
+
+    fn show_offer(&self, view: Option<Value>) {
+        if let Some(show) = self.show.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            show(view);
+        }
+    }
+
+    /// Puts the next waiting offer in the window, or closes it when none is left.
+    fn next_offer(&self) {
+        let next = {
+            let pending = self.pending();
+            let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+            if shown.is_some_and(|id| pending.1.contains_key(&id)) {
+                return;
+            }
+            let next = pending.1.iter().next().map(|(id, (offer, _, preview))| (*id, Self::view(*id, offer, preview.as_ref())));
+            *shown = next.as_ref().map(|(id, _)| *id);
+            next.map(|(_, view)| view)
+        };
+        self.show_offer(next);
+    }
+
+    /// The window shows an offer again as its size is found.
+    fn refresh_offer(&self, id: u64) {
+        let view = {
+            let pending = self.pending();
+            if *self.shown.lock().unwrap_or_else(|e| e.into_inner()) != Some(id) {
+                return;
+            }
+            pending.1.get(&id).map(|(offer, _, preview)| Self::view(id, offer, preview.as_ref()))
+        };
+        if view.is_some() {
+            self.show_offer(view);
+        }
+    }
+
+    /// What the window should be showing now, for one that has only just loaded.
+    fn current_offer(&self) -> Value {
+        let pending = self.pending();
+        let shown = *self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        shown.and_then(|id| pending.1.get(&id).map(|(offer, _, preview)| Self::view(id, offer, preview.as_ref()))).unwrap_or(Value::Null)
     }
 
     fn pending(&self) -> MutexGuard<'_, (u64, Pending)> {
@@ -108,14 +175,16 @@ impl Offers {
     }
 
     fn ask(&self, id: u64, offer: &Offer) {
-        // Video and audio are sorted by what they turn out to be, so they name no folder yet.
-        let sorted = (!offer.media).then(|| category(&offer.name, None));
-        self.send(json!({ "event": "confirm", "offer": id, "name": offer.name, "host": offer.host, "category": sorted }));
+        let mut event = Self::view(id, offer, None);
+        event["event"] = json!("confirm");
+        self.send(event);
     }
 
-    fn answer(&self, id: u64, accept: bool) -> Result<(), String> {
+    /// `None` is a no; otherwise the yes, with whatever the person set in the window.
+    fn answer(&self, id: u64, choice: Option<Choice>) -> Result<(), String> {
         let (_, waiting, _) = self.pending().1.remove(&id).ok_or("That request is no longer waiting.")?;
-        let _ = waiting.send(accept);
+        let _ = waiting.send(choice);
+        self.next_offer();
         Ok(())
     }
 
@@ -124,7 +193,8 @@ impl Offers {
     fn repeat(&self) {
         let waiting: Vec<(u64, Offer, Option<Value>)> = self.pending().1.iter().map(|(id, (offer, _, preview))| (*id, offer.clone(), preview.clone())).collect();
         let prompts: Vec<Value> = self.duplicates().values().map(|(event, _)| event.clone()).collect();
-        if !waiting.is_empty() || !prompts.is_empty() {
+        // A browser offer has a window of its own, so it never brings this one forward.
+        if !prompts.is_empty() {
             (self.front)();
         }
         for prompt in prompts {
@@ -211,6 +281,9 @@ impl Drop for Waiting<'_> {
         if offered | self.0.duplicates().remove(&self.1).is_some() {
             self.0.send(json!({ "event": "dismiss", "offer": self.1 }));
         }
+        if offered {
+            self.0.next_offer();
+        }
     }
 }
 
@@ -237,11 +310,19 @@ impl Desktop for Offers {
         CHOICES.iter().find(|(name, _)| saved["DuplicateAction"] == *name).map(|(_, resolution)| *resolution)
     }
 
+    fn claim(&self, fresh: Fresh) -> BoxFuture<'_, Option<Uuid>> {
+        Box::pin(self.renewals.claim(fresh))
+    }
+
     fn duplicate(&self, offer: DuplicateOffer) -> BoxFuture<'_, Resolution> {
         Box::pin(self.prompt(offer, "browser"))
     }
 
     fn confirm(&self, offer: Offer) -> BoxFuture<'_, bool> {
+        Box::pin(async move { self.choose(offer).await.is_some() })
+    }
+
+    fn choose(&self, offer: Offer) -> BoxFuture<'_, Option<Choice>> {
         Box::pin(async move {
             let (answer, answered) = oneshot::channel();
             let id = {
@@ -252,8 +333,8 @@ impl Desktop for Offers {
                 id
             };
             let _sheet = Waiting(self, id);
-            (self.front)();
             self.ask(id, &offer);
+            self.next_offer();
             // The sheet does not wait for this, and an answer drops it.
             let fill = async {
                 let found = match offer.media {
@@ -262,17 +343,18 @@ impl Desktop for Offers {
                 };
                 let Ok((bytes, message)) = found else { return };
                 let preview = json!({ "event": "preview", "offer": id, "bytes": bytes, "message": message });
-                if let Some(entry) = self.pending().1.get_mut(&id) {
-                    entry.2 = Some(preview.clone());
+                let known = self.pending().1.get_mut(&id).map(|entry| entry.2 = Some(preview.clone())).is_some();
+                if known {
                     self.send(preview);
+                    self.refresh_offer(id);
                 }
             };
             let mut answered = std::pin::pin!(answered);
             tokio::select! {
-                answer = &mut answered => return answer.unwrap_or(false),
+                answer = &mut answered => return answer.unwrap_or(None),
                 _ = fill => {}
             }
-            answered.await.unwrap_or(false)
+            answered.await.unwrap_or(None)
         })
     }
 }
@@ -311,6 +393,7 @@ impl Engine {
         let saved = offers.saved();
         let coordinator = Coordinator::open(store, saved.options()).await.map_err(|e| e.to_string());
         if let Ok(coordinator) = &coordinator {
+            offers.renewals.attach(coordinator.clone());
             coordinator.prefer_single_connection(saved.single);
         }
         Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), notice: None, pick_folder: None }
@@ -323,6 +406,16 @@ impl Engine {
 
     fn coordinator(&self) -> Result<&Coordinator, String> {
         self.coordinator.as_ref().map_err(Clone::clone)
+    }
+
+    /// Whether the popup for an expired link has something new to show.
+    pub fn renewal_waiting(&self) -> bool {
+        self.offers.renewals.waiting_to_show()
+    }
+
+    /// The popup was closed without saying anything, as Alt+F4 does.
+    pub fn renewal_dismiss(&self) {
+        self.offers.renewals.close();
     }
 
     /// Where new downloads go.
@@ -474,14 +567,35 @@ impl Engine {
     async fn act(&self, message: &Value) -> Result<Value, String> {
         match message["cmd"].as_str() {
             Some("confirm") => {
-                self.offers.answer(message["offer"].as_u64().unwrap_or_default(), message["accept"] == true)?;
-                return Ok(Value::Null);
+                let id = message["offer"].as_u64().unwrap_or_default();
+                if message["accept"] != true {
+                    self.offers.answer(id, None)?;
+                    return Ok(Value::Null);
+                }
+                // Checked before the answer, so a mistake can be fixed with the window still open.
+                let name = message["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from);
+                if name.as_deref().is_some_and(|n| n != safe_filename(n)) {
+                    return Err("Choose a filename up to 120 characters without reserved names or characters such as / \\ : * ?.".into());
+                }
+                let folder = message["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).map(PathBuf::from);
+                if let Some(folder) = &folder {
+                    if !folder.is_absolute() {
+                        return Err("Enter the full path of a folder, such as C:\\Users\\you\\Downloads.".into());
+                    }
+                    std::fs::create_dir_all(folder).map_err(|e| format!("The folder could not be used: {e}"))?;
+                }
+                let remember = message["remember"] == true && folder.is_some();
+                let saved = folder.clone().filter(|_| remember).map(|f| self.set_folder(Some(f)));
+                self.offers.answer(id, Some(Choice { name, folder, paused: message["paused"] == true }))?;
+                return saved.transpose().map(|_| Value::Null);
             }
             Some("duplicate") => {
                 let text = message["choice"].as_str().unwrap_or_default();
                 self.offers.resolve(message["offer"].as_u64().unwrap_or_default(), text, message["remember"] == true)?;
                 return Ok(Value::Null);
             }
+            // For an options window that has only just loaded.
+            Some("offer-current") => return Ok(self.offers.current_offer()),
             Some("completion") => return Ok(self.completion_shown()),
             Some("completion-close") => {
                 let id = message["task"].as_str().and_then(|t| Uuid::parse_str(t).ok()).ok_or("That download is no longer in the list.")?;
@@ -564,7 +678,9 @@ impl Engine {
             }
             // A group's members are all tried; the first one that could not is what gets said.
             Some("resume") => {
-                let stuck: Vec<String> = tasks()?.into_iter().filter_map(|id| coordinator.resume(id).err()).collect();
+                let ids = tasks()?;
+                ids.iter().for_each(|id| self.offers.renewals.asked(*id));
+                let stuck: Vec<String> = ids.into_iter().filter_map(|id| coordinator.resume(id).err()).collect();
                 stuck.into_iter().next().map_or(Ok(Value::Null), Err)?
             }
             Some("retry") => {
@@ -594,6 +710,42 @@ impl Engine {
                     .flat_map(|id| members(&all, id))
                     .collect();
                 coordinator.clear_history(&ids)?.into()
+            }
+            // The popup for an expired link.
+            Some("renew-open") => {
+                self.offers.renewals.open(task()?);
+                Value::Null
+            }
+            Some("renew") => self.offers.renewals.view(),
+            Some("renew-page") => {
+                if let Some(page) = self.offers.renewals.wait() {
+                    show(Show::Page(page))?;
+                }
+                Value::Null
+            }
+            Some("renew-wait") => {
+                self.offers.renewals.wait();
+                Value::Null
+            }
+            Some("renew-paste") => {
+                self.offers.renewals.paste(text("url")).await;
+                Value::Null
+            }
+            Some("renew-same") => {
+                self.offers.renewals.same();
+                Value::Null
+            }
+            Some("renew-other") => {
+                self.offers.renewals.other(&self.folder())?;
+                Value::Null
+            }
+            Some("renew-restart") => {
+                self.offers.renewals.restart()?;
+                Value::Null
+            }
+            Some("renew-close") => {
+                self.offers.renewals.close();
+                Value::Null
             }
             Some("replace-link") => {
                 let cancel = CancellationToken::new();
@@ -691,6 +843,13 @@ impl Engine {
             // A floating row's main button: what it does depends on where the download is.
             Some("float-primary") => {
                 let record = coordinator.get(task()?).ok_or("This download no longer exists.")?;
+                if float::link_expired(&record) {
+                    self.offers.renewals.open(record.id);
+                    return Ok(Value::Null);
+                }
+                if matches!(float::Kind::of(record.state), float::Kind::Paused | float::Kind::Queued) {
+                    self.offers.renewals.asked(record.id);
+                }
                 match float::Kind::of(record.state) {
                     float::Kind::Done => show(target(&coordinator.tasks(), record.id, "file")?)?,
                     float::Kind::Failed => {
@@ -765,6 +924,8 @@ enum Show {
     /// The folder, with the file picked out.
     Select(PathBuf),
     Folder(PathBuf),
+    /// A web page, in the person's browser.
+    Page(String),
 }
 
 /// What the page asked to see for a row. Only a path of a download in the list, never one it names.
@@ -786,6 +947,18 @@ fn target(tasks: &[Task], id: Uuid, what: &str) -> Result<Show, String> {
 }
 
 fn show(what: Show) -> Result<(), String> {
+    if let Show::Page(address) = &what {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // The address was parsed, so it holds no space or quote.
+            let mut command = std::process::Command::new("rundll32.exe");
+            command.raw_arg(format!("url.dll,FileProtocolHandler {address}"));
+            return command.spawn().map(drop).map_err(|e| e.to_string());
+        }
+        #[cfg(not(windows))]
+        return std::process::Command::new("xdg-open").arg(address).spawn().map(drop).map_err(|e| e.to_string());
+    }
     #[cfg(windows)]
     if let Show::With(path) = &what {
         use std::os::windows::process::CommandExt;
@@ -801,6 +974,8 @@ fn show(what: Show) -> Result<(), String> {
         let argument = match &what {
             Show::Select(path) => format!("/select,\"{}\"", path.display()),
             Show::Open(path) | Show::With(path) | Show::Folder(path) => format!("\"{}\"", path.display()),
+            // Handled above.
+            Show::Page(_) => return Ok(()),
         };
         let mut command = std::process::Command::new("explorer.exe");
         command.raw_arg(argument);
@@ -812,6 +987,7 @@ fn show(what: Show) -> Result<(), String> {
         match &what {
             Show::Select(path) => command.arg(path.parent().unwrap_or(path)),
             Show::Open(path) | Show::With(path) | Show::Folder(path) => command.arg(path),
+            Show::Page(address) => command.arg(address),
         };
         command
     };
@@ -880,7 +1056,7 @@ mod tests {
     fn offer() -> Offer {
         static SILENT: std::sync::LazyLock<std::net::TcpListener> = std::sync::LazyLock::new(|| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
         let link = Url::parse(&format!("http://{}/b.zip", SILENT.local_addr().unwrap())).unwrap();
-        Offer { name: "<b>.zip".into(), host: "example.com".into(), link, media: false }
+        Offer { name: "<b>.zip".into(), host: "example.com".into(), link, media: false, quality: None, estimated_bytes: None }
     }
 
     /// A confirm sheet that has been asked for and not yet answered.
@@ -898,12 +1074,36 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn the_options_window_answers_with_a_name_a_folder_and_whether_to_start() {
+        let (offers, seen) = page();
+        let dir = temp("options");
+        let e = Engine::open(&dir.join("store"), dir.join("downloads"), offers.clone()).await;
+        let before = seen.lock().unwrap().len();
+        let waiting = { let offers = offers.clone(); tokio::spawn(async move { offers.choose(offer()).await }) };
+        while seen.lock().unwrap().len() == before { tokio::task::yield_now().await; }
+        let id = seen.lock().unwrap()[before]["offer"].as_u64().unwrap();
+        let mine = dir.join("mine");
+        let ask = |extra: Value| { let mut m = json!({ "id": 1, "cmd": "confirm", "offer": id, "accept": true }); m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); m.to_string() };
+        // A mistake is reported and the offer keeps waiting, so the window can fix it.
+        for wrong in [json!({ "name": "a/b.zip" }), json!({ "folder": "relative\\path" })] {
+            let reply = send(&e, &ask(wrong)).await;
+            assert_eq!(reply["ok"], false, "{reply}");
+        }
+        let reply = send(&e, &ask(json!({ "name": " mine.zip ", "folder": mine.to_string_lossy(), "paused": true, "remember": true }))).await;
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(waiting.await.unwrap(), Some(Choice { name: Some("mine.zip".into()), folder: Some(mine.clone()), paused: true }));
+        assert!(mine.is_dir());
+        // "Remember this folder" makes it the default.
+        assert_eq!(e.offers.saved().save_folder, Some(mine));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn the_answer_to_an_offer_arrives_once() {
         let (offers, seen) = page();
         let e = Engine::open(&temp("confirm").join("store"), temp("confirm-files"), offers.clone()).await;
         for accept in [true, false] {
             let (waiting, id) = asked(&offers, &seen).await;
-            assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed"}));
+            assert_eq!(seen.lock().unwrap().last().unwrap(), &json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed","media":false,"quality":null,"estimatedBytes":null}));
             let answer = json!({"id":1,"cmd":"confirm","offer":id,"accept":accept}).to_string();
             assert_eq!(send(&e, &answer).await, json!({"id":1,"ok":true,"result":null}));
             assert_eq!(waiting.await.unwrap(), accept);
@@ -922,7 +1122,7 @@ mod tests {
         let (_waiting, id) = asked(&offers, &seen).await;
         seen.lock().unwrap().clear();
         send(&e, r#"{"cmd":"list"}"#).await;
-        assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed"})]);
+        assert_eq!(*seen.lock().unwrap(), [json!({"event":"notice","message":"Browser handoff is off: no."}), json!({"event":"confirm","offer":id,"name":"<b>.zip","host":"example.com","category":"Compressed","media":false,"quality":null,"estimatedBytes":null})]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -937,14 +1137,32 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_window_that_opens_after_an_offer_comes_forward() {
+    async fn a_browser_offer_never_brings_the_main_window_forward() {
         let (offers, seen, fronts) = window();
         let e = Engine::open(&temp("cold").join("store"), temp("cold-files"), offers.clone()).await;
-        // Before the window exists: nothing to bring forward yet.
         let (_waiting, _) = asked(&offers, &seen).await;
-        let before = fronts.load(Ordering::SeqCst);
         send(&e, r#"{"cmd":"list"}"#).await;
-        assert_eq!(fronts.load(Ordering::SeqCst), before + 1);
+        assert_eq!(fronts.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_options_window_takes_one_offer_at_a_time_and_closes_when_none_is_left() {
+        let (offers, seen) = page();
+        let shown: Arc<Mutex<Vec<Option<u64>>>> = Arc::default();
+        let log = shown.clone();
+        offers.on_offer(move |view| log.lock().unwrap().push(view.map(|v| v["offer"].as_u64().unwrap())));
+        let e = Engine::open(&temp("queue").join("store"), temp("queue-files"), offers.clone()).await;
+        let (first, a) = asked(&offers, &seen).await;
+        let (second, b) = asked(&offers, &seen).await;
+        // The second waits; the window stays on the first.
+        assert_eq!(*shown.lock().unwrap(), [Some(a)]);
+        assert_eq!(send(&e, &format!(r#"{{"cmd":"offer-current"}}"#)).await["result"]["offer"], a);
+        send(&e, &json!({"cmd":"confirm","offer":a,"accept":false}).to_string()).await;
+        assert_eq!(*shown.lock().unwrap(), [Some(a), Some(b)]);
+        send(&e, &json!({"cmd":"confirm","offer":b,"accept":true}).to_string()).await;
+        assert_eq!(*shown.lock().unwrap(), [Some(a), Some(b), None]);
+        assert_eq!((first.await.unwrap(), second.await.unwrap()), (false, true));
+        assert_eq!(send(&e, r#"{"cmd":"offer-current"}"#).await["result"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -995,6 +1213,43 @@ mod tests {
 
         std::fs::remove_file(e.completed_file(&task).unwrap()).unwrap();
         assert_eq!(e.completed_file(&task).unwrap_err(), "The completed file no longer exists on disk.");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_link_is_replaced_by_the_next_file_that_matches() {
+        let mut refused = Behavior::new(4 * 1024 * 1024);
+        refused.status = Some(403);
+        let old = start(refused, 0).await;
+        let new = start(Behavior::new(4 * 1024 * 1024), 0).await;
+        let e = engine(&temp("renew")).await;
+        let added = send(&e, &json!({ "id": 1, "cmd": "add", "url": old.url(), "paused": true }).to_string()).await;
+        let task = added["result"]["id"].as_str().unwrap().to_string();
+        let id = Uuid::parse_str(&task).unwrap();
+        assert!(!e.renewal_waiting());
+
+        // Resume is refused, so the popup comes forward.
+        send(&e, &json!({ "id": 2, "cmd": "float-primary", "task": task }).to_string()).await;
+        e.coordinator().unwrap().wait_idle(id).await;
+        assert!(e.renewal_waiting());
+        assert!(!e.renewal_waiting());
+        let shown = send(&e, r#"{"id":3,"cmd":"renew"}"#).await["result"].clone();
+        assert_eq!((&shown["state"], &shown["task"], &shown["page"]), (&json!("expired"), &json!(task), &Value::Null));
+        send(&e, r#"{"id":4,"cmd":"renew-wait"}"#).await;
+        assert_eq!(send(&e, r#"{"id":5,"cmd":"renew"}"#).await["result"]["state"], "waiting");
+
+        // Some other file is left to be a download of its own.
+        let other = Url::parse(&new.url()).unwrap().join("holiday.zip").unwrap();
+        let fresh = Fresh { link: other, name: "holiday.zip".into(), context: None };
+        assert_eq!(e.offers.claim(fresh).await, None);
+        assert_eq!(send(&e, r#"{"id":6,"cmd":"renew"}"#).await["result"]["state"], "waiting");
+
+        let link = Url::parse(&new.url()).unwrap();
+        let fresh = Fresh { name: url_filename(&link), link, context: None };
+        assert_eq!(e.offers.claim(fresh).await, Some(id));
+        e.coordinator().unwrap().wait_idle(id).await;
+        let done = e.coordinator().unwrap().get(id).unwrap();
+        assert_eq!((done.state, done.url), (State::Completed, new.url()), "{}", done.message);
+        assert_eq!(send(&e, r#"{"id":7,"cmd":"renew"}"#).await["result"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1364,7 +1619,7 @@ mod tests {
     async fn an_offer_is_filled_in_with_what_the_headers_say() {
         let server = start(Behavior::new(5000), 0).await;
         let (offers, seen) = page();
-        let offered = Offer { name: "file.bin".into(), host: "127.0.0.1".into(), link: Url::parse(&server.url()).unwrap(), media: false };
+        let offered = Offer { name: "file.bin".into(), host: "127.0.0.1".into(), link: Url::parse(&server.url()).unwrap(), media: false, quality: None, estimated_bytes: None };
         let asking = offers.clone();
         let waiting = tokio::spawn(async move { asking.confirm(offered).await });
         for _ in 0..500 {
@@ -1380,7 +1635,7 @@ mod tests {
         // A page that connects late is told both again.
         offers.repeat();
         assert_eq!(seen.lock().unwrap()[3], preview);
-        offers.answer(id, true).unwrap();
+        offers.answer(id, Some(Choice::default())).unwrap();
         assert!(waiting.await.unwrap());
     }
 

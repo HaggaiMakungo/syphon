@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["main", "float", "done", "add", "connect", "review", "offer"],
+  "windows": ["main", "float", "done", "add", "connect", "review", "offer", "renew"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",

@@ -11,6 +11,12 @@ pub use windows_impl::*;
 #[cfg(not(windows))]
 pub use other_impl::*;
 
+/// The pipe the Rust app listens on: the C# app's name with a suffix, so both can run side by side.
+/// The host and the app both take it from here, so they cannot drift apart.
+pub fn rust_pipe_name() -> io::Result<String> {
+    Ok(format!("{}.Rust", default_pipe_name()?))
+}
+
 #[cfg(not(windows))]
 mod other_impl {
     use super::*;
@@ -106,8 +112,11 @@ mod windows_impl {
 
     fn normalize(p: &str) -> String {
         let p = p.strip_prefix(r"\\?\").unwrap_or(p);
-        let abs: PathBuf = std::path::absolute(Path::new(p)).unwrap_or_else(|_| PathBuf::from(p));
-        abs.to_string_lossy().replace('/', "\\").to_ascii_lowercase()
+        // The same file can be named with 8.3 short names (an installer run from a temporary folder
+        // writes them), so both sides are resolved to the real path when it exists.
+        let abs: PathBuf = std::fs::canonicalize(p).unwrap_or_else(|_| std::path::absolute(Path::new(p)).unwrap_or_else(|_| PathBuf::from(p)));
+        let text = abs.to_string_lossy().into_owned();
+        text.strip_prefix(r"\\?\").unwrap_or(&text).replace('/', "\\").to_ascii_lowercase()
     }
 
     /// Pin the process behind this connected pipe, not a PID claimed in its JSON.

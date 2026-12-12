@@ -212,6 +212,7 @@ const drawSelected = tide($('[data-g]')), drawTotal = tide($('[data-mini]'));
 const current = () => view.rows.find(r => r.id === selected);
 const primaryOf = r => r.kind === 'done' ? ['open', 'Open file']
   : r.kind === 'retrying' ? ['retry', 'Retry now']
+  : r.problem?.action === 'renew' ? ['retry', 'Refresh link']
   : r.kind === 'failed' ? ['retry', { retryNow: 'Retry now', restart: 'Restart' }[r.problem.action] || 'Retry']
   : r.kind === 'queued' ? ['play', 'Start next']
   : r.kind === 'paused' ? ['play', r.restartRequired ? 'Restart from the beginning' : 'Resume']
@@ -256,7 +257,7 @@ function drawPanel(r) {
   if (key === panelKey) return;
   panelKey = key;
   if (!p) return;
-  const retry = p.action === 'none' ? '' : `<button type="button" class="pill primary" data-act="primary">${svg('retry')}${{ retryNow: 'Retry now', restart: 'Restart' }[p.action] || 'Retry'}</button>`;
+  const retry = p.action === 'none' ? '' : `<button type="button" class="pill primary" data-act="primary">${svg('retry')}${{ retryNow: 'Retry now', restart: 'Restart', renew: 'Refresh link' }[p.action] || 'Retry'}</button>`;
   panel.innerHTML = `<span class="big">${svg(p.icon)}</span><h3>${esc(p.title)}</h3><p title="${esc(p.text)}">${esc(p.text)}</p><div class="btns">${retry}<button type="button" class="pill" data-act="folder">${svg('folder')}Show in folder</button></div>`;
 }
 
