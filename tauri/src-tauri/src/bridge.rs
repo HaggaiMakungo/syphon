@@ -395,7 +395,6 @@ impl Engine {
         if let Ok(coordinator) = &coordinator {
             offers.renewals.attach(coordinator.clone());
             coordinator.prefer_single_connection(saved.single);
-            coordinator.number_playlist_files(saved.number);
         }
         Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), notice: None, pick_folder: None }
     }
@@ -428,7 +427,7 @@ impl Engine {
     fn settings_view(&self) -> Value {
         let saved = self.offers.saved();
         let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
-        json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single, "number": saved.number,
+        json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
             "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "completion": saved.completion,
             "dataFolder": data, "notice": self.notice })
     }
@@ -440,7 +439,6 @@ impl Engine {
         let saved = self.offers.saved();
         let coordinator = self.coordinator()?;
         coordinator.prefer_single_connection(saved.single);
-        coordinator.number_playlist_files(saved.number);
         coordinator.configure(saved.options())
     }
 

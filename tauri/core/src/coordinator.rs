@@ -26,7 +26,7 @@ mod duplicates;
 mod inspections;
 mod links;
 mod media;
-mod playlist_file;
+mod playlist_order;
 pub use accept::{AcceptError, Acceptance, BrowserDownload};
 pub use links::{LINK_CANNOT_RESUME, LINK_DIFFERENT, LINK_NOT_SAME};
 pub use duplicates::Duplicate;
@@ -66,8 +66,6 @@ struct Inner {
     suspended: bool,
     /// New downloads are not split into parts.
     single_by_default: bool,
-    /// Tracks queued from a playlist start their filenames with their place in it.
-    number_playlists: bool,
     /// Minute of the local day, for the schedule.
     clock: Clock,
     /// The schedule and window last acted on.
@@ -714,8 +712,6 @@ async fn attempt(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> 
         t.diagnostic = None;
         t.message = "Download complete.".into();
     }).map_err(storage)?;
-    let (listed, done) = (shared.clone(), id);
-    blocking(move || playlist_file::update(&listed, done)).await?;
     if shared.lock().tasks.get(&id).is_some_and(|t| t.replacement_target.is_some()) {
         let coordinator = Coordinator { shared: shared.clone() };
         blocking(move || coordinator.finish_replacement(id)).await?;
@@ -825,7 +821,6 @@ fn load(directory: &Path, options: TransferOptions, clock: Clock) -> Result<Inne
         pending_options: None,
         suspended: false,
         single_by_default: false,
-        number_playlists: false,
         clock,
         observed: None,
         schedule_error: None,
@@ -1282,11 +1277,6 @@ impl Coordinator {
     /// Whether downloads added from now on use a single connection.
     pub fn prefer_single_connection(&self, on: bool) {
         self.shared.lock().single_by_default = on;
-    }
-
-    /// Whether playlist tracks queued from now on are numbered in their filenames.
-    pub fn number_playlist_files(&self, on: bool) {
-        self.shared.lock().number_playlists = on;
     }
 
     pub fn options(&self) -> TransferOptions {

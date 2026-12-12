@@ -276,38 +276,9 @@ fn playlist(names: &[&str]) -> (Album, Vec<MusicMatch>) {
     (Album { title: "Road Trip".into(), tracks, artwork: Some(ART.into()), kind: "playlist".into(), artist: None, release_date: None }, matches)
 }
 
-/// The filenames a playlist file lists, in its order.
-fn listed(folder: &std::path::Path) -> Vec<String> {
-    let text = fs::read_to_string(folder.join("Road Trip.m3u8")).unwrap();
-    text.lines().filter(|l| !l.starts_with('#')).map(String::from).collect()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_playlist_file_follows_the_playlist_not_the_order_of_downloading() {
+async fn playlist_tracks_are_numbered_by_their_place_in_it() {
     let rig = Rig::new(10.0).await;
-    // Alphabetical order is the reverse of the playlist's.
-    let (album, matches) = playlist(&["Zulu", "Mike", "Alpha"]);
-    let tasks = rig.c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/playlist/x", &rig.dir.join("music"), "mp3", false).unwrap();
-    let folder = tasks[0].destination.parent().unwrap().to_path_buf();
-    assert!(!folder.join("Road Trip.m3u8").exists());
-
-    for task in [&tasks[2], &tasks[0]] {
-        rig.c.resume(task.id).unwrap();
-        assert_eq!(rig.finish(task.id).await.state, State::Completed);
-    }
-    assert_eq!(listed(&folder), ["The Band - Zulu.mp3", "The Band - Alpha.mp3"]);
-
-    // Clearing a finished track from the list leaves it in the playlist while its file is there.
-    rig.c.remove(tasks[2].id, false).await.unwrap();
-    rig.c.resume(tasks[1].id).unwrap();
-    assert_eq!(rig.finish(tasks[1].id).await.state, State::Completed);
-    assert_eq!(listed(&folder), ["The Band - Zulu.mp3", "The Band - Mike.mp3", "The Band - Alpha.mp3"]);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn playlist_tracks_are_numbered_by_place_only_when_asked() {
-    let rig = Rig::new(10.0).await;
-    rig.c.number_playlist_files(true);
     let (album, matches) = playlist(&["Zulu", "Mike", "Alpha"]);
     // The middle track is left out; the others keep their places.
     let chosen = [matches[0].clone(), matches[2].clone()];
@@ -315,11 +286,9 @@ async fn playlist_tracks_are_numbered_by_place_only_when_asked() {
     let names: Vec<_> = tasks.iter().map(|t| t.destination.file_name().unwrap().to_str().unwrap().to_string()).collect();
     assert_eq!(names, ["01 - The Band - Zulu.mp3", "03 - The Band - Alpha.mp3"]);
 
-    // An album is not renamed, and gets no playlist file.
+    // An album is not renamed: its tracks already carry their numbers.
     let (mut album, matches) = playlist(&["Zulu"]);
     (album.kind, album.title) = ("album".into(), "The Record".into());
-    let tasks = rig.c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/album/x", &rig.dir.join("music"), "mp3", true).unwrap();
-    let done = rig.finish(tasks[0].id).await;
-    assert_eq!(done.destination.file_name().unwrap().to_str().unwrap(), "The Band - Zulu.mp3");
-    assert!(!done.destination.parent().unwrap().join("The Record.m3u8").exists());
+    let tasks = rig.c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/album/x", &rig.dir.join("music"), "mp3", false).unwrap();
+    assert_eq!(tasks[0].destination.file_name().unwrap().to_str().unwrap(), "The Band - Zulu.mp3");
 }
