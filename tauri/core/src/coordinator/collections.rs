@@ -1,6 +1,6 @@
 //! Playlists and Spotify collections: the group rules of `DownloadCoordinator.cs`.
 
-use super::{BrowserDownload, Coordinator, CLOSING, GONE};
+use super::{playlist_file, BrowserDownload, Coordinator, CLOSING, GONE};
 use crate::media::{inspect_page, youtube_video_id, Playlist, PlaylistVideo, PLAYLIST_1080};
 use crate::model::{State, Task};
 use crate::music::{inspect_reviewed, Album, MusicMatch, SpotifyCollection, SpotifyTrack, YoutubePlaylistDownload};
@@ -95,13 +95,15 @@ impl Coordinator {
             return Err("No matching audio streams could be found for the selected tracks.".into());
         }
         let folder = unique_subfolder(root, Some(&album.title), "Spotify collection").map_err(|e| e.to_string())?;
+        // Only a playlist's order is its own: an album's tracks already carry their numbers.
+        let positions = (album.kind == "playlist").then(|| playlist_file::positions(album.tracks.iter().map(|t| t.url.as_str())));
         let group = SpotifyCollection {
             id: Uuid::new_v4(),
             name: album.title.clone(),
             track_count: (matches.len() + unmatched.len()) as i32,
             unmatched: unmatched.to_vec(),
             source_url: Some(source.into()),
-            positions: None,
+            positions,
         };
         let queued = matches.iter().map(|m| self.queue_match(m, &folder, format, Some(&group))).collect::<Result<Vec<_>, _>>()?;
         self.start_members(&queued, start)
@@ -112,11 +114,18 @@ impl Coordinator {
             request_id: Uuid::new_v4(),
             url: matched.video.to_string(),
             folder: folder.to_path_buf(),
-            title: Some(format!("{} - {}", matched.track.artist, matched.track.title)),
+            title: Some(self.track_name(&matched.track, group)),
             format: Some(format.into()),
             ..Default::default()
         };
         self.queue_member(request, |t| (t.spotify_track, t.spotify_collection) = (Some(matched.track.clone()), group.cloned()))
+    }
+
+    /// `Artist - Title`, numbered when playlist files are to be.
+    fn track_name(&self, track: &SpotifyTrack, group: Option<&SpotifyCollection>) -> String {
+        let numbered = self.shared.lock().number_playlists;
+        let number = group.filter(|_| numbered).and_then(|g| playlist_file::number(g, track.spotify_url.as_deref()));
+        format!("{}{} - {}", number.unwrap_or_default(), track.artist, track.title)
     }
 
     /// The tracks in list order.
@@ -216,7 +225,7 @@ impl Coordinator {
             request_id: Uuid::new_v4(),
             url: matched.video.to_string(),
             folder,
-            title: Some(format!("{} - {}", matched.track.artist, matched.track.title)),
+            title: Some(self.track_name(&matched.track, Some(&updated))),
             format: Some(format),
             ..Default::default()
         };

@@ -1170,6 +1170,7 @@ function pages() {
       ${set('Show completion dialog', hint('Pop up details and quick drag-out when a download finishes'), '<button type="button" class="sw" role="switch" data-s="completion" aria-label="Show completion dialog" aria-checked="true"></button>')}
       ${set('Minimize to the system tray', hint('Keep downloads running in the background when minimizing Syphon'), '<button type="button" class="sw" role="switch" data-s="tray" aria-label="Minimize to the system tray" aria-checked="false"></button>')}
       ${set('Use a single connection by default', hint('Avoid multi-part splitting for servers with strict connection limits'), '<button type="button" class="sw" role="switch" data-s="single" aria-label="Use a single connection by default" aria-checked="false"></button>')}
+      ${set('Number playlist files', hint('Start Spotify playlist filenames with their place, such as 01, so folders keep the order'), '<button type="button" class="sw" role="switch" data-s="number" aria-label="Number playlist files" aria-checked="false"></button>')}
       ${set('Duplicate downloads', hint('What happens when a link or filename already exists'), '<select data-s="duplicate" aria-label="Duplicate downloads"></select>')}
     </div>
     <div class="sec">Transfer performance</div><div class="card-s">
@@ -1206,6 +1207,7 @@ function pages() {
     settings.querySelector('[data-v=folder]').textContent = v.folder;
     settings.querySelector('[data-s=reset]').hidden = !v.customFolder;
     settings.querySelector('[data-s=single]').setAttribute('aria-checked', v.single);
+    settings.querySelector('[data-s=number]').setAttribute('aria-checked', v.number);
     settings.querySelector('[data-s=tray]').setAttribute('aria-checked', v.tray);
     settings.querySelector('[data-s=completion]').setAttribute('aria-checked', v.completion);
     // A number saved elsewhere that is not offered shows as the nearest that is.
@@ -1231,6 +1233,7 @@ function pages() {
     if (b.dataset.s === 'completion') return change('completion', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'tray') return change('tray', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'single') return change('single', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'number') return change('number', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'apply') return applySpeed();
     if (b.dataset.s === 'choose') return ask(settings, { cmd: 'settings-folder' }, () => 'Default save folder updated.');
     if (b.dataset.s === 'reset') return ask(settings, { cmd: 'settings-folder', reset: true }, () => 'Reset to system Downloads folder.');

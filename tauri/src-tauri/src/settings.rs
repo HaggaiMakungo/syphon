@@ -11,6 +11,8 @@ pub struct Settings {
     /// `None` for the usual downloads folder.
     pub save_folder: Option<PathBuf>,
     pub single: bool,
+    /// Playlist tracks start their filenames with their place in the playlist.
+    pub number: bool,
     pub connections: u32,
     pub concurrent: u32,
     /// In KB/s; 0 is unlimited.
@@ -42,6 +44,7 @@ impl Settings {
         Self {
             save_folder: all.get("SaveFolder").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(PathBuf::from),
             single: all.get("PreferSingleConnection") == Some(&json!(true)),
+            number: all.get("NumberPlaylistFiles") == Some(&json!(true)),
             connections: number("MaximumConnectionsPerFile").unwrap_or(4).clamp(1, 16) as u32,
             concurrent: number("MaximumConcurrentDownloads").unwrap_or(2).clamp(1, 8) as u32,
             speed: number("GlobalSpeedLimitKiB").unwrap_or(0).clamp(0, 999_999_999) as u64,
@@ -69,6 +72,7 @@ pub fn entry(name: &str, value: &Value) -> Result<(&'static str, Value), String>
     let whole = || value.as_i64().ok_or("That value is not a number.");
     Ok(match name {
         "single" => ("PreferSingleConnection", json!(value == &json!(true))),
+        "number" => ("NumberPlaylistFiles", json!(value == &json!(true))),
         "completion" => ("ShowCompletionDialogs", json!(value == &json!(true))),
         "tray" => ("MinimizeToTray", json!(value == &json!(true))),
         "connections" => ("MaximumConnectionsPerFile", json!(whole()?.clamp(1, 16))),
