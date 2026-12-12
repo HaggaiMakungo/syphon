@@ -1,0 +1,36 @@
+/* Relaxed motion, from design/arachne-motion-mockups.html. Every time is multiplied by --t, which is 0
+   when Windows has animations turned off, or when motion.js finds this PC cannot draw them smoothly.
+   Only opacity, scale and translate move, which are cheap to draw even without a graphics card. */
+:root { --t: 1; --way: 1; --ease: cubic-bezier(.2,.8,.2,1); interpolate-size: allow-keywords; }
+:root.still { --t: 0; }
+@media (prefers-reduced-motion: reduce) { :root { --t: 0; } }
+
+button { transition: background-color calc(.21s * var(--t)), color calc(.21s * var(--t)), opacity calc(.24s * var(--t)), scale calc(.18s * var(--t)) var(--ease); }
+:root:not(.still) :is(.btn, .ico, .x, .pill, .fab, .drag, .close):active { scale: .97; }
+
+/* Dialogs inside a window. They stay a moment after they are hidden, to fade out. */
+.sheet, .dd .pop, .shade { transition: opacity calc(.21s * var(--t)) ease-in, scale calc(.21s * var(--t)) ease-in, display calc(.21s * var(--t)) allow-discrete; }
+.sheet:not([hidden]), .dd .pop:not([hidden]), .shade:has(+ .album:not([hidden])) { transition-duration: calc(.3s * var(--t)); transition-timing-function: var(--ease); }
+.sheet[hidden], .dd .pop[hidden] { opacity: 0; scale: .97; pointer-events: none; }
+.shade:not(:has(+ .album:not([hidden]))) { opacity: 0; }
+@starting-style { .sheet:not([hidden]), .dd .pop:not([hidden]) { opacity: 0; scale: .97; } .shade:has(+ .album:not([hidden])) { opacity: 0; } }
+.dd .pop { transform-origin: top; } .dd.up .pop { transform-origin: bottom; }
+.toast { transition: opacity calc(.3s * var(--t)) var(--ease); }
+@starting-style { .toast { opacity: 0; } }
+
+/* Downloads, Settings and Help share one place: the old one fades out on top while the new one arrives. */
+.body > .content { grid-column: 1; transition: display calc(.15s * var(--t)) allow-discrete; }
+.body > .content > * { transition: opacity calc(.25s * var(--t)) var(--ease) calc(.13s * var(--t)), translate calc(.25s * var(--t)) var(--ease) calc(.13s * var(--t)); }
+@starting-style { .body > .content > :not(.sheet, .shade, .toast) { opacity: 0; } .body > :is(.page, .view) > :not(.sheet, .shade, .toast) { translate: calc(12px * var(--way)) 0; } }
+.body > .content:is([hidden], .away) { z-index: 1; background: none; box-shadow: none; pointer-events: none; }
+.body > .content:is([hidden], .away) > * { opacity: 0; transition: opacity calc(.15s * var(--t)) ease-in; }
+/* The dialogs in a page keep their own movement. */
+.body > .content > .sheet { transition: opacity calc(.21s * var(--t)) ease-in, scale calc(.21s * var(--t)) ease-in, display calc(.21s * var(--t)) allow-discrete; }
+.body > .content > .sheet:not([hidden]) { transition: opacity calc(.3s * var(--t)) var(--ease), scale calc(.3s * var(--t)) var(--ease), display 0s allow-discrete; }
+.body > .content > .shade { transition: opacity calc(.25s * var(--t)), display calc(.21s * var(--t)) allow-discrete; }
+
+/* A window of its own, such as Add download or the floating window (see motion.js). */
+body > :is(.box, .win) { transition: opacity calc(.3s * var(--t)) var(--ease), scale calc(.3s * var(--t)) var(--ease); }
+.gone body > :is(.box, .win) { opacity: 0; scale: .97; transition: opacity calc(.2s * var(--t)) ease-in, scale calc(.2s * var(--t)) ease-in; }
+.reveal { transition: opacity calc(.3s * var(--t)) var(--ease); }
+@starting-style { .reveal { opacity: 0; } }

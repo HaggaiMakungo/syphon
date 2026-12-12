@@ -4,6 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download options</title>
 <link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="motion.css">
+<script src="motion.js"></script>
 <link rel="stylesheet" href="popup.css">
 <style>
   .tile { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; gap: 12px; align-items: center; }
@@ -50,16 +52,14 @@
     part('pill').textContent = [offer.quality, known || (offer.media ? 'Size unavailable' : 'Checking the link\u2026')].filter(Boolean).join(' \u00b7 ');
     part('pill').title = offer.details || '';
   };
-  async function show(offer) {
+  function show(offer) {
     if (!offer) return;
     // The same offer arrives again as its size is found: only the size changes then.
     if (current === offer.offer) return pill(offer);
     current = offer.offer;
     part('title').textContent = offer.name; part('title').title = offer.name; part('host').textContent = offer.host;
     pill(offer); note();
-    let base = '';
-    try { base = (await call('settings')).folder; } catch {}
-    base = base.replace(/[\\/]+$/, '');
+    const base = offer.folder.replace(/[\\/]+$/, '');
     original = { name: offer.name, folder: offer.category && base ? base + '\\' + offer.category : base };
     part('name').value = original.name; part('folder').value = original.folder; part('remember').checked = false;
     sorted = !!offer.category; part('sorted').hidden = !sorted;

@@ -29,6 +29,51 @@ async fn engine_call(line: String, app: tauri::AppHandle) -> Result<String, Stri
     Ok(engine.handle(&line).await)
 }
 
+/// Windows on their way out: still visible while they fade, but to everything else already closed.
+static LEAVING: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+static LEFT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn leaving() -> std::sync::MutexGuard<'static, Vec<(String, u64)>> {
+    LEAVING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn is_up(window: &tauri::WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false) && !leaving().iter().any(|(label, _)| label == window.label())
+}
+
+/// Shows one of the small windows; its page fades in (motion.js).
+fn bring_up(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    leaving().retain(|(label, _)| label != window.label());
+    window.show()?;
+    window.emit("motion", serde_json::json!({ "label": window.label(), "leave": false }))
+}
+
+/// Lets the page fade out, then hides the window, unless it was brought up again meanwhile.
+fn put_away(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if !is_up(window) {
+        return Ok(());
+    }
+    let this = LEFT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    leaving().push((window.label().into(), this));
+    window.emit("motion", serde_json::json!({ "label": window.label(), "leave": true }))?;
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(220));
+        // On the window's own thread, as bring_up is, so the two cannot cross.
+        let _ = window.clone().run_on_main_thread(move || {
+            let mut leaving = leaving();
+            let before = leaving.len();
+            leaving.retain(|(_, n)| *n != this);
+            let still = leaving.len() != before;
+            drop(leaving);
+            if still {
+                let _ = window.hide();
+            }
+        });
+    });
+    Ok(())
+}
+
 /// The floating window's size, and the height of its collapsed strip.
 const FLOAT: (f64, f64, f64) = (470.0, 300.0, 120.0);
 
@@ -36,7 +81,7 @@ const FLOAT: (f64, f64, f64) = (470.0, 300.0, 120.0);
 #[tauri::command]
 fn float_toggle(app: tauri::AppHandle) -> tauri::Result<()> {
     match app.get_webview_window("float") {
-        Some(float) if float.is_visible()? => float.hide(),
+        Some(float) if is_up(&float) => put_away(&float),
         _ => show_float(&app),
     }
 }
@@ -45,8 +90,8 @@ fn float_toggle(app: tauri::AppHandle) -> tauri::Result<()> {
 fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
     let (Some(main), Some(float)) = (app.get_webview_window("main"), app.get_webview_window("float")) else { return Ok(()) };
     // A minimised window has no place on screen to measure from.
-    if float.is_visible()? || main.is_minimized()? {
-        float.show()?;
+    if is_up(&float) || main.is_minimized()? {
+        bring_up(&float)?;
         return float.set_focus();
     }
     let (at, size, scale) = (main.outer_position()?, main.outer_size()?, main.scale_factor()?);
@@ -54,13 +99,13 @@ fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
     let x = f64::from(at.x) + f64::from(size.width) - px(FLOAT.0 + 16.0);
     let y = f64::from(at.y) + f64::from(size.height) - px(32.0) - height;
     float.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))?;
-    float.show()?;
+    bring_up(&float)?;
     float.set_focus()
 }
 
 #[tauri::command]
 fn float_hide(app: tauri::AppHandle) -> tauri::Result<()> {
-    app.get_webview_window("float").map_or(Ok(()), |float| float.hide())
+    app.get_webview_window("float").map_or(Ok(()), |float| put_away(&float))
 }
 
 /// Collapses to the strip or back, keeping the footer where it is so the button stays under the pointer.
@@ -91,22 +136,24 @@ const POPUPS: [&str; 5] = ["add", "connect", "review", "offer", "renew"];
 fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
     let label = POPUPS.iter().find(|l| **l == label).ok_or("No such window.")?;
     let window = app.get_webview_window(label).ok_or("The window is not available.")?;
-    if !window.is_visible().unwrap_or(false) {
+    // A browser offer is sent again as its details arrive; that must not take the keyboard back.
+    let was_open = is_up(&window);
+    if !was_open {
         let _ = window.center();
     }
-    // A browser offer is sent again as its details arrive; that must not take the keyboard back.
-    let was_open = window.is_visible().unwrap_or(false);
-    window.show().map_err(|e| e.to_string())?;
+    // What to show goes first, so the window never appears with what it showed last time.
+    app.emit_to(*label, "popup-open", payload.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())?;
+    bring_up(&window).map_err(|e| e.to_string())?;
     if !was_open || *label != "offer" {
         let _ = window.set_focus();
     }
-    app.emit_to(*label, "popup-open", payload.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())
+    Ok(())
 }
 
 #[tauri::command]
 fn popup_hide(label: String, app: tauri::AppHandle) -> tauri::Result<()> {
     match POPUPS.contains(&label.as_str()).then(|| app.get_webview_window(&label)).flatten() {
-        Some(window) => window.hide(),
+        Some(window) => put_away(&window),
         None => Ok(()),
     }
 }
@@ -122,7 +169,7 @@ fn popup_fit(label: String, height: f64, app: tauri::AppHandle) -> tauri::Result
 
 #[tauri::command]
 fn done_hide(app: tauri::AppHandle) -> tauri::Result<()> {
-    app.get_webview_window("done").map_or(Ok(()), |done| done.hide())
+    app.get_webview_window("done").map_or(Ok(()), |done| put_away(&done))
 }
 
 /// Hands the finished file to whatever it is dropped on. Called while the button is still down.
@@ -275,20 +322,21 @@ fn show_offer(app: &tauri::AppHandle, view: Option<serde_json::Value>) {
     };
     let Some(view) = view else {
         let _ = window.set_always_on_top(false);
-        let _ = window.hide();
+        let _ = put_away(&window);
         return;
     };
-    let was_open = window.is_visible().unwrap_or(false);
+    let was_open = is_up(&window);
     if !was_open {
         let _ = window.center();
     }
-    let _ = window.show();
+    // Its details first, so it never appears with those of the download before it.
+    let _ = app.emit_to("offer", "popup-open", view);
+    let _ = bring_up(&window);
     if !was_open {
         // Over the browser it was asked from, which has the keyboard.
         let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
     }
-    let _ = app.emit_to("offer", "popup-open", view);
 }
 
 /// Opens the coordinator and keeps the page's list current.
@@ -343,9 +391,9 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
             // The completion window comes up on its own, wherever the main one is.
             if engine.completion_waiting() {
                 if let Some(done) = handle.get_webview_window("done") {
-                    if !done.is_visible().unwrap_or(true) {
+                    if !is_up(&done) {
                         let _ = done.center();
-                        let _ = done.show();
+                        let _ = bring_up(&done);
                         let _ = done.set_focus();
                     }
                 }
@@ -353,10 +401,10 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
             // A refused link asks for a new one where the person is, not in the main window.
             if engine.renewal_waiting() {
                 if let Some(renew) = handle.get_webview_window("renew") {
-                    if !renew.is_visible().unwrap_or(true) {
+                    if !is_up(&renew) {
                         let _ = renew.center();
                     }
-                    let _ = renew.show();
+                    let _ = bring_up(&renew);
                     let _ = renew.set_focus();
                 }
             }
@@ -448,7 +496,7 @@ pub fn run() {
                         engine.completion_dismiss_shown();
                     }
                     if let Some(window) = app.get_webview_window("done") {
-                        let _ = window.hide();
+                        let _ = put_away(&window);
                     }
                 }
             }
@@ -463,7 +511,7 @@ pub fn run() {
                 if POPUPS.contains(&label.as_str()) {
                     api.prevent_close();
                     if let Some(window) = app.get_webview_window(label) {
-                        let _ = window.hide();
+                        let _ = put_away(&window);
                     }
                 }
             }

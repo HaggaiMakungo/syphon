@@ -29,6 +29,8 @@ pub struct Offers {
     duplicates: Mutex<BTreeMap<u64, (Value, oneshot::Sender<Resolution>)>>,
     /// `settings.json`, once the data directory is known.
     settings: Mutex<Option<PathBuf>>,
+    /// Where downloads go when no other folder was chosen.
+    downloads: Mutex<PathBuf>,
     /// Whether the page has asked for the list, so messages reach it.
     listening: AtomicBool,
     /// A link to list once it does: the browser may have started the app for it.
@@ -48,7 +50,7 @@ pub struct Offers {
 
 impl Offers {
     pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front), show: Mutex::default(), shown: Mutex::default(), renewals: Renewals::default() }
+        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), downloads: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front), show: Mutex::default(), shown: Mutex::default(), renewals: Renewals::default() }
     }
 
     pub fn on_offer(&self, show: impl Fn(Option<Value>) + Send + Sync + 'static) {
@@ -68,46 +70,56 @@ impl Offers {
         view
     }
 
-    fn show_offer(&self, view: Option<Value>) {
-        if let Some(show) = self.show.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            show(view);
+    /// Tells the window what to show, if `pick` finds that has changed. What to show is decided under the
+    /// same lock it is shown under: otherwise a size found late could bring back an offer just answered.
+    fn show_offer(&self, pick: impl FnOnce() -> Option<Option<Value>>) {
+        let show = self.show.lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some(view), Some(show)) = (pick(), show.as_ref()) {
+            show(view.map(|view| self.with_folder(view)));
         }
+    }
+
+    /// Adds where the file would go, so the window is complete as it appears.
+    fn with_folder(&self, mut view: Value) -> Value {
+        view["folder"] = json!(self.folder().to_string_lossy());
+        view
+    }
+
+    /// Where new downloads go.
+    fn folder(&self) -> PathBuf {
+        self.saved().save_folder.unwrap_or_else(|| self.downloads.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
     /// Puts the next waiting offer in the window, or closes it when none is left.
     fn next_offer(&self) {
-        let next = {
+        self.show_offer(|| {
             let pending = self.pending();
             let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
             if shown.is_some_and(|id| pending.1.contains_key(&id)) {
-                return;
+                return None;
             }
             let next = pending.1.iter().next().map(|(id, (offer, _, preview))| (*id, Self::view(*id, offer, preview.as_ref())));
             *shown = next.as_ref().map(|(id, _)| *id);
-            next.map(|(_, view)| view)
-        };
-        self.show_offer(next);
+            Some(next.map(|(_, view)| view))
+        });
     }
 
     /// The window shows an offer again as its size is found.
     fn refresh_offer(&self, id: u64) {
-        let view = {
+        self.show_offer(|| {
             let pending = self.pending();
             if *self.shown.lock().unwrap_or_else(|e| e.into_inner()) != Some(id) {
-                return;
+                return None;
             }
-            pending.1.get(&id).map(|(offer, _, preview)| Self::view(id, offer, preview.as_ref()))
-        };
-        if view.is_some() {
-            self.show_offer(view);
-        }
+            pending.1.get(&id).map(|(offer, _, preview)| Some(Self::view(id, offer, preview.as_ref())))
+        });
     }
 
     /// What the window should be showing now, for one that has only just loaded.
     fn current_offer(&self) -> Value {
         let pending = self.pending();
         let shown = *self.shown.lock().unwrap_or_else(|e| e.into_inner());
-        shown.and_then(|id| pending.1.get(&id).map(|(offer, _, preview)| Self::view(id, offer, preview.as_ref()))).unwrap_or(Value::Null)
+        shown.and_then(|id| pending.1.get(&id).map(|(offer, _, preview)| self.with_folder(Self::view(id, offer, preview.as_ref())))).unwrap_or(Value::Null)
     }
 
     fn pending(&self) -> MutexGuard<'_, (u64, Pending)> {
@@ -390,6 +402,7 @@ pub struct Engine {
 impl Engine {
     pub async fn open(store: &Path, downloads: PathBuf, offers: Arc<Offers>) -> Self {
         *offers.settings.lock().unwrap_or_else(|e| e.into_inner()) = store.parent().map(|data| data.join("settings.json"));
+        *offers.downloads.lock().unwrap_or_else(|e| e.into_inner()) = downloads.clone();
         let saved = offers.saved();
         let coordinator = Coordinator::open(store, saved.options()).await.map_err(|e| e.to_string());
         if let Ok(coordinator) = &coordinator {
@@ -420,7 +433,7 @@ impl Engine {
 
     /// Where new downloads go.
     fn folder(&self) -> PathBuf {
-        self.offers.saved().save_folder.unwrap_or_else(|| self.downloads.clone())
+        self.offers.folder()
     }
 
     /// What the Settings and Help pages show.
@@ -1157,6 +1170,9 @@ mod tests {
         // The second waits; the window stays on the first.
         assert_eq!(*shown.lock().unwrap(), [Some(a)]);
         assert_eq!(send(&e, &format!(r#"{{"cmd":"offer-current"}}"#)).await["result"]["offer"], a);
+        // It arrives with its folder, so the window has nothing left to wait for.
+        assert_eq!(send(&e, r#"{"cmd":"offer-current"}"#).await["result"]["folder"], json!(e.folder().to_string_lossy()));
+        assert!(e.folder().ends_with("queue-files") || e.folder().to_string_lossy().contains("queue-files"));
         send(&e, &json!({"cmd":"confirm","offer":a,"accept":false}).to_string()).await;
         assert_eq!(*shown.lock().unwrap(), [Some(a), Some(b)]);
         send(&e, &json!({"cmd":"confirm","offer":b,"accept":true}).to_string()).await;

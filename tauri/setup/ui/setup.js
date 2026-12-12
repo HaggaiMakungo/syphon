@@ -7,9 +7,10 @@ const GLOBE = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="
 const BOOK = '<svg viewBox="0 0 16 16"><path d="M3 3.5h4a1 1 0 011 1V13a1 1 0 00-1-1H3zM13 3.5H9a1 1 0 00-1 1V13a1 1 0 011-1h4z"/></svg>';
 const LOGO = '<img class="logo" src="shared/brand/ribbon.png" alt="">';
 const RING = 2 * Math.PI * 22;
+const RINGS = id => `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="22" fill="none" stroke="#ffffff1c" stroke-width="6"/><circle ${id} class="arc" cx="27" cy="27" r="22" fill="none" stroke="#bcadff" stroke-width="6" stroke-linecap="round" stroke-dasharray="${RING}" transform="rotate(-90 27 27)"/></svg>`;
 
 // kind: fresh, update, repair, or older (replacing the C# app's copy).
-let info, view = '', kind = 'fresh', picked = 0, target = null;
+let drawn = '', info, view = '', kind = 'fresh', picked = 0, target = null;
 let folder = '', touched = false, all = false, desktop = true, dropOlder = true, freeText = '';
 let problem = '', busy = false, percent = 0, doing = '', cleaned = 0, why = '', browser = 'Chrome', said = '', opened = false;
 
@@ -61,7 +62,7 @@ const VIEWS = {
   },
 
   install: () => [
-    `<h3>${WORDS[kind][1]}</h3><div class="hero gauge"><span><b id="percent"></b><small id="doing"></small></span><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="22" fill="none" stroke="#ffffff1c" stroke-width="6"/><circle id="ring" cx="27" cy="27" r="22" fill="none" stroke="#bcadff" stroke-width="6" stroke-linecap="round" stroke-dasharray="${RING}" transform="rotate(-90 27 27)"/></svg></div><div class="stack">${['Copying program files', 'Registering the browser connection', 'Creating shortcuts'].map((text, i) => { const step = taskStep(); return `<div class="task ${i < step ? 'done' : i === step ? 'now' : ''}"><i>${i < step ? '✓' : ''}</i>${text}</div>`; }).join('')}</div>`,
+    `<h3>${WORDS[kind][1]}</h3><div class="hero gauge"><span><b id="percent"></b><small id="doing"></small></span>${RINGS('id="ring"')}</div><div class="stack">${['Copying program files', 'Registering the browser connection', 'Creating shortcuts'].map((text, i) => { const step = taskStep(); return `<div class="task ${i < step ? 'done' : i === step ? 'now' : ''}"><i>${i < step ? '✓' : ''}</i>${text}</div>`; }).join('')}</div>`,
     button('Cancel', 'cancel', 'ghost', all || taskStep() > 0 || doing === CANCELLING) + gap + main('Installing…', '', true)],
 
   browser: () => [
@@ -69,7 +70,7 @@ const VIEWS = {
     button('Skip integration for now', 'finish', 'ghost', busy) + gap + main('Connect browser', 'connect', busy)],
 
   finish: () => [
-    `<div class="hero">${LOGO}<span><b>${WORDS[kind][2]}</b><small>${kind === 'fresh' ? 'Syphon is ready.' : 'Your downloads, history and preferences were preserved.'}</small></span></div><p>${kept() ? 'Open Syphon now, or finish setup and launch it later. Your previous browser connection choice was preserved.' : 'Open Syphon to start downloading, or finish setup and launch it later. Your downloads remain in your own folders.'}</p><div class="lbl">INSTALLED TO</div><div class="path">${safe(folder)}</div>${failure()}`,
+    `<div class="hero"><span class="emblem">${RINGS('')}${LOGO}</span><span class="words"><b>${WORDS[kind][2]}</b><small>${kind === 'fresh' ? 'Syphon is ready.' : 'Your downloads, history and preferences were preserved.'}</small></span></div><p>${kept() ? 'Open Syphon now, or finish setup and launch it later. Your previous browser connection choice was preserved.' : 'Open Syphon to start downloading, or finish setup and launch it later. Your downloads remain in your own folders.'}</p><div class="lbl">INSTALLED TO</div><div class="path">${safe(folder)}</div>${failure()}`,
     button('Close Setup', 'close', 'ghost') + gap + main(opened ? 'Syphon opened' : 'Open Syphon', 'open', opened)],
 
   stopped: () => [
@@ -115,21 +116,71 @@ const VIEWS = {
 const extensionsPage = () => browser === 'Edge' ? 'edge://extensions' : 'chrome://extensions';
 const extensionFolder = () => `${folder}\\extensions`;
 
+/** Makes a part of the page match its new text while keeping what has not changed, so ticks and messages can move. */
+function patch(node, html) {
+  const wanted = document.createElement(node.nodeName);
+  wanted.innerHTML = html;
+  match(node, wanted);
+}
+function match(old, wanted) {
+  const had = [...old.childNodes], next = [...wanted.childNodes];
+  next.forEach((n, i) => {
+    const o = had[i];
+    if (!o) return old.append(n);
+    if (o.nodeName !== n.nodeName || o.dataset?.do !== n.dataset?.do) return o.replaceWith(n);
+    if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
+    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
+    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+    if (o.nodeName === 'INPUT' && o.value !== n.value) o.value = n.value;
+    match(o, n);
+  });
+  had.slice(next.length).forEach(n => n.remove());
+}
+/** Puts a new screen in; the one before it leaves in the direction of travel. */
+function turn(content, way) {
+  const old = el('well').lastElementChild, next = document.createElement('div');
+  next.innerHTML = content;
+  if (old) {
+    [...el('well').children].forEach(v => v !== old && v.remove());
+    old.inert = true;
+    old.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    const going = play(old, [{ opacity: 1, translate: '0' }, { opacity: 0, translate: `${-12 * way}px` }], 150, 'ease-in');
+    going ? going.onfinish = () => old.remove() : old.remove();
+    play(next, [{ opacity: 0, translate: `${12 * way}px` }, { opacity: 1, translate: '0' }], 248, undefined, 128);
+  }
+  el('well').append(next);
+  return next;
+}
+/** The one longer moment: the ring closes, then the ribbon settles in its place. */
+function celebrate() {
+  const ring = document.querySelector('.emblem svg');
+  play(ring, [{ opacity: 1, scale: 1 }, { opacity: 1, scale: 1, offset: .55 }, { opacity: 0, scale: 1.12 }], 630, 'ease-out');
+  play(ring.querySelector('.arc'), [{ strokeDashoffset: RING * .12 }, { strokeDashoffset: 0 }], 300, 'ease-out');
+  play(document.querySelector('.emblem .logo'), [{ opacity: 0, scale: .8 }, { opacity: 1, scale: 1 }], 420, undefined, 330);
+  play(document.querySelector('.words'), [{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0' }], 390, undefined, 360);
+}
+
 function draw(focus = true) {
   const [content, dock] = VIEWS[view]();
   const steps = RAILS[/^(uninstall|remov)/.test(view) ? 'remove' : /^clean/.test(view) ? 'cleanup' : view === 'manage' ? 'update' : kind];
   const at = view === 'finish' ? steps.length - 1 : AT[view];
   document.title = el('title').textContent = TITLES[view] ?? 'Syphon Setup';
   el('rail').hidden = view === 'guide';
-  el('rail').innerHTML = steps.map((s, i) => `<span class="${i === at ? 'on' : i < at ? 'done' : ''}"><i>${i < at ? '✓' : i + 1}</i>${s}</span>`).join('');
-  const scroll = el('well').scrollTop;
-  el('well').className = `swell${view === 'guide' ? ' tall' : ''}${problem ? ' tight' : ''}`;
-  el('well').innerHTML = content;
-  el('dock').innerHTML = dock;
+  patch(el('rail'), `<div class="mark" style="translate: 0 ${at * 36}px"></div>` + steps.map((s, i) => `<span class="${i === at ? 'on' : i < at ? 'done' : ''}"><i>${i < at ? '✓' : i + 1}</i>${s}</span>`).join(''));
+  const turned = view !== drawn, way = drawn === 'guide' || (view !== 'guide' && AT[view] < AT[drawn]) ? -1 : 1;
+  const page = turned ? turn(content, way) : el('well').lastElementChild;
+  page.className = `view${view === 'guide' ? ' tall' : ''}${problem ? ' tight' : ''}`;
+  if (turned) {
+    el('dock').innerHTML = dock;
+    if (drawn) [...el('dock').children].forEach(b => play(b, [{ opacity: 0 }, { opacity: getComputedStyle(b).opacity }], 285, 'ease-out'));
+    if (view === 'finish') celebrate();
+  } else {
+    patch(page, content); patch(el('dock'), dock);
+  }
+  drawn = view;
   document.querySelector('.close').disabled = busy;
   if (view === 'install') gauge();
   if (focus) (el('dock').querySelector('.pri:not(:disabled), .dng:not(:disabled)') ?? el('dock').querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
-  else el('well').scrollTop = scroll;
 }
 function show(next) {
   view = next; problem = ''; said = ''; draw();
