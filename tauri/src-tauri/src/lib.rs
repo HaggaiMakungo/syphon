@@ -245,6 +245,18 @@ fn start_handoff(_: &tauri::AppHandle, _: &Engine) -> Result<(), String> {
     Ok(())
 }
 
+/// Lets Setup ask Syphon to quit, as the tray menu does, before it replaces or removes the program.
+#[cfg(windows)]
+fn listen_for_setup(app: &tauri::AppHandle) {
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+    let app = app.clone();
+    std::thread::spawn(move || unsafe {
+        let Ok(event) = CreateEventW(None, false, false, windows::core::w!("Local\\Syphon.SetupClose")) else { return };
+        WaitForSingleObject(event, INFINITE);
+        app.exit(0);
+    });
+}
+
 /// The options window for a browser download: shown by the app itself, so it needs neither the main
 /// window nor its page, and a main window hidden in the tray stays hidden.
 fn show_offer(app: &tauri::AppHandle, view: Option<serde_json::Value>) {
@@ -388,6 +400,8 @@ pub fn run() {
                     tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
                 }
                 start_tray(app.handle())?;
+                #[cfg(windows)]
+                listen_for_setup(app.handle());
             }
             // How the native host or Windows startup launches the app: out of the way until something needs an answer.
             if open || (!demo && background && WANTED.load(std::sync::atomic::Ordering::SeqCst)) {

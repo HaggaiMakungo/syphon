@@ -21,7 +21,8 @@ if (-not $DependencyRoot) {
     $DependencyRoot = Join-Path $repoRoot '.tools\release-deps\win-x64'
 }
 if (-not $TargetDir) {
-    $TargetDir = 'C:\Users\GH0STHUNT3R\AppData\Local\Temp\syphon-cutover-target'
+    # Not in TEMP: cleaners delete old-dated files there, even during a build.
+    $TargetDir = Join-Path $env:LOCALAPPDATA 'syphon-build'
 }
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
@@ -58,6 +59,19 @@ $payloadHost = Join-Path $srcTauri 'payload\host'
 if (Test-Path -LiteralPath $payloadHost) { Remove-Item -LiteralPath $payloadHost -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $payloadHost | Out-Null
 Copy-Item -LiteralPath (Join-Path $TargetDir 'release\syphon-host.exe') -Destination (Join-Path $payloadHost 'syphon-host.exe') -Force
+
+# Build the setup app. The copy staged here has no package inside: installed, it is the uninstaller.
+$setupRoot = Join-Path $tauriRoot 'setup'
+$setupVersion = (Get-Content -LiteralPath (Join-Path $setupRoot 'tauri.conf.json') -Raw | ConvertFrom-Json).version
+if ($setupVersion -ne $version) { throw "Syphon is $version but its setup app is $setupVersion." }
+Write-Host "Building Syphon Setup (release, offline)..."
+& cargo build --offline --release --bins --example pack --manifest-path (Join-Path $setupRoot 'Cargo.toml')
+if ($LASTEXITCODE -ne 0) { throw 'Syphon Setup release build failed.' }
+$setupExe = Join-Path $TargetDir 'release\syphon-setup.exe'
+$payloadSetup = Join-Path $srcTauri 'payload\setup'
+if (Test-Path -LiteralPath $payloadSetup) { Remove-Item -LiteralPath $payloadSetup -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $payloadSetup | Out-Null
+Copy-Item -LiteralPath $setupExe -Destination (Join-Path $payloadSetup 'Syphon Setup.exe') -Force
 
 # Stage browser extension into payload/extensions.
 $payloadExt = Join-Path $srcTauri 'payload\extensions'
@@ -104,7 +118,10 @@ if (-not $builtInstaller) {
 
 $outExeName = "Syphon-Setup-$version-win-x64.exe"
 $outExePath = Join-Path $OutputDirectory $outExeName
-Copy-Item -LiteralPath $builtInstaller.FullName -Destination $outExePath -Force
+# Put the NSIS installer inside the setup app, with the checksums every installed file must have.
+& (Join-Path $TargetDir 'release\examples\pack.exe') $setupExe $builtInstaller.FullName $version $outExePath `
+    "tools=$payloadTools" "host=$payloadHost" "extensions=$payloadExt" "setup=$payloadSetup" "syphon.exe=$(Join-Path $TargetDir 'release\syphon.exe')"
+if ($LASTEXITCODE -ne 0) { throw 'Packing the setup program failed.' }
 $hashHex = (Get-FileHash -LiteralPath $outExePath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'SHA256SUMS.txt'), "$hashHex  $outExeName`r`n", [System.Text.Encoding]::ASCII)
 

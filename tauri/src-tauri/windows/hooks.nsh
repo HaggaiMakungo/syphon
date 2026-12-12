@@ -34,8 +34,6 @@
   !insertmacro SYPHON_CHECK_RUNNING "Syphon.exe"
   !insertmacro SYPHON_CHECK_RUNNING "syphon-host.exe"
   !insertmacro SYPHON_CHECK_RUNNING "Syphon.NativeHost.exe"
-  !insertmacro SYPHON_CHECK_RUNNING "Bridge.exe"
-  !insertmacro SYPHON_CHECK_RUNNING "qml.exe"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -50,10 +48,22 @@
   StrCpy $2 "$INSTDIR\host\com.syphon.downloads.json"
   !insertmacro SYPHON_WRITE_UTF8
 
-  WriteRegStr HKCU "Software\Google\Chrome\NativeMessagingHosts\com.syphon.downloads" "" "$INSTDIR\host\com.syphon.downloads.json"
-  WriteRegStr HKCU "Software\Microsoft\Edge\NativeMessagingHosts\com.syphon.downloads" "" "$INSTDIR\host\com.syphon.downloads.json"
+  ; Syphon Setup asks about the browser connection on its own screen, so it has this step left out.
+  ${GetOptions} $CMDLINE "/SKIPBROWSER" $0
+  ${If} ${Errors}
+    WriteRegStr SHCTX "Software\Google\Chrome\NativeMessagingHosts\com.syphon.downloads" "" "$INSTDIR\host\com.syphon.downloads.json"
+    WriteRegStr SHCTX "Software\Microsoft\Edge\NativeMessagingHosts\com.syphon.downloads" "" "$INSTDIR\host\com.syphon.downloads.json"
+  ${EndIf}
+
+  ; Windows' own Uninstall button opens Syphon Setup's removal screen.
+  WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" '"$INSTDIR\setup\Syphon Setup.exe" --uninstall'
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S /$MultiUser.InstallMode'
 
   CreateShortCut "$SMPROGRAMS\Syphon.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open" "$INSTDIR\${MAINBINARYNAME}.exe" 0
+  ${If} ${Silent}
+  ${AndIf} $NoShortcutMode <> 1
+    CreateShortCut "$DESKTOP\Syphon.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--open" "$INSTDIR\${MAINBINARYNAME}.exe" 0
+  ${EndIf}
 
   IfSilent _syphon_skip_legacy_prompt
   IfFileExists "$PROGRAMFILES64\Syphon\Uninstall.exe" 0 _syphon_skip_legacy_prompt
@@ -62,17 +72,19 @@
 _syphon_skip_legacy_prompt:
 !macroend
 
+!macro SYPHON_FORGET_BROWSER ROOT KEY
+  ReadRegStr $0 ${ROOT} "Software\${KEY}\NativeMessagingHosts\com.syphon.downloads" ""
+  ${If} $0 == "$INSTDIR\host\com.syphon.downloads.json"
+    DeleteRegKey ${ROOT} "Software\${KEY}\NativeMessagingHosts\com.syphon.downloads"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
-  ReadRegStr $0 HKCU "Software\Google\Chrome\NativeMessagingHosts\com.syphon.downloads" ""
-  StrCmp $0 "$INSTDIR\host\com.syphon.downloads.json" 0 _syphon_keep_chrome
-  DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\com.syphon.downloads"
-_syphon_keep_chrome:
-
-  ReadRegStr $0 HKCU "Software\Microsoft\Edge\NativeMessagingHosts\com.syphon.downloads" ""
-  StrCmp $0 "$INSTDIR\host\com.syphon.downloads.json" 0 _syphon_keep_edge
-  DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\com.syphon.downloads"
-_syphon_keep_edge:
-
+  ; A copy for all users can also have a record of this user's own.
+  !insertmacro SYPHON_FORGET_BROWSER HKCU "Google\Chrome"
+  !insertmacro SYPHON_FORGET_BROWSER HKCU "Microsoft\Edge"
+  !insertmacro SYPHON_FORGET_BROWSER SHCTX "Google\Chrome"
+  !insertmacro SYPHON_FORGET_BROWSER SHCTX "Microsoft\Edge"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Syphon"
   StrCmp $0 '"$INSTDIR\${MAINBINARYNAME}.exe" --startup' 0 _syphon_keep_run
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Syphon"

@@ -1,0 +1,119 @@
+/* From the approved installer mockups: Side Rail, Fields and Checks, Hero Ring, Pick Rows. */
+:root{color-scheme:dark;font:13px "Chivo","Segoe UI",sans-serif;color:#f2eff5;background:transparent;
+ --lav:#8f85f0;--lav2:#bcadff;--muted:#b4afb9;--sec:#8d8793;--well:#171719;--field:#0b0b0d;--ok:#8fd9a8;
+ --weave:repeating-linear-gradient(135deg,#ffffff09 0 1px,transparent 1px 4px);--card:linear-gradient(#29292d,#252528)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.ishell{width:100%;height:100%;border-radius:26px;padding:8px;background:linear-gradient(#2c2c30,#222225);box-shadow:inset 0 1px 0 #ffffff14,inset 0 0 0 1px #ffffff10;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.wbar{height:36px;display:flex;align-items:center;gap:9px;padding:0 4px 0 8px;flex:none}
+.wbar h2,.wbar img,.wbar span,.close svg{pointer-events:none}
+.wbar h2{font-size:12.5px;font-weight:700;margin:0;flex:1}
+.logo{width:22px;height:20px;object-fit:contain;flex:none}
+.ver{font-size:10.5px;color:var(--sec)}
+.close{width:30px;height:30px;padding:0;border:0;border-radius:9px;background:var(--weave),var(--well);box-shadow:inset 0 1px 4px #000c;display:grid;place-items:center;color:#dfdbe4;cursor:pointer}
+.close:hover{background:#d9708b33}
+.close:disabled{opacity:.4;pointer-events:none}
+.sbody{flex:1;min-height:0;display:flex;gap:6px}
+.rail{width:128px;flex:none;border-radius:18px;background:var(--field);box-shadow:inset 0 1px 4px #000;padding:10px 8px;display:flex;flex-direction:column;gap:4px}
+.rail span{display:flex;align-items:center;gap:9px;min-height:32px;padding:0 10px;border-radius:12px;color:var(--muted);font-size:11.5px;font-weight:700}
+.rail i{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #6f6a78;display:grid;place-items:center;font-style:normal;font-size:10px;flex:none}
+.rail .on{background:#8f85f026;color:#e4defc}.rail .on i{background:var(--lav);color:#100d23;box-shadow:none}
+.rail .done i{background:#8f85f033;box-shadow:none;color:var(--lav2)}
+.swell{flex:1;min-width:0;border-radius:18px;background:var(--weave),var(--well);box-shadow:inset 0 1px 4px #000a,0 1px 0 #ffffff10;padding:18px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.swell>*{flex:none}
+.swell h3{font:600 19px "Zalando Sans Expanded","Segoe UI",sans-serif;margin:0}
+.swell h3.long{font-size:16px}
+.swell p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.sdock{height:48px;border-radius:99px;background:var(--field);box-shadow:inset 0 1px 4px #000,0 1px 0 #ffffff0d;padding:0 6px;display:flex;align-items:center;gap:6px;flex:none}
+.spc{flex:1}
+.pill{white-space:nowrap;height:28px;padding:0 13px;border:0;border-radius:99px;background:#ffffff10;color:#e8e4ee;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.pill:hover{background:#ffffff1c}
+.pill.pri{background:var(--lav);color:#100d23}.pill.pri:hover{background:#a49cf5}
+.pill.ghost{background:transparent;color:var(--muted)}.pill.ghost:hover{color:#fff;background:#ffffff0e}
+.pill.dng{background:#d9708b;color:#2a0f18}.pill.dng:hover{background:#e283a0}
+.pill.dnl{background:#d9708b26;color:#f2a0b4}.pill.dnl:hover{background:#d9708b3d}
+.pill:disabled{opacity:.4;pointer-events:none}
+.sdock .pill{height:36px}
+.facts{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.fact{display:flex;gap:10px;align-items:center;border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 2px 6px #0006;padding:9px 12px;font-size:12px}
+.fact i{width:8px;height:8px;border-radius:50%;background:var(--lav);flex:none}
+.field2{display:flex;align-items:center;gap:8px;height:36px;border-radius:99px;background:var(--field);box-shadow:inset 0 1px 4px #000,0 1px 0 #ffffff0d;padding:0 6px 0 14px}
+.field2:focus-within{box-shadow:inset 0 1px 4px #000,0 0 0 2px #8f85f099}
+.field2 input{flex:1;min-width:0;background:none;border:0;outline:0;color:#eeeaf2;font:inherit;font-size:12px;user-select:text;-webkit-user-select:text}
+.field2 input[readonly]{color:var(--muted)}
+.field2 .pill{height:26px;font-size:11px}
+.swell p.space{font-size:10.5px;margin:0 2px}
+.space b{color:#eeeaf2}
+.chk{display:flex;align-items:center;gap:10px;width:100%;border:0;cursor:pointer;text-align:left;border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 2px 6px #0006;padding:9px 12px;font-size:12px}
+.chk:hover{background:linear-gradient(#303035,#2a2a2e)}
+.chk:disabled{opacity:.55;pointer-events:none}
+.chk small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
+.cb{width:17px;height:17px;border-radius:6px;box-shadow:inset 0 0 0 1.5px #8a8590;flex:none;display:grid;place-items:center}
+.cb svg{width:11px;height:11px;fill:none;stroke:#100d23;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.chk[aria-checked=true] .cb{background:var(--lav);box-shadow:none}.chk[aria-checked=true] .cb svg{opacity:1}
+.hero{border-radius:16px;padding:16px;background:linear-gradient(#34305a,#262438);box-shadow:inset 0 1px 0 #ffffff1c,0 3px 12px #0008;display:flex;gap:14px;align-items:center}
+.hero .logo{width:44px;height:40px}
+.hero b{font:600 17px "Zalando Sans Expanded","Segoe UI",sans-serif;display:block}
+.hero small{display:block;color:#cfc8ff;font-size:11.5px;margin-top:2px}
+.hero.gauge{justify-content:space-between}
+#ring{transition:stroke-dashoffset .2s linear}
+.stack{display:flex;flex-direction:column;gap:7px}
+.task{display:flex;gap:10px;align-items:center;font-size:12px;padding:7px 2px;color:var(--muted)}
+.task i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #6f6a78;flex:none;display:grid;place-items:center;font-style:normal;font-size:9px}
+.task.done{color:#eeeaf2}.task.done i{background:var(--lav);box-shadow:none;color:#100d23}
+.task.now{color:#eeeaf2}.task.now i{box-shadow:none;border:2px solid #ffffff22;border-top-color:var(--lav);animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.banner2{border-radius:16px;padding:13px 14px;display:flex;gap:12px;align-items:center}
+.banner2.ok{background:linear-gradient(#23362e,#1f2a26);box-shadow:inset 0 1px 0 #8fd9a822,0 3px 12px #0008}
+.banner2.bad{background:linear-gradient(#3a2530,#2a1f25);box-shadow:inset 0 1px 0 #d9708b22,0 3px 12px #0008}
+.banner2.warn{background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007}
+.banner2 .ic{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;flex:none;font-weight:700}
+.banner2.ok .ic{background:#8fd9a822;color:var(--ok)}.banner2.bad .ic{background:#d9708b26;color:#f2a0b4}.banner2.warn .ic{background:#ffffff12;color:var(--muted)}
+.banner2 b{font:600 15px "Zalando Sans Expanded","Segoe UI",sans-serif;display:block}
+.banner2.small b{font-size:13px}
+.banner2 small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.4}
+.ic svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.opt{display:flex;gap:10px;align-items:center;width:100%;border:0;cursor:pointer;text-align:left;border-radius:14px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007;padding:10px 12px}
+.opt:hover{background:linear-gradient(#303035,#2a2a2e)}
+.opt .ic{width:30px;height:30px;border-radius:10px;background:#8f85f026;color:var(--lav2);display:grid;place-items:center;flex:none}
+.opt b{font-size:12px}
+.opt.pri{background:linear-gradient(#34305a,#2a2845);box-shadow:inset 0 0 0 1px #8f85f088}
+.lbl{font-size:10.5px;font-weight:700;color:var(--sec);margin:0 2px}
+.path{font:11px/1.45 Consolas,monospace;color:#d7d1e6;background:var(--field);box-shadow:inset 0 1px 3px #000;border-radius:10px;padding:8px 10px;overflow-wrap:anywhere;white-space:pre-line}
+.swell>.rows{display:flex;flex-direction:column;gap:7px;overflow-y:auto;min-height:0;flex:0 1 auto}
+.rows::-webkit-scrollbar,.tall::-webkit-scrollbar{width:6px}.rows::-webkit-scrollbar-thumb,.tall::-webkit-scrollbar-thumb{background:#6b6390;border-radius:4px}
+.rowtile{display:flex;gap:10px;align-items:center;border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 2px 6px #0006;padding:10px 12px;flex:none}
+.rowtile b{display:block;font-size:12px}.rowtile small{display:block;font:11.5px Consolas,monospace;color:#d7d1e6;overflow-wrap:anywhere}
+.rowtile>span:first-child,.pickrow>span:last-child{min-width:0}
+.tag{margin-left:auto;flex:none;height:22px;display:inline-flex;align-items:center;padding:0 9px;border-radius:99px;background:#d9708b26;color:#f2a0b4;font-size:10px;font-weight:700;white-space:nowrap}
+.pickrow{display:flex;gap:10px;align-items:center;width:100%;border:0;cursor:pointer;text-align:left;border-radius:14px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007;padding:10px 12px;flex:none}
+.pickrow[aria-pressed=true]{background:linear-gradient(#34305a,#2a2845);box-shadow:inset 0 0 0 1px #8f85f088}
+.pickrow .rd{width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #8a8590;flex:none}
+.pickrow[aria-pressed=true] .rd{background:var(--lav);box-shadow:inset 0 0 0 3px #2a2845,0 0 0 1.5px var(--lav)}
+.pickrow b{display:block;font-size:12px}.pickrow small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.col{border-radius:14px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007;padding:11px 12px}
+.col .lbl{margin:0 0 5px}.swell .col p{font-size:11px;line-height:1.45}
+.err{margin:0 2px;color:#f2a0b4;font-size:11px;line-height:1.4;background:#d9708b14;border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center}
+.err.calm{color:var(--muted);background:#ffffff0c}
+.err span{flex:1;min-width:0;overflow-wrap:anywhere}
+.err .pill{height:24px;font-size:11px;padding:0 11px}
+
+.tight{gap:7px}.tight .aside{display:none}
+
+/* The browser steps, as in the app's Connect your browser window. */
+.swell.tall{overflow-y:auto;padding:10px;gap:8px}
+.card{display:grid;gap:8px;padding:10px 12px;border-radius:14px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 3px 9px #0007}
+.what{display:flex;align-items:center;justify-content:space-between}.what b{display:block;font-size:13px}.what span{color:var(--muted);font-size:11px}
+.seg{display:inline-flex;padding:3px;gap:2px;border-radius:99px;background:var(--field);box-shadow:inset 0 1px 4px #000}
+.seg button{height:26px;padding:0 12px;border:0;border-radius:99px;background:transparent;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--lav);color:#100d23}
+.stp{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;font-size:12.5px;color:#d6d0de;align-items:start;line-height:1.4}
+.stp .num{display:grid;place-items:center;width:24px;height:24px;border-radius:99px;background:#8f85f02e;font-size:11px;font-weight:700;color:var(--lav2)}
+.stp>div{padding-top:3px}
+.stp .field2{height:32px;margin-top:6px}.stp .field2 input{font:11.5px Consolas,monospace}
+.stp .pill{margin:7px 6px 0 0}.stp .field2 .pill{margin:0;height:24px}
+.note{font-size:11.5px;color:var(--lav2);padding-left:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

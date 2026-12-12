@@ -4,11 +4,13 @@
     "resources": {
       "payload/tools": "tools",
       "payload/host": "host",
-      "payload/extensions": "extensions"
+      "payload/extensions": "extensions",
+      "payload/setup": "setup"
     },
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "both",
+        "installerIcon": "icons/icon.ico",
         "compression": "lzma",
         "installerHooks": "windows/hooks.nsh"
       }
