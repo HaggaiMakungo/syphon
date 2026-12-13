@@ -5,7 +5,8 @@
       "payload/tools": "tools",
       "payload/host": "host",
       "payload/extensions": "extensions",
-      "payload/setup": "setup"
+      "payload/setup": "setup",
+      "payload/licenses": "licenses"
     },
     "windows": {
       "nsis": {

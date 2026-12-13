@@ -7,7 +7,7 @@ async(page)=>{
   const original=Element.prototype.attachShadow;
   Element.prototype.attachShadow=function(options){return original.call(this,{...options,mode:'open'})};
  });
- await page.route('**/companion/**',route=>{const rel=new URL(route.request().url()).pathname.split('/companion/')[1];return route.fulfill({path:'C:/Users/GH0STHUNT3R/Desktop/Dev/Syphon/extensions/syphon/'+rel})});
+ await page.route('**/companion/**',route=>{const rel=new URL(route.request().url()).pathname.split('/companion/')[1];return route.fulfill({path:'extensions/syphon/'+rel})});
  await page.setViewportSize({width:400,height:680});await page.goto('http://127.0.0.1:8769/companion/popup.html');
  await page.getByText('Added to Syphon',{exact:true}).waitFor();await page.waitForTimeout(200);
  if(await page.locator('svg[data-icon-family="phosphor"]').count()!==7)throw Error('Popup sharedglyphs');

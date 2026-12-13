@@ -100,6 +100,34 @@ foreach ($notice in @('FFmpeg-build-and-source.txt', 'FFmpeg-GPLv3.txt')) {
     }
 }
 
+# Stage licenses into payload/licenses (Tauri/Rust installer: exclude C#-only .NET and WPF notices).
+$payloadLicenses = Join-Path $srcTauri 'payload\licenses'
+if (Test-Path -LiteralPath $payloadLicenses) { Remove-Item -LiteralPath $payloadLicenses -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $payloadLicenses | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $payloadLicenses 'LICENSE.txt') -Force
+$licensesSource = Join-Path $repoRoot 'packaging\licenses'
+$shippedLicenseItems = @(
+    'FFmpeg-source-build.txt',
+    'ffmpeg-source-build',
+    'yt-dlp-LICENSE.txt',
+    'yt-dlp-THIRD-PARTY.txt',
+    'yt-dlp-runtime',
+    'curl-8.21.0-COPYING.txt',
+    'curl-zlib-1.3.1-LICENSE.txt',
+    'node-LICENSE.txt',
+    'WebView2-SDK-LICENSE.txt',
+    'WebView2-SDK-NOTICE.txt',
+    'chivo-OFL.txt',
+    'zalando-sans-OFL.txt'
+)
+foreach ($item in $shippedLicenseItems) {
+    $src = Join-Path $licensesSource $item
+    if (-not (Test-Path -LiteralPath $src)) {
+        throw "Missing required license item '$src'."
+    }
+    Copy-Item -LiteralPath $src -Destination (Join-Path $payloadLicenses $item) -Recurse -Force
+}
+
 # Build the Tauri desktop app and NSIS installer.
 Write-Host "Building Syphon $version NSIS installer..."
 Push-Location $tauriRoot
@@ -120,7 +148,7 @@ $outExeName = "Syphon-Setup-$version-win-x64.exe"
 $outExePath = Join-Path $OutputDirectory $outExeName
 # Put the NSIS installer inside the setup app, with the checksums every installed file must have.
 & (Join-Path $TargetDir 'release\examples\pack.exe') $setupExe $builtInstaller.FullName $version $outExePath `
-    "tools=$payloadTools" "host=$payloadHost" "extensions=$payloadExt" "setup=$payloadSetup" "syphon.exe=$(Join-Path $TargetDir 'release\syphon.exe')"
+    "tools=$payloadTools" "host=$payloadHost" "extensions=$payloadExt" "setup=$payloadSetup" "licenses=$payloadLicenses" "syphon.exe=$(Join-Path $TargetDir 'release\syphon.exe')"
 if ($LASTEXITCODE -ne 0) { throw 'Packing the setup program failed.' }
 $hashHex = (Get-FileHash -LiteralPath $outExePath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'SHA256SUMS.txt'), "$hashHex  $outExeName`r`n", [System.Text.Encoding]::ASCII)

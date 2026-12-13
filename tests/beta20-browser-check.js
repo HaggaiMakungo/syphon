@@ -8,7 +8,7 @@ async(page)=>{
   window.publish=patch=>{Object.assign(fixture,patch);listeners.forEach(fn=>fn({data:{type:'model',model:fixture}}))};
   window.chrome={webview:{addEventListener:(name,fn)=>listeners.push(fn),postMessage:msg=>{sent.push(msg);if(msg.action==='ready')setTimeout(()=>publish({}),0);if(msg.action==='navigate')publish({page:msg.page});if(msg.action==='select')publish({selectedId:msg.id,expanded:msg.expanded??false});}}};
  });
- await page.route('**/DesktopAssets/app.js',route=>route.fulfill({path:'C:/Users/GH0STHUNT3R/Desktop/Dev/Syphon/src/Syphon.Desktop/DesktopAssets/app.js',contentType:'application/javascript'}));
+ await page.route('**/DesktopAssets/app.js',route=>route.fulfill({path:'src/Syphon.Desktop/DesktopAssets/app.js',contentType:'application/javascript'}));
  await page.goto('http://127.0.0.1:8768/src/Syphon.Desktop/DesktopAssets/index.html');
  await page.locator('.transfer').first().waitFor();
  if(await page.locator('.rail').count()!==1)throw Error('Missing live layout');if(await page.locator('.beta20-rail,.app-frame').count())throw Error('Legacy layout is still active');

@@ -4,13 +4,29 @@ The root MIT license covers original Syphon code contributed to this project. It
 
 The installer retains component notices in `licenses/`, and frontend/font notices alongside the corresponding application assets. The source tree retains the originals under `packaging/licenses`, frontend font directories and generated asset notice files.
 
+## Tauri / Rust desktop build (`0.2.0-beta.1`+)
+
+| Material | Existing licensing/notice evidence |
+|---|---|
+| Syphon | Original Syphon code is licensed under the MIT License (`LICENSE`, copied to `licenses/LICENSE.txt`). |
+| FFmpeg and FFprobe | Uses the reviewed Syphon FFmpeg 9.0.2 source build, with GPL/version-3 enabled and nonfree disabled. Exact FFmpeg, LAME, x264, libxml2, zlib, libwebp and build-tool notices are retained under `licenses/ffmpeg-source-build` and `licenses/FFmpeg-source-build.txt`. |
+| yt-dlp and runtime | The project source has its own Unlicense notice (`licenses/yt-dlp-LICENSE.txt`). The standalone executable bundles other code (`licenses/yt-dlp-THIRD-PARTY.txt`); its upstream release describes the combined executable as GPLv3+. Python/wheel notices (`licenses/yt-dlp-runtime`) and curl/zlib notices (`licenses/curl-8.21.0-COPYING.txt`, `licenses/curl-zlib-1.3.1-LICENSE.txt`) are included. |
+| Node.js | Original Node license and bundled third-party notices (`licenses/node-LICENSE.txt`). |
+| WebView2 loader | Microsoft WebView2 SDK license and notice (`licenses/WebView2-SDK-LICENSE.txt`, `licenses/WebView2-SDK-NOTICE.txt`) for `WebView2LoaderStatic.lib` embedded via `webview2-com-sys`. |
+| Browser extension | Inter (`extensions/fonts/Inter-LICENSE.txt`), Phosphor icons (`extensions/Phosphor-Icons-LICENSE.txt`), Tabler icons (`extensions/Tabler-Icons-LICENSE.txt`), Chivo (`extensions/fonts/chivo-OFL.txt`), and Zalando Sans Expanded (`extensions/fonts/zalandosansexpanded-OFL.txt`). |
+| Chivo font | SIL Open Font License 1.1 (`licenses/chivo-OFL.txt`, from `https://github.com/Omnibus-Type/Chivo`, commit `b5918472a52bf2a1710cc571d84c4a90181ea90d`). |
+| Zalando Sans Expanded font | SIL Open Font License 1.1 (`licenses/zalando-sans-OFL.txt`, from `https://github.com/zalando/sans`, commit `8de85e2d3cc870792a38949c5244d3482bfbdca9`). |
+| Rust crates | Compiled from `tauri/src-tauri/Cargo.lock`, `tauri/core/Cargo.lock`, `tauri/engine/Cargo.lock`, `tauri/host/Cargo.lock`, and `tauri/setup/Cargo.lock` (automated third-party crate notice generation pending). |
+
+## C# / .NET build (Beta 20 and earlier)
+
 | Material | Existing licensing/notice evidence |
 |---|---|
 | FFmpeg and FFprobe | Beta 14 uses the reviewed Syphon FFmpeg 9.0.2 source build, with GPL/version-3 enabled and nonfree disabled. Exact FFmpeg, LAME, x264, libxml2, zlib, libwebp and build-tool notices are retained under `licenses/ffmpeg-source-build`, alongside build/input, compatibility and engineering-review records. |
 | yt-dlp | The project source has its own Unlicense notice. The standalone executable also bundles other code; its upstream release describes the combined executable as GPLv3+. Both the original project and third-party notices remain included. |
 | Node.js | Original Node license and bundled third-party notices remain included. |
-| .NET runtime and WPF | Original runtime/WPF licenses and third-party notices remain included. |
-| WebView2 SDK/bootstrapper | Microsoft SDK license/notice and the original bootstrapper remain subject to their own terms. |
+| .NET runtime and WPF | Original runtime/WPF licenses and third-party notices remain included (`packaging/licenses/dotnet-runtime-*`, `packaging/licenses/dotnet-wpf-*`). |
+| WebView2 SDK/bootstrapper | Microsoft SDK license/notice and the original bootstrapper remain subject to their own terms (`packaging/licenses/WebView2-SDK-*`). |
 | Frontend libraries, icons and fonts | Existing package/font/icon notices remain with the assets. |
 
 These entries identify retained evidence; they are not an exhaustive application SBOM. Exact bundled binary versions and hashes are recorded in `packaging/dependencies.win-x64.json` and the generated package provenance. Original source materials and unresolved vendor/bundled input gaps are tracked in the source manifests under `packaging/`; current native source/recipe mapping is closed in `packaging/NATIVE-SOURCE-CLOSURE.md`; older manifests remain historical.

@@ -157,6 +157,19 @@ Core extension tests require Node 20 or later; the optional DOM suite uses jsdom
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and verification, and [packaging/README.md](packaging/README.md) for installer builds.
 
+## Code signing policy
+
+Releases up to now are self-signed. We plan to apply to SignPath Foundation for free code signing for open-source projects.
+
+- Committer, reviewer and approver: [HaggaiMakungo](https://github.com/HaggaiMakungo)
+- Every release is approved by hand before it is signed.
+
+## Privacy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Two browser extension features are off until you turn them on. With "Show Syphon beside videos" on, Syphon asks a video's site which qualities it offers when the video plays. With "Use browser sign-in" on, Syphon sends that site's own cookies with its requests to the site.
+
 ## License
 
 Syphon's original code is [MIT licensed](LICENSE). Bundled dependencies retain their [own licenses and notices](THIRD-PARTY-NOTICES.md). Source-material collection and the remaining distribution work are tracked separately; the project license does not replace those obligations.
