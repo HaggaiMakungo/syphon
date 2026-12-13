@@ -234,11 +234,14 @@ jobs:
           $env:CARGO_INCREMENTAL = '0'
           $env:CARGO_PROFILE_DEV_DEBUG = '0'
           $env:CARGO_TARGET_DIR = 'C:\syphon-target'
+          # Run every suite, so that one run shows every failure.
+          $failed = @()
           foreach ($crate in @('engine', 'core', 'host', 'setup', 'src-tauri')) {
             Write-Host "Testing tauri/$crate..."
-            cargo test --offline --locked --manifest-path "tauri\$crate\Cargo.toml"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo test --offline --locked --no-fail-fast --manifest-path "tauri\$crate\Cargo.toml"
+            if ($LASTEXITCODE -ne 0) { $failed += $crate }
           }
+          if ($failed) { throw "Tests failed in: $($failed -join ', ')" }
 
       - name: Build unsigned NSIS installer
         shell: pwsh

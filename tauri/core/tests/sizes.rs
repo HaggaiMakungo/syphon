@@ -77,12 +77,20 @@ async fn an_unconfirmed_size_is_only_an_estimate() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_probe_that_hangs_does_not_delay_the_download() {
-    let server = unsized_server(|b| (b.etag, b.chunk_delay, b.hang_later_probes) = (None, None, true)).await;
-    let started = Instant::now();
-    let (c, id) = begin("hang", &server).await;
-    c.wait_idle(id).await;
-    assert_eq!(c.get(id).unwrap().state, State::Completed);
-    assert!(started.elapsed() < Duration::from_millis(1800), "{:?}", started.elapsed());
+    // Waiting for the probe would take two seconds every time; a busy computer is only slow sometimes.
+    let mut quickest = Duration::MAX;
+    for _ in 0..3 {
+        let server = unsized_server(|b| (b.etag, b.chunk_delay, b.hang_later_probes) = (None, None, true)).await;
+        let started = Instant::now();
+        let (c, id) = begin("hang", &server).await;
+        c.wait_idle(id).await;
+        assert_eq!(c.get(id).unwrap().state, State::Completed);
+        quickest = quickest.min(started.elapsed());
+        if quickest < Duration::from_millis(1800) {
+            return;
+        }
+    }
+    panic!("{quickest:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

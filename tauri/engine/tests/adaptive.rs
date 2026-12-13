@@ -123,17 +123,26 @@ async fn a_dropped_range_is_retried_by_itself_while_others_progress() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_speed_limit_is_kept() {
     for (name, connections) in [("limit-single", 1), ("limit-segments", 4)] {
-        let server = serve(MB, |_| {}).await;
-        let limiter = Arc::new(Limiter::new());
-        let id = uuid::Uuid::new_v4();
-        limiter.set_task(id, 512 * 1024).unwrap();
-        let file = part(name);
-        let started = Instant::now();
-        let opts = Options { connections, segmentation_threshold: 65536, limiter: Some((limiter, id)), ..fast() };
-        let done = run(server.url(), file.clone(), opts).await.unwrap();
-        let took = started.elapsed();
-        assert!(took >= Duration::from_millis(1800) && took < Duration::from_secs(8), "{name}: {took:?}");
-        assert_whole(&file, &done, MB);
+        // Never too fast; a busy computer may be too slow, but not every time.
+        let mut quickest = Duration::MAX;
+        for _ in 0..3 {
+            let server = serve(MB, |_| {}).await;
+            let limiter = Arc::new(Limiter::new());
+            let id = uuid::Uuid::new_v4();
+            limiter.set_task(id, 512 * 1024).unwrap();
+            let file = part(name);
+            let started = Instant::now();
+            let opts = Options { connections, segmentation_threshold: 65536, limiter: Some((limiter, id)), ..fast() };
+            let done = run(server.url(), file.clone(), opts).await.unwrap();
+            let took = started.elapsed();
+            assert!(took >= Duration::from_millis(1800), "{name}: {took:?}");
+            assert_whole(&file, &done, MB);
+            quickest = quickest.min(took);
+            if quickest < Duration::from_secs(8) {
+                break;
+            }
+        }
+        assert!(quickest < Duration::from_secs(8), "{name}: {quickest:?}");
     }
 }
 

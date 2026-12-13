@@ -66,7 +66,8 @@ async fn the_same_file_at_a_new_link_keeps_its_progress() {
         c.wait_idle(id).await;
         let t = c.get(id).unwrap();
         assert_eq!((t.state, t.sha256), (State::Completed, Some(expected_sha256(TOTAL))), "{}", t.message);
-        assert!(new.served.load(std::sync::atomic::Ordering::SeqCst) >= TOTAL);
+        // Only samples of the saved part are read again, so the rest is all the new link must send.
+        assert!(new.served.load(std::sync::atomic::Ordering::SeqCst) >= TOTAL - committed);
     }
 }
 
