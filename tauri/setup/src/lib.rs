@@ -160,7 +160,7 @@ async fn uninstall(folder: PathBuf, machine: bool, setup: Shared<'_>) -> Result<
         return Err("Setup is already working.".into());
     }
     let job = setup.clone();
-    let result = away(move || not_running().and_then(|_| work::uninstall(&folder, machine, &job.temp))).await;
+    let result = away(move || not_running().and_then(|_| work::uninstall(&folder, machine, &job.temp, Some(&places().webview_cache())))).await;
     setup.busy.store(false, Ordering::SeqCst);
     result?
 }
@@ -273,8 +273,8 @@ pub fn run() {
     if let Some(payload) = payload.as_ref().filter(|_| flag("/S") || tauri::webview_version().is_err()) {
         let installer = temp.join("Syphon-installer.exe");
         let code = payload.extract(&installer).map_err(|e| e.to_string()).and_then(|held| {
-            let args = raw_args();
-            let all = flag("/AllUsers");
+            let args = if flag("/S") { silent_args(&raw_args(), &places()) } else { raw_args() };
+            let all = args.split_whitespace().any(|a| a.eq_ignore_ascii_case("/AllUsers"));
             let running = if all { process::shell(&installer, &args, true, false) } else { process::start(&installer, &args, None) };
             let code = running.map_err(|e| e.to_string())?.finish();
             drop(held);
@@ -346,12 +346,78 @@ fn after_program(line: &str) -> &str {
     .trim_start()
 }
 
+/// Normalizes `/S` arguments so silent installs match the UI defaults without altering browser connections.
+pub fn silent_args(raw: &str, places: &Places) -> String {
+    let (before_d, dir_arg) = match raw
+        .char_indices()
+        .find(|(i, _)| (*i == 0 || raw[..*i].ends_with(char::is_whitespace)) && raw[*i..].get(..3).is_some_and(|p| p.eq_ignore_ascii_case("/D=")))
+    {
+        Some((i, _)) => (&raw[..i], Some(raw[i + 3..].trim().trim_matches('"').to_string())),
+        None => (raw, None),
+    };
+
+    let mut tokens: Vec<String> = before_d.split_whitespace().map(str::to_string).collect();
+    let has = |list: &[String], flag: &str| list.iter().any(|t| t.eq_ignore_ascii_case(flag));
+    let all = has(&tokens, "/AllUsers");
+    if !all && !has(&tokens, "/CurrentUser") {
+        tokens.push("/CurrentUser".into());
+    }
+    if !has(&tokens, "/SKIPBROWSER") {
+        tokens.push("/SKIPBROWSER".into());
+    }
+
+    if let Some(dir) = dir_arg.filter(|d| !d.is_empty()) {
+        tokens.push(format!("/D={dir}"));
+    } else if !places.installed().iter().any(|c| !c.older && c.machine == all) {
+        tokens.push(format!("/D={}", places.default_root(all).display()));
+    }
+    tokens.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn the_rest_of_the_command_line_is_passed_on_untouched() {
-        assert_eq!(super::after_program(r#""C:\a b\Setup.exe" /S /D=C:\My Apps\Syphon"#), r"/S /D=C:\My Apps\Syphon");
-        assert_eq!(super::after_program(r"Setup.exe /S"), "/S");
-        assert_eq!(super::after_program("Setup.exe"), "");
+        assert_eq!(after_program(r#""C:\a b\Setup.exe" /S /D=C:\My Apps\Syphon"#), r"/S /D=C:\My Apps\Syphon");
+        assert_eq!(after_program(r"Setup.exe /S"), "/S");
+        assert_eq!(after_program("Setup.exe"), "");
+    }
+
+    #[test]
+    fn silent_args_match_ui_defaults_and_keep_d_last_unquoted() {
+        let dir = std::env::temp_dir().join(format!("syphon-silent-args-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hive = |name: &str| winreg::RegKey::load_app_key(dir.join(name), false).unwrap();
+        let places = Places { user: hive("user.dat"), machine: hive("machine.dat"), local: dir.join("local"), programs: dir.join("programs") };
+
+        assert_eq!(
+            silent_args("/S", &places),
+            format!("/S /CurrentUser /SKIPBROWSER /D={}", places.default_root(false).display())
+        );
+        assert_eq!(
+            silent_args("/S /AllUsers", &places),
+            format!("/S /AllUsers /SKIPBROWSER /D={}", places.default_root(true).display())
+        );
+        assert_eq!(
+            silent_args(r#"/S /D="C:\My Apps\Syphon""#, &places),
+            r"/S /CurrentUser /SKIPBROWSER /D=C:\My Apps\Syphon"
+        );
+        assert_eq!(
+            silent_args("/S /AllUsers /SKIPBROWSER /D=C:\\My Apps\\Syphon", &places),
+            "/S /AllUsers /SKIPBROWSER /D=C:\\My Apps\\Syphon"
+        );
+
+        // With an existing CurrentUser copy installed, `/S` without `/D=` lets NSIS update that copy.
+        let existing = dir.join("custom");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::write(existing.join("syphon.exe"), "x").unwrap();
+        let (entry, _) = places.user.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Syphon").unwrap();
+        entry.set_value("InstallLocation", &format!("\"{}\"", existing.display())).unwrap();
+        assert_eq!(silent_args("/S", &places), "/S /CurrentUser /SKIPBROWSER");
+
+        drop(places);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

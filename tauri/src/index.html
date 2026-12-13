@@ -622,6 +622,7 @@ const isLink = t => /^(https?:\/\/|www\.)\S+$/i.test(t.trim());
 const worlds = LISTS.map(s => {
   const w = document.querySelector('.win.' + s.key), page = w.querySelector('.page');
   const full = REAL ? [] : data(), blank = [];
+  let loaded = !REAL;
   const files = () => document.body.classList.contains('empty') ? blank : full;
   const opened = new Set();
   let selected = 'iso', query = '', filter = 'All downloads', timer, added = 0;
@@ -997,7 +998,7 @@ const worlds = LISTS.map(s => {
     const y = scroll.scrollTop;
     KID = k => row(k, true);
     const filtered = query || filter !== 'All downloads';
-    if (!files().length) scroll.innerHTML = empty();
+    if (!files().length) scroll.innerHTML = loaded || document.body.classList.contains('empty') ? empty() : '';
     else if (filtered) {
       const set = files().filter(matches);
       scroll.innerHTML = set.length ? `<div class="sec">${set.length} of ${files().length}</div>${list(set)}`
@@ -1154,9 +1155,11 @@ const worlds = LISTS.map(s => {
       p: r.group.expected ? r.group.saved * 100 / r.group.expected : 0, speed: r.bytesPerSecond / 1048576, kind: KIND[r.state] || 'queued',
       count: [r.group.saved, r.group.expected], kids: r.members.map(one), open: opened.has(r.id) });
     const next = rows.slice().reverse().map(r => r.group ? group(r) : one(r));
+    const first = !loaded;
+    loaded = true;
     // A video takes its title while it runs, so a new name rebuilds the list too.
     const sig = a => a.map(f => f.id + f.kind + f.name + f.refreshable + (f.group ? f.action + f.count + sig(f.kids) : '')).join('\n');
-    const same = sig(next) === sig(full);
+    const same = !first && sig(next) === sig(full);
     full.splice(0, full.length, ...next);
     if (same) patch(); else build();
   };

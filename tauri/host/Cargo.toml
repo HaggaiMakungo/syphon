@@ -24,6 +24,7 @@ uuid = { version = "1.29.3", features = ["serde"] }
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Pipes", "Win32_System_Threading", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_Memory"] }
 
 [target.'cfg(windows)'.build-dependencies]
+static_vcruntime = "3"
 tauri-winres = "0.3"
 
 [profile.release]

@@ -11,7 +11,7 @@ const RINGS = id => `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx=
 
 // kind: fresh, update, repair, or older (replacing the C# app's copy).
 let drawn = '', info, view = '', kind = 'fresh', picked = 0, target = null;
-let folder = '', touched = false, all = false, desktop = true, dropOlder = true, freeText = '';
+let folder = '', touched = false, all = false, desktop = true, dropOlder = true, showBrowser = false, freeText = '';
 let problem = '', busy = false, percent = 0, doing = '', cleaned = 0, why = '', browser = 'Chrome', said = '', opened = false;
 
 const RAILS = {
@@ -70,7 +70,7 @@ const VIEWS = {
     button('Skip integration for now', 'finish', 'ghost', busy) + gap + main('Connect browser', 'connect', busy)],
 
   finish: () => [
-    `<div class="hero"><span class="emblem">${RINGS('')}${LOGO}</span><span class="words"><b>${WORDS[kind][2]}</b><small>${kind === 'fresh' ? 'Syphon is ready.' : 'Your downloads, history and preferences were preserved.'}</small></span></div><p>${kept() ? 'Open Syphon now, or finish setup and launch it later. Your previous browser connection choice was preserved.' : 'Open Syphon to start downloading, or finish setup and launch it later. Your downloads remain in your own folders.'}</p><div class="lbl">INSTALLED TO</div><div class="path">${safe(folder)}</div>${failure()}`,
+    `<div class="hero"><span class="emblem">${RINGS('')}${LOGO}</span><span class="words"><b>${WORDS[kind][2]}</b><small>${kind === 'fresh' ? 'Syphon is ready.' : 'Your downloads, history and preferences were preserved.'}</small></span></div><p>${kept() && !showBrowser ? 'Open Syphon now, or finish setup and launch it later. Your previous browser connection choice was preserved.' : 'Open Syphon to start downloading, or finish setup and launch it later. Your downloads remain in your own folders.'}</p><div class="lbl">INSTALLED TO</div><div class="path">${safe(folder)}</div>${failure()}`,
     button('Close Setup', 'close', 'ghost') + gap + main(opened ? 'Syphon opened' : 'Open Syphon', 'open', opened)],
 
   stopped: () => [
@@ -162,7 +162,10 @@ function celebrate() {
 
 function draw(focus = true) {
   const [content, dock] = VIEWS[view]();
-  const steps = RAILS[/^(uninstall|remov)/.test(view) ? 'remove' : /^clean/.test(view) ? 'cleanup' : view === 'manage' ? 'update' : kind];
+  const baseSteps = RAILS[/^(uninstall|remov)/.test(view) ? 'remove' : /^clean/.test(view) ? 'cleanup' : view === 'manage' ? 'update' : kind];
+  const steps = (kind === 'update' || kind === 'repair') && showBrowser && !baseSteps.includes('Browser')
+    ? [...baseSteps.slice(0, -1), 'Browser', 'Finish']
+    : baseSteps;
   const at = view === 'finish' ? steps.length - 1 : AT[view];
   document.title = el('title').textContent = TITLES[view] ?? 'Syphon Setup';
   el('rail').hidden = view === 'guide';
@@ -209,7 +212,7 @@ async function work(run) {
 }
 
 function start() {
-  folder = info.folder; kind = 'fresh'; all = false; desktop = true; touched = false;
+  folder = info.folder; kind = 'fresh'; all = false; desktop = true; touched = false; showBrowser = false;
   picked = Math.min(picked, Math.max(0, info.copies.length - 1));
   show(info.copies.length ? 'manage' : 'welcome');
 }
@@ -218,7 +221,7 @@ function change(wanted) {
   kind = target.older ? 'older' : wanted;
   all = !target.older && target.machine;
   folder = target.older ? info.folder : target.root;
-  desktop = target.desktop; dropOlder = true; touched = false;
+  desktop = target.desktop; dropOlder = true; touched = false; showBrowser = false;
   show('location');
 }
 const say = text => { said = text; draw(false); };
@@ -251,7 +254,8 @@ const ACTS = {
     if (result.end === 'stopped') { why = result.why; return show('stopped'); }
     if (result.end === 'cancelled') return show('cancelled');
     folder = result.root;
-    if (kept()) return show('finish');
+    showBrowser = !kept() || !result.connected;
+    if (!showBrowser) return show('finish');
     show('browser');
     if (kind === 'older' && dropOlder) older().catch(error => { problem = String(error); draw(false); });
   },

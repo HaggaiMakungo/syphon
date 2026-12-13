@@ -667,9 +667,12 @@ impl Engine {
                     },
                     None => {
                         let folder = chosen.clone().unwrap_or_else(|| self.folder());
-                        let media = syphon_coordinator::media::is_known_video_page(&url);
-                        let id = match message["format"].as_str().filter(|_| media) {
-                            // A video page, with the format and quality the person picked.
+                        let manifest = syphon_coordinator::media::is_manifest_url(&url);
+                        let media = syphon_coordinator::media::is_known_video_page(&url) || manifest;
+                        let requested = message["format"].as_str().filter(|f| !f.is_empty());
+                        let chosen_format = media.then(|| requested.or(manifest.then_some("mp4"))).flatten();
+                        let id = match chosen_format {
+                            // A video page or stream manifest, with the chosen format (or mp4 for manifests).
                             Some(format) => {
                                 let name = name.map(|n| if n.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(format)) { n.to_string() } else { format!("{n}.{format}") });
                                 let request = BrowserDownload {
@@ -689,7 +692,7 @@ impl Engine {
                         coordinator.set_expected_sha256(id, sha256)?;
                         coordinator.prepare(id, message["single"] == true, paused)?;
                         // A video taken with a chosen format was started when it was accepted.
-                        if !paused && !(media && message["format"].is_string()) {
+                        if !paused && chosen_format.is_none() {
                             coordinator.resume(id)?;
                         }
                         id
@@ -1363,6 +1366,22 @@ mod tests {
         let bad = send(&e, &json!({ "id": 2, "cmd": "add", "url": "http://127.0.0.1:9/b.bin", "sha256": "12" }).to_string()).await;
         assert_eq!((bad["ok"].clone(), bad["error"].as_str()), (json!(false), Some("Enter a 64-character SHA-256 hex checksum.")));
         assert_eq!(e.coordinator().unwrap().tasks().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_add_dialog_treats_manifest_links_as_mp4_unless_another_format_is_chosen() {
+        let dir = temp("manifest-add");
+        let e = engine(&dir).await;
+        let hls = send(&e, &json!({ "id": 1, "cmd": "add", "url": "http://127.0.0.1:9/live/stream.m3u8", "paused": true }).to_string()).await;
+        assert_eq!(hls["ok"], true, "{hls}");
+        let dash = send(&e, &json!({ "id": 2, "cmd": "add", "url": "http://127.0.0.1:9/dash/clip.mpd", "format": "m4a", "paused": true }).to_string()).await;
+        assert_eq!(dash["ok"], true, "{dash}");
+        let tasks = e.coordinator().unwrap().tasks();
+        let hls_task = tasks.iter().find(|t| t.url.ends_with(".m3u8")).unwrap();
+        let dash_task = tasks.iter().find(|t| t.url.ends_with(".mpd")).unwrap();
+        assert_eq!((hls_task.media_format.as_deref(), hls_task.destination.file_name().and_then(|n| n.to_str())), (Some("mp4"), Some("stream.mp4")));
+        assert_eq!((dash_task.media_format.as_deref(), dash_task.destination.file_name().and_then(|n| n.to_str())), (Some("m4a"), Some("clip.m4a")));
+        e.close().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

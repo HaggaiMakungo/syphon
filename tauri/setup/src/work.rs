@@ -71,6 +71,20 @@ fn move_all(tops: &[String], from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn remove_dir_retry(dir: &Path, attempts: usize) -> io::Result<()> {
+    for attempt in 0..attempts {
+        if !dir.exists() {
+            return Ok(());
+        }
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt + 1 == attempts => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
+        }
+    }
+    Ok(())
+}
+
 fn remove_all(tops: &[String], root: &Path) {
     for top in tops {
         let path = root.join(top);
@@ -126,9 +140,16 @@ fn copy(installer: &Path, payload: &Payload, order: &Order, progress: &dyn Fn(f6
         // Left by a setup that was cut off.
         if aside.is_dir() {
             if present(root) {
-                let _ = fs::remove_dir_all(&aside);
+                remove_dir_retry(&aside, 4).map_err(|_| Failed::Refused("Close any program using the Syphon folder, then try again.".into()))?;
             } else {
                 undo(&tops, root, true);
+                // What could not be put back is the only copy left, so it stays until it can be.
+                if tops.iter().any(|top| aside.join(top).exists()) {
+                    return refused("Close any program using the Syphon folder, then try again.");
+                }
+                if aside.is_dir() {
+                    remove_dir_retry(&aside, 4).map_err(|_| Failed::Refused("Close any program using the Syphon folder, then try again.".into()))?;
+                }
             }
         }
         fs::create_dir(&aside).map_err(blocked)?;
@@ -190,15 +211,20 @@ fn copy(installer: &Path, payload: &Payload, order: &Order, progress: &dyn Fn(f6
         }
         return Err(Failed::Stopped(problem));
     }
-    let _ = fs::remove_dir_all(&aside);
+    let _ = remove_dir_retry(&aside, 16);
     progress(100.0, "Syphon is installed.");
     Ok(())
 }
 
 /// Removes a copy with its own uninstaller, run from outside the folder so that nothing is left in use.
-pub fn uninstall(root: &Path, all: bool, temp: &Path) -> Result<(), String> {
+pub fn uninstall(root: &Path, all: bool, temp: &Path, cache: Option<&Path>) -> Result<(), String> {
     if !root.join("uninstall.exe").is_file() {
         return Err("The uninstaller is missing. Repair Syphon first, then uninstall it.".into());
+    }
+    let aside = root.join(ASIDE);
+    if aside.exists() {
+        remove_dir_retry(&aside, 16)
+            .map_err(|e| format!("Syphon could not be removed completely ({e}). Close any program using the Syphon folder, then retry."))?;
     }
     let copy = temp.join(format!("Syphon-uninstall-{}.exe", uuid::Uuid::new_v4().simple()));
     fs::copy(root.join("uninstall.exe"), &copy).map_err(|e| format!("Setup could not start the uninstaller: {e}"))?;
@@ -208,6 +234,10 @@ pub fn uninstall(root: &Path, all: bool, temp: &Path) -> Result<(), String> {
     let _ = fs::remove_file(&copy);
     if code != 0 || root.join("syphon.exe").exists() {
         return Err(format!("Syphon could not be removed completely (code {code}). Close any program using the Syphon folder, then retry."));
+    }
+    let _ = fs::remove_dir(root);
+    if let Some(cache) = cache {
+        let _ = fs::remove_dir_all(cache);
     }
     Ok(())
 }

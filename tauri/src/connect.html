@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="motion.css">
 <script src="motion.js"></script>
 <link rel="stylesheet" href="popup.css">
+<script src="popup.js"></script>
 <style>
   .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 99px; background: #0b0b0d; box-shadow: inset 0 1px 4px #000; }
   .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -42,8 +43,7 @@
   }
   const note = (text, bad) => { part('note').textContent = text; part('note').style.color = bad ? '#ffb8c2' : '#c2baff'; };
   const away = () => invoke('popup_hide', { label: 'connect' });
-  const fit = () => invoke('popup_fit', { label: 'connect', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
-  new ResizeObserver(fit).observe(document.querySelector('.box'));
+  const fit = popupFit('connect');
   const copy = (text, done) => navigator.clipboard.writeText(text).then(() => note(done), e => note(String(e), true));
   function open() {
     note('');

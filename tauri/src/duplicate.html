@@ -7,8 +7,9 @@
 <link rel="stylesheet" href="motion.css">
 <script src="motion.js"></script>
 <link rel="stylesheet" href="popup.css">
+<script src="popup.js"></script>
 <style>
-  .kinds { display: grid; gap: 8px; min-width: 0; padding: 10px; border-radius: 16px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; }
+  .kinds { display: grid; align-content: start; grid-auto-rows: max-content; gap: 8px; min-width: 0; min-height: 0; overflow-y: auto; padding: 10px; border-radius: 16px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; }
   .gcard { display: grid; gap: 8px; min-width: 0; padding: 12px; border-radius: 14px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; }
   .headline { font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
   .versus { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; }
@@ -85,7 +86,7 @@
   const poll = () => look().catch(() => {}).finally(() => setTimeout(poll, 400));
   document.addEventListener('click', e => { const go = e.target.closest('button')?.dataset.go; if (go) answer(go); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') answer('cancel'); });
-  new ResizeObserver(() => invoke('popup_fit', { label: 'duplicate', height: Math.ceil($('.box').getBoundingClientRect().height) })).observe($('.box'));
+  popupFit('duplicate', '.kinds');
   window.__TAURI__.event.listen('popup-open', e => render(e.payload));
   poll();
 </script>

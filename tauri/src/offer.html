@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="motion.css">
 <script src="motion.js"></script>
 <link rel="stylesheet" href="popup.css">
+<script src="popup.js"></script>
 <style>
   .tile { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; gap: 12px; align-items: center; }
   .ft { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #8f85f024; color: #cfc8ff; }
@@ -40,8 +41,7 @@
     if (!reply.ok) throw reply.error;
     return reply.result;
   }
-  const fit = () => invoke('popup_fit', { label: 'offer', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) });
-  new ResizeObserver(fit).observe(document.querySelector('.box'));
+  popupFit('offer');
   const MB = 1048576;
   const size = bytes => bytes >= 1024 * MB ? `${(bytes / 1024 / MB).toFixed(2)} GB` : `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
   const note = (text, bad) => { part('note').textContent = text || 'From your browser'; part('note').classList.toggle('bad', !!bad); };

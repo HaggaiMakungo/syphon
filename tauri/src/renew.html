@@ -7,9 +7,10 @@
 <link rel="stylesheet" href="motion.css">
 <script src="motion.js"></script>
 <link rel="stylesheet" href="popup.css">
+<script src="popup.js"></script>
 <style>
-  .well { padding: 8px; }
-  .stack { display: grid; gap: 8px; }
+  .well { padding: 8px 4px 8px 8px; }
+  .stack { display: grid; align-content: start; grid-auto-rows: max-content; gap: 8px; min-height: 0; overflow-y: auto; padding-right: 4px; }
   .file { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .tag { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; color: #c9c2ff; background: #35324a; }
   .tag svg { width: 20px; height: 20px; }
@@ -163,7 +164,7 @@
     if (e.key === 'Escape' && view) go('close');
     if (e.key === 'Enter' && e.target.dataset.v === 'url') { e.preventDefault(); go('use'); }
   });
-  new ResizeObserver(() => invoke('popup_fit', { label: 'renew', height: Math.ceil(document.querySelector('.box').getBoundingClientRect().height) })).observe(document.querySelector('.box'));
+  popupFit('renew', '.stack');
   setInterval(refresh, 400);
   refresh();
 </script>

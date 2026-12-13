@@ -172,13 +172,60 @@ fn an_update_that_was_cut_off_is_put_right_by_the_next() {
 }
 
 #[test]
+fn a_cut_off_update_never_deletes_the_only_copy_left() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let room = room("");
+    let root = room.dir.join("Syphon");
+    earlier(&root);
+    let aside = root.join(".syphon-previous");
+    std::fs::create_dir(&aside).unwrap();
+    for name in ["syphon.exe", "uninstall.exe", "tools"] {
+        std::fs::rename(root.join(name), aside.join(name)).unwrap();
+    }
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(aside.join("tools/one.bin")).unwrap();
+    assert!(matches!(go(&room, &root, &AtomicBool::new(false), &|_| {}), Err(Failed::Refused(why)) if why == "Close any program using the Syphon folder, then try again."));
+    drop(held);
+    let kept = |file: &str| root.join(file).exists() || aside.join(file).exists();
+    assert!(["syphon.exe", "uninstall.exe", "tools/one.bin", "tools/dropped.bin"].into_iter().all(kept));
+}
+
+#[test]
+fn locked_previous_copy_reports_program_in_use_instead_of_write_permission() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let room = room("");
+    let root = room.dir.join("Syphon");
+    earlier(&root);
+    let aside = root.join(".syphon-previous");
+    std::fs::create_dir_all(&aside).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .share_mode(0)
+        .open(aside.join("in-use.lock"))
+        .unwrap();
+    let err = match go(&room, &root, &AtomicBool::new(false), &|_| {}) {
+        Err(Failed::Refused(why)) => why,
+        other => panic!("expected Refused, got {}", match other { Ok(()) => "Ok", Err(Failed::Cancelled) => "Cancelled", Err(Failed::Stopped(_)) => "Stopped", Err(Failed::Refused(_)) => unreachable!() }),
+    };
+    drop(held);
+    assert_eq!(err, "Close any program using the Syphon folder, then try again.");
+}
+
+#[test]
 fn removing_takes_the_program_and_leaves_what_is_not_its_own() {
     let room = room("");
     let root = room.dir.join("Syphon");
     assert!(go(&room, &root, &AtomicBool::new(false), &|_| {}).is_ok());
     std::fs::write(root.join("settings.json"), "mine").unwrap();
-    uninstall(&root, false, &room.dir.join("temp")).unwrap();
+    std::fs::create_dir_all(root.join(".syphon-previous")).unwrap();
+    std::fs::write(root.join(".syphon-previous").join("stale.bin"), "leftover").unwrap();
+    let cache = room.dir.join("local").join("app.syphon.desktop");
+    std::fs::create_dir_all(cache.join("EBWebView")).unwrap();
+    std::fs::write(cache.join("EBWebView").join("cache.dat"), "wv2").unwrap();
+    uninstall(&root, false, &room.dir.join("temp"), Some(&cache)).unwrap();
     assert!(!root.join("syphon.exe").exists() && !root.join("uninstall.exe").exists());
+    assert!(!root.join(".syphon-previous").exists());
+    assert!(!cache.exists());
     assert_eq!(read(root.join("settings.json")), "mine");
 }
 

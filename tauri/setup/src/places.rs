@@ -87,6 +87,10 @@ impl Places {
         if all { &self.programs } else { &self.local }.join("Syphon")
     }
 
+    pub fn webview_cache(&self) -> PathBuf {
+        self.local.join("app.syphon.desktop")
+    }
+
     fn location(hive: &RegKey, key: &str) -> Option<(PathBuf, String)> {
         let entry = hive.open_subkey(key).ok()?;
         let place: String = entry.get_value("InstallLocation").ok()?;

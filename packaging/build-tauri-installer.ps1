@@ -70,6 +70,91 @@ function Assert-BinaryVersionInfo {
     }
 }
 
+function Get-PeImportedDlls {
+    param([Parameter(Mandatory)][string]$Path)
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 64 -or [BitConverter]::ToUInt16($bytes, 0) -ne 0x5A4D) {
+        throw "Not a valid PE file: '$Path'."
+    }
+    $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
+    if ($peOff -lt 0 -or ($peOff + 24) -gt $bytes.Length -or [BitConverter]::ToUInt32($bytes, $peOff) -ne 0x00004550) {
+        throw "Missing PE signature in '$Path'."
+    }
+    $numSec = [BitConverter]::ToUInt16($bytes, $peOff + 6)
+    $optSize = [BitConverter]::ToUInt16($bytes, $peOff + 20)
+    $optOff = $peOff + 24
+    $magic = [BitConverter]::ToUInt16($bytes, $optOff)
+    $ddOff = switch ($magic) {
+        0x10B { $optOff + 96 }
+        0x20B { $optOff + 112 }
+        default { throw "Unsupported PE optional header magic (0x$($magic.ToString('x'))) in '$Path'." }
+    }
+    $ddCount = [BitConverter]::ToUInt32($bytes, $ddOff - 4)
+    $secOff = $optOff + $optSize
+    $rvaToOff = {
+        param([uint32]$rva)
+        for ($i = 0; $i -lt $numSec; $i++) {
+            $s = $secOff + ($i * 40)
+            $vSize = [BitConverter]::ToUInt32($bytes, $s + 8)
+            $vAddr = [BitConverter]::ToUInt32($bytes, $s + 12)
+            $rSize = [BitConverter]::ToUInt32($bytes, $s + 16)
+            $rPtr = [BitConverter]::ToUInt32($bytes, $s + 20)
+            $span = [Math]::Max($vSize, $rSize)
+            if ($rva -ge $vAddr -and $rva -lt ($vAddr + $span)) {
+                return [int]($rPtr + ($rva - $vAddr))
+            }
+        }
+        return -1
+    }
+    $readCStr = {
+        param([int]$off)
+        if ($off -lt 0 -or $off -ge $bytes.Length) { return '' }
+        $end = $off
+        while ($end -lt $bytes.Length -and $bytes[$end] -ne 0) { $end++ }
+        return [System.Text.Encoding]::ASCII.GetString($bytes, $off, $end - $off)
+    }
+
+    $dlls = New-Object 'System.Collections.Generic.List[string]'
+    if ($ddCount -gt 1) {
+        $impRva = [BitConverter]::ToUInt32($bytes, $ddOff + 8)
+        if ($impRva -ne 0) {
+            $impOff = & $rvaToOff $impRva
+            if ($impOff -ge 0) {
+                for ($i = 0; ($impOff + $i * 20 + 20) -le $bytes.Length; $i++) {
+                    $nameRva = [BitConverter]::ToUInt32($bytes, $impOff + ($i * 20) + 12)
+                    if ($nameRva -eq 0) { break }
+                    $dlls.Add((& $readCStr (& $rvaToOff $nameRva)))
+                }
+            }
+        }
+    }
+    if ($ddCount -gt 13) {
+        $delayRva = [BitConverter]::ToUInt32($bytes, $ddOff + (13 * 8))
+        if ($delayRva -ne 0) {
+            $delayOff = & $rvaToOff $delayRva
+            if ($delayOff -ge 0) {
+                for ($i = 0; ($delayOff + $i * 32 + 32) -le $bytes.Length; $i++) {
+                    $nameRva = [BitConverter]::ToUInt32($bytes, $delayOff + ($i * 32) + 4)
+                    if ($nameRva -eq 0) { break }
+                    $dlls.Add((& $readCStr (& $rvaToOff $nameRva)))
+                }
+            }
+        }
+    }
+    return @($dlls | Select-Object -Unique)
+}
+
+function Assert-NoDynamicVcRuntime {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "Missing binary for runtime import check: '$Path'."
+    }
+    $forbidden = @(Get-PeImportedDlls -Path $Path | Where-Object { $_ -match '^(?i)(vcruntime|msvcp).*\.dll$' })
+    if ($forbidden.Count -gt 0) {
+        throw "Binary '$Path' dynamically imports Visual C++ runtime DLL(s): $($forbidden -join ', ')."
+    }
+}
+
 Write-Host "Building syphon-host (release, offline, locked)..."
 & cargo build --offline --locked --release --manifest-path (Join-Path $tauriRoot 'host\Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'syphon-host release build failed.' }
@@ -233,6 +318,9 @@ Assert-BinaryVersionInfo -Path $syphonExe -ExpectedVersion $version
 Assert-BinaryVersionInfo -Path (Join-Path $payloadHost 'syphon-host.exe') -ExpectedVersion $version
 Assert-BinaryVersionInfo -Path (Join-Path $payloadSetup 'Syphon Setup.exe') -ExpectedVersion $version
 Assert-BinaryVersionInfo -Path $outExePath -ExpectedVersion $version
+Assert-NoDynamicVcRuntime -Path $syphonExe
+Assert-NoDynamicVcRuntime -Path (Join-Path $payloadHost 'syphon-host.exe')
+Assert-NoDynamicVcRuntime -Path $setupExe
 $hashHex = (Get-FileHash -LiteralPath $outExePath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'SHA256SUMS.txt'), "$hashHex  $outExeName`r`n", [System.Text.Encoding]::ASCII)
 

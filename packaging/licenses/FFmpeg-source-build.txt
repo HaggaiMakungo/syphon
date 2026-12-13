@@ -9,9 +9,7 @@ Exact upstream notices are retained in licenses/ffmpeg-source-build. The
 FFmpeg GPLv3 text, build/input record, compatibility record, source archive
 identity and independent engineering review are included in licenses.
 
-Source and build materials are retained separately from the installer:
-Syphon-FFmpeg-9.0.2-clean-source-and-build-materials.zip
-SHA-256: 7fd6e215e2374c0089c905f0ff189149fbdda0bcf4fc91ecc60c46178c44fcf4
+The source and build materials for this build are published beside this installer in the same Syphon release, with their checksums in SHA256SUMS.txt.
 
 This archive contains exact media-library/FFmpeg source, compiler and assembler
 source/build context, patches, runnable recipe, input hashes, configuration,

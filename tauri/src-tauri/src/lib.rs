@@ -208,13 +208,66 @@ fn popup_hide(label: String, app: tauri::AppHandle) -> tauri::Result<()> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PopupPlacement {
+    x: i32,
+    y: i32,
+    height: f64,
+}
+
+/// Limits a popup height to the monitor's work area and shifts it back inside if its edges overflow.
+fn fit_popup_placement(
+    requested_height: f64,
+    scale: f64,
+    pos: (i32, i32),
+    outer_width: i32,
+    work: (i32, i32, i32, i32),
+) -> PopupPlacement {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let (work_x, work_y, work_w, work_h) = work;
+    let max_logical = (f64::from(work_h) / scale).floor().max(1.0);
+    let min_logical = 120.0_f64.min(max_logical);
+    let requested = if requested_height.is_finite() { requested_height } else { min_logical };
+    let height = requested.clamp(min_logical, 700.0).min(max_logical);
+    let phys_h = ((height * scale).round() as i32).min(work_h);
+    let phys_w = outer_width.max(0);
+    let x = if phys_w >= work_w {
+        work_x
+    } else {
+        pos.0.min(work_x + work_w - phys_w).max(work_x)
+    };
+    let y = pos.1.min(work_y + work_h - phys_h).max(work_y);
+    PopupPlacement { x, y, height }
+}
+
 /// The window is as tall as its page; it grows when more of the form unfolds.
 #[tauri::command]
 fn popup_fit(label: String, height: f64, app: tauri::AppHandle) -> tauri::Result<()> {
     let Some(window) = POPUPS.contains(&label.as_str()).then(|| app.get_webview_window(&label)).flatten() else { return Ok(()) };
     let scale = window.scale_factor()?;
     let width = window.inner_size()?.width as f64 / scale;
-    window.set_size(tauri::LogicalSize::new(width, height.clamp(120.0, 700.0)))
+    let monitor = match window.current_monitor()? {
+        Some(m) => Some(m),
+        None => window.primary_monitor()?,
+    };
+    let Some(monitor) = monitor else {
+        return window.set_size(tauri::LogicalSize::new(width, height.clamp(120.0, 700.0)));
+    };
+    let area = monitor.work_area();
+    let pos = window.outer_position()?;
+    let outer = window.outer_size()?;
+    let fitted = fit_popup_placement(
+        height,
+        scale,
+        (pos.x, pos.y),
+        outer.width as i32,
+        (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32),
+    );
+    window.set_size(tauri::LogicalSize::new(width, fitted.height))?;
+    if fitted.x != pos.x || fitted.y != pos.y {
+        window.set_position(tauri::PhysicalPosition::new(fitted.x, fitted.y))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -312,12 +365,108 @@ static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 fn bring_forward(app: &tauri::AppHandle) {
     match app.get_webview_window("main") {
         Some(window) => {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            let show = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                let _ = show.unminimize();
+                let _ = show.show();
+                let _ = show.set_focus();
+            });
         }
         None => WANTED.store(true, std::sync::atomic::Ordering::SeqCst),
     }
+}
+
+#[cfg(windows)]
+fn pipe_name() -> Result<String, String> {
+    match std::env::var("SYPHON_BROWSER_PIPE") {
+        Ok(name) if !name.trim().is_empty() => Ok(name.trim().to_string()),
+        _ => syphon_coordinator::default_pipe_name().map_err(|e| e.to_string()),
+    }
+}
+
+#[cfg(windows)]
+fn instance_names(pipe: &str) -> (String, String) {
+    let clean: String = pipe.chars().map(|c| if c == '\\' { '_' } else { c }).collect();
+    (format!("Local\\{clean}.Tauri.Desktop"), format!("Local\\{clean}.Tauri.Wake"))
+}
+
+#[cfg(windows)]
+struct InstanceGuard {
+    mutex: usize,
+    event: usize,
+}
+
+#[cfg(windows)]
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::Threading::ReleaseMutex;
+        unsafe {
+            if self.mutex != 0 {
+                let _ = ReleaseMutex(HANDLE(self.mutex as *mut _));
+                let _ = CloseHandle(HANDLE(self.mutex as *mut _));
+            }
+            if self.event != 0 {
+                let _ = CloseHandle(HANDLE(self.event as *mut _));
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+enum Instance {
+    Primary(InstanceGuard),
+    Duplicate,
+}
+
+#[cfg(windows)]
+fn wide_z(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Ensures one desktop process owns the folder per pipe name; a second start asks the first forward unless silent.
+#[cfg(windows)]
+fn claim_instance(pipe: &str, quiet: bool) -> Instance {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject};
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+
+    let (mutex_name, event_name) = instance_names(pipe);
+    let mutex_w = wide_z(&mutex_name);
+    let event_w = wide_z(&event_name);
+    unsafe {
+        let Ok(mutex) = CreateMutexW(None, false, PCWSTR(mutex_w.as_ptr())) else {
+            return Instance::Primary(InstanceGuard { mutex: 0, event: 0 });
+        };
+        let wait = WaitForSingleObject(mutex, 0);
+        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+            let event = CreateEventW(None, false, false, PCWSTR(event_w.as_ptr())).ok().map_or(0, |h| h.0 as usize);
+            return Instance::Primary(InstanceGuard { mutex: mutex.0 as usize, event });
+        }
+        if !quiet {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            if let Ok(event) = CreateEventW(None, false, false, PCWSTR(event_w.as_ptr())) {
+                let _ = SetEvent(event);
+                let _ = CloseHandle(event);
+            }
+        }
+        let _ = CloseHandle(mutex);
+        Instance::Duplicate
+    }
+}
+
+#[cfg(windows)]
+fn listen_for_wake(app: &tauri::AppHandle, event_raw: usize) {
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+    let app = app.clone();
+    std::thread::spawn(move || unsafe {
+        let event = HANDLE(event_raw as *mut _);
+        while WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0 {
+            bring_forward(&app);
+        }
+    });
 }
 
 /// The pipe the native host sends browser downloads to, kept open until the app exits.
@@ -326,10 +475,7 @@ struct Handoff(std::sync::Mutex<Option<syphon_coordinator::PipeServer>>);
 
 #[cfg(windows)]
 fn start_handoff(app: &tauri::AppHandle, engine: &Engine) -> Result<(), String> {
-    let name = match std::env::var("SYPHON_BROWSER_PIPE") {
-        Ok(name) if !name.trim().is_empty() => name.trim().to_string(),
-        _ => syphon_coordinator::default_pipe_name().map_err(|e| e.to_string())?,
-    };
+    let name = pipe_name()?;
     let receiver = Arc::new(engine.receiver());
     // Inside the runtime, which the server's task and pipe need.
     let server = tauri::async_runtime::block_on(async { syphon_coordinator::serve(&name, receiver) }).map_err(|e| e.to_string())?;
@@ -619,18 +765,35 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    let demo = std::env::var_os("SYPHON_DEMO").is_some();
+    let background = std::env::args().any(|a| a == "--background" || a == "--startup");
+    #[cfg(windows)]
+    let instance = if demo {
+        None
+    } else {
+        match pipe_name().map(|pipe| claim_instance(&pipe, background)) {
+            Ok(Instance::Primary(guard)) => Some(guard),
+            Ok(Instance::Duplicate) => return,
+            Err(_) => None,
+        }
+    };
+    #[cfg(windows)]
+    let wake_event = instance.as_ref().map(|g| g.event).filter(|&h| h != 0);
+
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, hotkeys_pause])
-        .setup(|app| {
+        .setup(move |app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
-            let demo = std::env::var_os("SYPHON_DEMO").is_some();
             let open = std::env::args().any(|a| a == "--open");
-            let background = std::env::args().any(|a| a == "--background" || a == "--startup");
             let config = app.config().app.windows[0].clone();
             let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
             // Before the window, so no message arrives early.
             if !demo {
+                #[cfg(windows)]
+                if let Some(raw) = wake_event {
+                    listen_for_wake(app.handle(), raw);
+                }
                 start_engine(app.handle())?;
                 if background && !open && !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
                     builder = builder.visible(false);
@@ -652,7 +815,7 @@ pub fn run() {
                 listen_for_setup(app.handle());
             }
             // How the native host or Windows startup launches the app: out of the way until something needs an answer.
-            if open || (!demo && background && WANTED.load(std::sync::atomic::Ordering::SeqCst)) {
+            if open || (!demo && WANTED.load(std::sync::atomic::Ordering::SeqCst)) {
                 bring_forward(app.handle());
             }
             if let Some(path) = std::env::var_os("SYPHON_DEMO_GEOMETRY") {
@@ -745,4 +908,39 @@ pub fn run() {
                 }
             }
         });
+    #[cfg(windows)]
+    drop(instance);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_popup_limits_height_to_work_area_and_shifts_up() {
+        let work = (0, 0, 1518, 760);
+        // Fits on 125% screen: requested 520 logical -> 650 physical, pushed above bottom edge.
+        let fit = fit_popup_placement(520.0, 1.25, (400, 300), 675, work);
+        assert_eq!(fit, PopupPlacement { x: 400, y: 110, height: 520.0 });
+
+        // Taller than work area at 150% (760 / 1.5 = 506 logical -> 759 physical): height capped, shifted to y=1.
+        let tall = fit_popup_placement(620.0, 1.5, (400, 200), 810, work);
+        assert_eq!(tall, PopupPlacement { x: 400, y: 1, height: 506.0 });
+
+        // Secondary monitor offset & right edge clamping.
+        let right = fit_popup_placement(200.0, 1.0, (2900, 900), 500, (1920, 40, 1280, 720));
+        assert_eq!(right, PopupPlacement { x: 2700, y: 560, height: 200.0 });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn instance_names_follow_pipe_and_avoid_csharp_lock() {
+        let (mutex, wake) = instance_names("Syphon.Browser.abcdef012345.Rust");
+        assert_eq!(mutex, r"Local\Syphon.Browser.abcdef012345.Rust.Tauri.Desktop");
+        assert_eq!(wake, r"Local\Syphon.Browser.abcdef012345.Rust.Tauri.Wake");
+        assert_ne!(mutex, r"Local\Syphon.Browser.abcdef012345.Desktop");
+
+        let (custom, _) = instance_names(r"\\.\pipe\test-pipe");
+        assert!(!custom.strip_prefix(r"Local\").unwrap().contains('\\'));
+    }
 }
