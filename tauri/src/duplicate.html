@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duplicate download</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="motion.css">
+<script src="motion.js"></script>
+<link rel="stylesheet" href="popup.css">
+<style>
+  .kinds { display: grid; gap: 8px; min-width: 0; padding: 10px; border-radius: 16px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; }
+  .gcard { display: grid; gap: 8px; min-width: 0; padding: 12px; border-radius: 14px; background: linear-gradient(#29292d, #252528); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 9px #0007; }
+  .headline { font: 600 15px "Zalando Sans Expanded", "Segoe UI", sans-serif; }
+  .versus { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; }
+  .vs { display: grid; gap: 3px; min-width: 0; padding: 8px 11px; border-radius: 10px; background: #1b1b1e; }
+  .vs span { font-size: 11px; color: var(--muted); }
+  .vs .lab { margin: 0; font-size: 10px; font-weight: 700; text-transform: uppercase; color: #8d8793; }
+  .vs b { font-size: 12.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .vs .meter { height: 7px; border-radius: 99px; background: #0b0b0d; overflow: hidden; }
+  .vs .meter i { display: block; height: 100%; background: var(--weave), var(--lavender); }
+  .opt { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 12px; background: #ffffff0e; color: #ece8f2; font: 700 12.5px "Chivo", "Segoe UI", sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .opt:hover { background: #ffffff1a; }
+  .opt.main { background: var(--lavender); color: #100d23; }
+  .opt.main:hover { background: #a79ef8; }
+  .opt:disabled { opacity: .4; cursor: default; }
+  .opt:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .dock .err { color: var(--muted); }
+  .dock .err.bad { color: #ffb8c2; }
+</style>
+<div class="box">
+  <header data-tauri-drag-region><img src="brand/ribbon.png" alt=""><h1 data-tauri-drag-region>Duplicate download</h1><button type="button" class="x" data-go="cancel" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="kinds">
+    <div class="gcard"><b class="headline" data-dup="headline"></b>
+      <div class="versus"><div class="vs" data-dup="here"><span class="lab" data-dup="side"></span><b data-dup="name"></b><span data-dup="detail"></span><span class="meter" data-dup="bar"><i></i></span></div>
+        <span aria-hidden="true">=</span><div class="vs"><span class="lab">New link</span><b data-dup="newName"></b><span data-dup="from"></span></div></div></div>
+    <div class="gcard"><button type="button" class="opt main" data-go="existing"></button><button type="button" class="opt" data-go="numbered"></button><button type="button" class="opt" data-go="replace"></button>
+      <label class="keep">Remember this choice for future duplicates<input type="checkbox" class="sw" role="switch"></label></div>
+  </div>
+  <div class="dock"><span class="err" data-dup="source" role="status"></span><button type="button" class="btn" data-go="cancel">Cancel</button></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const $ = selector => document.querySelector(selector);
+  const part = name => $(`[data-dup=${name}]`);
+  const button = choice => $(`.opt[data-go=${choice}]`);
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+  const size = mb => mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB';
+  let shown = null;
+  const trouble = text => { part('source').textContent = text; part('source').classList.add('bad'); };
+
+  function render(next) {
+    if (!next) {
+      if (shown !== null) { shown = null; invoke('popup_hide', { label: 'duplicate' }); }
+      return;
+    }
+    // The size arrives after the window does.
+    part('from').textContent = `${next.bytes === undefined ? 'Checking the link…' : next.bytes === null ? 'Size unavailable' : size(next.bytes / 1048576)} · ${next.host || ''}`;
+    if (shown === next.offer) return;
+    shown = next.offer;
+    for (const name of ['headline', 'side', 'name', 'detail', 'newName']) part(name).textContent = next[name] || '';
+    part('here').title = next.folder || '';
+    part('bar').hidden = next.progress == null;
+    part('bar').firstElementChild.style.width = `${(next.progress || 0) * 100}%`;
+    part('source').textContent = next.source === 'link' ? '' : 'From your browser';
+    part('source').classList.remove('bad');
+    button('existing').hidden = !next.existingLabel;
+    button('existing').textContent = next.existingLabel || '';
+    button('numbered').textContent = next.numberedLabel;
+    button('replace').textContent = next.replaceLabel;
+    button('replace').disabled = !next.canReplace;
+    $('input').checked = false;
+    $('.dock .btn').focus();
+  }
+
+  function answer(choice) {
+    if (shown === null) return;
+    // A choice that could not be remembered still went through; the next look says what is left.
+    call('duplicate', { offer: shown, choice, remember: choice !== 'cancel' && $('input').checked }).then(look, error => trouble(String(error)));
+  }
+  const look = () => call('duplicate-current').then(render);
+  const poll = () => look().catch(() => {}).finally(() => setTimeout(poll, 400));
+  document.addEventListener('click', e => { const go = e.target.closest('button')?.dataset.go; if (go) answer(go); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') answer('cancel'); });
+  new ResizeObserver(() => invoke('popup_fit', { label: 'duplicate', height: Math.ceil($('.box').getBoundingClientRect().height) })).observe($('.box'));
+  window.__TAURI__.event.listen('popup-open', e => render(e.payload));
+  poll();
+</script>

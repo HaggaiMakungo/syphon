@@ -378,6 +378,56 @@ fn failure(task: &Task) -> Problem {
     Problem { icon: "alert", title, text: format!("{summary} {next}"), line: summary.into(), action }
 }
 
+/// What the floating window should do by itself.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Cue {
+    Show,
+    Hide,
+}
+
+/// Looks, at 400 ms apart, that a finished batch waits before the window goes: long enough to see it
+/// is done when no completion window says so, and next to none once that window has been closed.
+const LINGER: u32 = 10;
+
+/// Brings the window up when a download starts and takes it away once all of them are done with.
+#[derive(Default)]
+pub struct Presence {
+    running: HashSet<Uuid>,
+    /// Downloads that ran and are not finished yet: paused and failed ones keep the window.
+    held: HashSet<Uuid>,
+    /// Looks since nothing was left, while a window that came up for work is still to be put away.
+    idle: Option<u32>,
+}
+
+impl Presence {
+    /// `announcing` is whether the completion window still has something to say.
+    pub fn update(&mut self, tasks: &[Task], announcing: bool) -> Option<Cue> {
+        use State::{Assembling, Downloading, Pausing, Publishing, Queued, RetryWaiting, Starting};
+        let running: HashSet<Uuid> = tasks.iter().filter(|t| matches!(t.state, Queued | Starting | Downloading | Pausing | RetryWaiting | Assembling | Publishing)).map(|t| t.id).collect();
+        // Only one that starts brings it back after it was closed; the next try of a retry does not.
+        let started = running.iter().any(|id| !self.running.contains(id));
+        self.held.extend(running.iter());
+        self.held.retain(|id| tasks.iter().any(|t| t.id == *id && !matches!(t.state, State::Completed | State::Cancelled)));
+        self.running = running;
+        if started {
+            self.idle = Some(0);
+            return Some(Cue::Show);
+        }
+        let waited = self.idle.as_mut()?;
+        if !self.held.is_empty() {
+            *waited = 0;
+        } else if announcing {
+            *waited = LINGER;
+        } else if *waited >= LINGER {
+            self.idle = None;
+            return Some(Cue::Hide);
+        } else {
+            *waited += 1;
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,6 +612,37 @@ mod tests {
         }
         let history = last["rows"][0]["history"].as_array().unwrap();
         assert_eq!((history.len(), &history[0], &history[59]), (60, &json!(11.0), &json!(70.0)));
+    }
+
+    #[test]
+    fn the_window_comes_for_a_start_and_leaves_when_all_are_done_with() {
+        let mut presence = Presence::default();
+        let mut a = task("a.iso", State::Paused, 0, MB);
+        let looks = |presence: &mut Presence, tasks: &[Task], announcing: bool| (0..=LINGER).filter_map(|_| presence.update(tasks, announcing)).collect::<Vec<_>>();
+        // Paused since last time: nothing has started.
+        assert_eq!(looks(&mut presence, std::slice::from_ref(&a), false), []);
+
+        a.state = State::Downloading;
+        assert_eq!(presence.update(std::slice::from_ref(&a), false), Some(Cue::Show));
+        // Waiting to retry, paused and failed downloads keep it, and do not bring it back once closed.
+        for state in [State::RetryWaiting, State::Downloading, State::Paused, State::Failed] {
+            a.state = state;
+            assert_eq!(looks(&mut presence, std::slice::from_ref(&a), false), [], "{state:?}");
+        }
+        a.state = State::Queued;
+        assert_eq!(presence.update(std::slice::from_ref(&a), false), Some(Cue::Show));
+
+        // It stays while the completion window is up, then goes at the next look.
+        a.state = State::Completed;
+        assert_eq!(looks(&mut presence, std::slice::from_ref(&a), true), []);
+        assert_eq!(presence.update(std::slice::from_ref(&a), false), Some(Cue::Hide));
+        assert_eq!(looks(&mut presence, std::slice::from_ref(&a), false), []);
+
+        // Without that window it lingers first. A removed download is done with too.
+        a.state = State::Downloading;
+        presence.update(std::slice::from_ref(&a), false);
+        let gone: Vec<Option<Cue>> = (0..=LINGER).map(|_| presence.update(&[], false)).collect();
+        assert_eq!((gone.iter().position(|cue| *cue == Some(Cue::Hide)), gone.len()), (Some(LINGER as usize), LINGER as usize + 1));
     }
 
     #[test]

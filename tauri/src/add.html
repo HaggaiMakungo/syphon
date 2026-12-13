@@ -72,7 +72,10 @@
         single: part('single').checked, sha256: part('sha').value.trim() || undefined, format: video ? part('format').value : undefined, quality: video ? part('quality').value : undefined });
       busy = false;
       if (mine !== turn) return;
-      away(); window.__TAURI__.event.emit('added', r ?? null);
+      away();
+      // A playlist or album is chosen from in its own window.
+      if (r?.sheet) return invoke('popup_open', { label: 'pick', payload: r.sheet });
+      window.__TAURI__.event.emit('added', r ?? null);
     } catch (error) { busy = false; if (mine === turn) { part('error').textContent = String(error); sync(); } }
   }
 

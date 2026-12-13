@@ -351,6 +351,10 @@
 .e4 .list > .item.failed > .side > .pc { color: #f2a0b4; }
 .e4 .list > .item.done > .side > .pc, .e4 .list > .item.queued > .side > .pc, .e4 .list > .item.paused > .side > .pc { color: var(--muted); }
 .e4 .item.group > .side > .acts { visibility: visible; align-items: center; gap: 4px; }
+/* A row's buttons take the percentage's place at the right edge, rather than sitting out to its left. */
+.e4 .list > .item:not(.group) > .side { display: grid; justify-items: end; }
+.e4 .list > .item:not(.group) > .side > * { grid-area: 1 / 1; }
+.e4 .list > .item:not(.group):is(:hover, :focus-within, [aria-selected=true]) > .side > .pc { visibility: hidden; }
 body.min .body { grid-template-rows: minmax(0,1fr) 62px; }
 body.min .readout b { font-size: 15px; }
 body.min .e4 .list > .item { grid-template-columns: 44px minmax(0,1fr) auto; column-gap: 10px; }
@@ -440,6 +444,13 @@ body.min .kind .tag { width: 34px; height: 34px; }
 .view .speed .btn { height: 26px; padding: 0 11px; }
 .view .what span.status { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
 .view .status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lavender); box-shadow: 0 0 0 3px #8f85f033; }
+.view .btn.keycap { flex: none; min-width: 128px; font-variant-numeric: tabular-nums; }
+.view .btn.keycap.listening { background: var(--lavender); color: #100d23; }
+.view .seg.guides { justify-self: start; }
+.view .seg.guides button { height: 30px; padding: 0 14px; }
+.view .guide { display: grid; gap: 10px; flex: none; }
+.view .guide[hidden] { display: none; }
+.view .guide > .btn { justify-self: start; margin-left: 44px; }
 .view .thread { position: relative; display: grid; gap: 8px; flex: none; }
 .view .thread::before { content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px; width: 2px; background: repeating-linear-gradient(#8f85f0 0 6px, transparent 6px 10px); opacity: .55; }
 .view .step { position: relative; display: grid; grid-template-columns: 44px minmax(0,1fr); align-items: center; }
@@ -1005,7 +1016,7 @@ const worlds = LISTS.map(s => {
     if (total) total.textContent = `${counts('Active')} active · ${files().length} total`;
   }
   function add(url) {
-    if (REAL) { request({ cmd: 'add', url }).then(r => { if (r?.sheet) openPick(r.sheet); else if (r?.message) say(r.message); }, say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
+    if (REAL) { request({ cmd: 'add', url }).then(r => { if (r?.sheet) window.__TAURI__.core.invoke('popup_open', { label: 'pick', payload: r.sheet }); else if (r?.message) say(r.message); }, say); query = ''; filter = 'All downloads'; page.querySelectorAll('input').forEach(i => i.value = ''); page.querySelectorAll('.field.filled').forEach(i => i.classList.remove('filled')); scroll.scrollTop = 0; return say('Adding…'); }
     const tail = url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/[<>"&]/g, '');
     const f = { id: 'new' + (++added), name: tail.includes('.') ? tail : 'new-download.bin', icon: 'file', mb: 700, p: 0, speed: 4.4, kind: 'active' };
     files().unshift(f); selected = f.id; query = ''; filter = 'All downloads';
@@ -1152,7 +1163,7 @@ const worlds = LISTS.map(s => {
   // The Add download window has finished with a link.
   tick.added = r => {
     page.querySelectorAll('input[data-in=linkbar]').forEach(i => i.value = ''); command('');
-    if (r?.sheet) openPick(r.sheet); else if (r?.message) say(r.message);
+    if (r?.message) say(r.message);
   };
   tick.refresh = build;
   return tick;
@@ -1169,6 +1180,8 @@ function pages() {
   const set = (title, hint, control, extra = '') => `<div class="set"${extra}><div class="what"><b>${title}</b>${hint}</div>${control}</div>`;
   const hint = text => `<span>${text}</span>`;
   const seg = (name, label, values) => `<span class="seg" role="group" aria-label="${label}">${values.map(v => `<button type="button" data-seg="${name}" data-v="${v}">${v}</button>`).join('')}</span>`;
+  const SHORTCUTS = [['hotkeyAdd', 'Add a download from anywhere', 'Opens Add download with the link you copied'], ['hotkeyFloat', 'Show or hide the floating window', 'Works from any program']];
+  const spelled = keys => keys ? keys.split('+').join(' + ') : 'Off';
   settings.innerHTML = `<h2>Settings</h2><div class="scroll">
     <div class="sec">Downloads &amp; behavior</div><div class="card-s">
       ${set('Default save folder', '<span data-v="folder"></span>', '<span class="pair"><button type="button" class="btn" data-s="reset" hidden>Use default</button><button type="button" class="btn" data-s="choose">Choose folder\u2026</button></span>')}
@@ -1176,6 +1189,10 @@ function pages() {
       ${set('Minimize to the system tray', hint('Keep downloads running in the background when minimizing Syphon'), '<button type="button" class="sw" role="switch" data-s="tray" aria-label="Minimize to the system tray" aria-checked="false"></button>')}
       ${set('Use a single connection by default', hint('Avoid multi-part splitting for servers with strict connection limits'), '<button type="button" class="sw" role="switch" data-s="single" aria-label="Use a single connection by default" aria-checked="false"></button>')}
       ${set('Duplicate downloads', hint('What happens when a link or filename already exists'), '<select data-s="duplicate" aria-label="Duplicate downloads"></select>')}
+    </div>
+    <div class="sec">Windows &amp; shortcuts</div><div class="card-s">
+      ${set('Start with Windows', hint('Syphon starts out of sight when you sign in'), '<button type="button" class="sw" role="switch" data-s="startup" aria-label="Start with Windows" aria-checked="false"></button>')}
+      ${SHORTCUTS.map(([name, title, text], i) => set(title, `<span data-taken="${i}">${text}</span>`, `<button type="button" class="btn keycap" data-key="${i}" data-name="${name}" aria-label="${title} shortcut"></button>`)).join('')}
     </div>
     <div class="sec">Transfer performance</div><div class="card-s">
       ${set('Connections per file', hint('Splits large files across parallel streams'), seg('connections', 'Connections per file', [1, 2, 4, 8, 12, 16]))}
@@ -1188,11 +1205,18 @@ function pages() {
   const TIPS = [['Add a download', 'Paste a link into the bar and press Add, or press Ctrl+N to go straight to it. Files and supported video, music and playlist links all work.'],
     ['Manage transfers', 'Pause, resume or remove a download with the buttons on its row.'],
     ['Tidy up', 'The button beside search clears finished and failed entries from the list. Downloaded files stay where they are.']];
+  const BROWSER = [['Open the extensions page', 'Go to chrome://extensions, or edge://extensions in Edge.'],
+    ['Turn on Developer mode', 'The switch is on the extensions page.'],
+    ['Load the extension', 'Choose Load unpacked and select the Syphon extension folder. The setup window below shows where it is.'],
+    ['Check the connection', 'Open the Syphon extension and click Check connection.']];
+  const GUIDES = [['browser', 'Browser integration', BROWSER], ['add', 'Adding a download', TIPS]];
+  const thread = steps => `<div class="thread">${steps.map(([t, d], i) => `<div class="step"><span class="num">${i + 1}</span><div class="hcard"><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>`;
   const KEYS = [['New download', ['Ctrl', 'N']], ['Search downloads', ['Ctrl', 'F']], ['Close the open dialog', ['Esc']]];
   const FACTS = ['Up to 16 connections', 'Work-stealing segments', 'SHA-256 verification', 'Resumable media fragments'];
   help.innerHTML = `<h2>Help</h2><div class="scroll">
-    <div class="sec">Quick start</div><div class="thread">${TIPS.map(([t, d], i) => `<div class="step"><span class="num">${i + 1}</span><div class="hcard"><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>
-    <div class="sec">Shortcuts</div><div class="hcard keys-strip">${KEYS.map(([t, k]) => `<span><i>${k.map(key => `<kbd>${key}</kbd>`).join('')}</i>${t}</span>`).join('')}</div>
+    <div class="seg guides" role="group" aria-label="Instructions">${GUIDES.map(([id, label], i) => `<button type="button" data-guide="${id}" aria-pressed="${!i}">${label}</button>`).join('')}</div>
+    ${GUIDES.map(([id, , steps], i) => `<div class="guide" data-for="${id}"${i ? ' hidden' : ''}>${thread(steps)}${id === 'browser' ? '<button type="button" class="btn" data-s="connect">Open browser setup</button>' : ''}</div>`).join('')}
+    <div class="sec">Shortcuts</div><div class="hcard keys-strip">${KEYS.map(([t, k]) => `<span><i>${k.map(key => `<kbd>${key}</kbd>`).join('')}</i>${t}</span>`).join('')}${['New download from anywhere', 'Floating window'].map((t, i) => `<span data-global="${i}" hidden><i></i>${t}</span>`).join('')}</div>
     <div class="sec">Engine &amp; storage</div><div class="hcard"><div class="facts">${FACTS.map(f => `<span>${f}</span>`).join('')}</div>
       <div class="store"><div class="what"><b>Data directory</b><span data-v="data"></span></div><button type="button" class="btn" data-s="data">Open data folder</button></div></div>
     </div><div class="toast" role="status"></div>`;
@@ -1220,6 +1244,15 @@ function pages() {
       buttons.forEach(b => b.setAttribute('aria-pressed', b === nearest));
     }
     settings.querySelector('[data-s=speed]').value = v.speed;
+    settings.querySelector('[data-s=startup]').setAttribute('aria-checked', !!v.startup);
+    SHORTCUTS.forEach(([, , text], i) => {
+      const key = v.hotkeys?.[i] ?? '';
+      settings.querySelector(`[data-key="${i}"]`).textContent = spelled(key);
+      settings.querySelector(`[data-taken="${i}"]`).textContent = v.hotkeysTaken?.[i] ? `${spelled(key)} is used by another program, so choose another` : text;
+      // Help shows the ones in use.
+      const shown = help.querySelector(`[data-global="${i}"]`);
+      shown.hidden = !key; shown.querySelector('i').innerHTML = key.split('+').map(k => `<kbd>${k}</kbd>`).join('');
+    });
     if (select.value !== v.duplicate) { select.value = v.duplicate; select.replaceChildren(...select.options); }
     settings.querySelector('[data-v=status]').textContent = v.notice || 'Browser handoff: ready';
     help.querySelector('[data-v=data]').textContent = v.dataFolder || '';
@@ -1236,14 +1269,47 @@ function pages() {
     if (b.dataset.s === 'completion') return change('completion', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'tray') return change('tray', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'single') return change('single', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'startup') return change('startup', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.key) return record(b);
     if (b.dataset.s === 'apply') return applySpeed();
     if (b.dataset.s === 'choose') return ask(settings, { cmd: 'settings-folder' }, () => 'Default save folder updated.');
     if (b.dataset.s === 'reset') return ask(settings, { cmd: 'settings-folder', reset: true }, () => 'Reset to system Downloads folder.');
   });
+  // The next keys pressed become the shortcut. Those held now are let go of, so they can be typed again.
+  const record = button => {
+    if (!REAL || button.classList.contains('listening')) return;
+    button.classList.add('listening'); button.textContent = 'Press keys\u2026';
+    say(settings, 'Press the new shortcut. Backspace turns it off, Esc keeps the old one.');
+    const hold = on => window.__TAURI__.core.invoke('hotkeys_pause', { on });
+    const stop = () => {
+      removeEventListener('keydown', typed, true); button.removeEventListener('blur', stop);
+      button.classList.remove('listening'); if (shown) fill(shown);
+      return hold(false);
+    };
+    const typed = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+      const key = /^Key[A-Z]$|^Digit\d$/.test(e.code) ? e.code.slice(-1) : /^F([1-9]|1[0-2])$/.test(e.code) ? e.code : '';
+      const off = e.key === 'Backspace' || e.key === 'Delete';
+      if (e.key === 'Escape' || e.key === 'Tab') return stop();
+      const value = off ? '' : [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
+      if (!off && (!key || !(e.ctrlKey || e.altKey))) return say(settings, 'Use Ctrl or Alt with a letter, a number or F1 to F12.');
+      stop().then(() => change(button.dataset.name, value, () => value ? `Shortcut set to ${spelled(value)}.` : 'Shortcut turned off.'));
+    };
+    hold(true); addEventListener('keydown', typed, true); button.addEventListener('blur', stop);
+  };
   const applySpeed = () => change('speed', settings.querySelector('[data-s=speed]').value, v => v.speed ? `Global speed limit set to ${v.speed.toLocaleString('en-US')} KB/s.` : 'Global speed limit removed.');
   settings.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'speed') applySpeed(); });
   select.addEventListener('change', () => change('duplicate', select.value, () => 'Duplicate download preference saved.'));
-  help.addEventListener('click', e => { if (e.target.closest('[data-s=data]')) ask(help, { cmd: 'open-data-folder' }); });
+  help.addEventListener('click', e => {
+    const guide = e.target.closest('[data-guide]')?.dataset.guide;
+    if (guide) {
+      help.querySelectorAll('[data-guide]').forEach(b => b.setAttribute('aria-pressed', b.dataset.guide === guide));
+      help.querySelectorAll('[data-for]').forEach(g => g.hidden = g.dataset.for !== guide);
+    }
+    if (e.target.closest('[data-s=connect]') && REAL) window.__TAURI__.core.invoke('popup_open', { label: 'connect', payload: null });
+    if (e.target.closest('[data-s=data]')) ask(help, { cmd: 'open-data-folder' });
+  });
 
   const puck = document.createElement('div'); puck.className = 'puck'; nav.prepend(puck);
   // Follows the tabs as they change size too: the current one is bolder, and a narrow window has smaller ones.
@@ -1302,13 +1368,11 @@ if (REAL) {
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     const waiting = replies.get(m.id);
     if (waiting) { replies.delete(m.id); return m.ok ? waiting.resolve(m.result) : waiting.reject(m.error); }
-    if (['confirm', 'duplicate', 'sheet'].includes(m.event)) goTo('downloads');
     if (m.event === 'sheet-status') worlds.forEach(t => t.status(m.text));
     else if (m.event === 'tasks') worlds.forEach(t => t.apply(m.tasks));
     // A browser download asks in its own window, which the app opens itself.
-    else if (m.event === 'confirm' && REAL) return;
-    else if (m.event === 'confirm' || m.event === 'duplicate') worlds.forEach(t => t.ask(m));
-    else if (m.event === 'sheet') worlds.forEach(t => t.list(m.url));
+    // Repeats and playlists have windows of their own too.
+    else if (m.event === 'confirm' || m.event === 'duplicate') return;
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
     else if (m.event === 'closing') { goTo('downloads'); worlds.forEach(t => t.closing()); }
     else if (m.event === 'preview') worlds.forEach(t => t.preview(m));

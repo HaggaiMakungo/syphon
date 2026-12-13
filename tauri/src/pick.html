@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose what to download</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="dropdown.css">
+<link rel="stylesheet" href="motion.css">
+<script src="motion.js"></script>
+<script src="dropdown.js"></script>
+<link rel="stylesheet" href="popup.css">
+<style>
+  :root, body { height: 100%; }
+  .box { height: 100vh; grid-template-columns: 220px minmax(0,1fr); grid-template-rows: 32px minmax(0,1fr); gap: 8px 10px; }
+  header { grid-column: 1 / -1; }
+  .cover { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 0 2px; }
+  .tag { position: relative; overflow: hidden; display: grid; place-items: center; width: 100%; flex: 1 1 0; min-height: 0; margin-bottom: 4px; border-radius: 16px; }
+  .tag svg { width: 56px; height: 56px; }
+  .tag.t-music { background: linear-gradient(#3d4370, #2e3252); color: #aab4ff; }
+  .tag.t-list { background: linear-gradient(#376058, #29453f); color: #8fd9c8; }
+  .tag:has(img) { background: none; box-shadow: none; }
+  .tag img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 14px; }
+  .kicker { font-size: 11px; color: #bcadff; }
+  .title { font: 600 16px/1.3 "Zalando Sans Expanded", "Segoe UI", sans-serif; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; }
+  .sub2 { font-size: 11px; color: var(--muted); flex: none; }
+  .kicker:empty, .sub2:empty { display: none; }
+  .cover .dd { margin-top: 2px; }
+  .cover .btn.pri { height: 36px; flex: none; }
+  .tracks { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+  .al-all { display: flex; align-items: center; gap: 10px; padding: 0 12px; flex: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .al-all .grow { flex: 1; }
+  .rows { flex: 1; display: grid; grid-auto-rows: max-content; align-content: start; gap: 6px; min-height: 0; overflow-y: auto; padding: 8px 4px 8px 8px; border-radius: 18px; background: var(--weave), var(--well); box-shadow: inset 0 1px 4px #000a; --thumb: transparent; }
+  .rows:hover, .rows:focus-within { --thumb: #6b6390; }
+  .rows::-webkit-scrollbar { width: 11px; }
+  .rows::-webkit-scrollbar-button { display: none; }
+  .rows::-webkit-scrollbar-track { margin: 10px 0; }
+  .rows::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--thumb) padding-box; }
+  .tick { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 30px; padding: 6px 12px; border-radius: 12px; font-size: 12px; background: linear-gradient(#2a2a2e, #222225); box-shadow: inset 0 1px 0 #ffffff12, 0 2px 5px #0007; cursor: pointer; }
+  .tick:hover { background: linear-gradient(#303035, #27272b); }
+  .tick:has(input:disabled) { opacity: .5; cursor: default; }
+  .tick .no { width: 20px; flex: none; text-align: right; color: #8b8694; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tick .mid { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .tick .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+  .tick .mid .sub2 { flex: 0 100 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  input[type=checkbox] { appearance: none; width: 18px; height: 18px; margin: 0; flex: none; border: 0; border-radius: 5px; background: #0e0e10; box-shadow: inset 0 0 0 1.5px #6f6a78; display: grid; place-content: center; cursor: pointer; }
+  input[type=checkbox]:checked, input[type=checkbox]:indeterminate { background: var(--lavender); box-shadow: none; }
+  input[type=checkbox]:checked::after { content: ""; width: 9px; height: 5px; border: solid #100d23; border-width: 0 0 2px 2px; rotate: -45deg; translate: 0 -1px; }
+</style>
+<div class="box" role="dialog" aria-label="Choose what to download">
+  <header data-tauri-drag-region><img src="brand/ribbon.png" alt=""><h1 data-tauri-drag-region data-p="kind">Add downloads</h1><button type="button" class="x" data-k="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <div class="cover"><span class="tag t-list" data-p="art"></span><span class="kicker" data-p="source"></span><span class="title" data-p="title"></span><span class="sub2" data-p="facts"></span><select aria-label="Output format"></select><button type="button" class="btn pri" data-k="go">Download</button></div>
+  <div class="tracks"><div class="sub2" data-p="status" role="status"></div><label class="al-all"><input type="checkbox" data-p="all" aria-label="Select all">Select all<span class="grow"></span><span data-p="chosen"></span></label><div class="rows"></div></div>
+</div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const ICON = {
+    list: 'M4 6h12M4 11h12M4 16h7M16 14v7l5-3.5z',
+    music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'
+  };
+  const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+  async function call(cmd, extra) {
+    const reply = JSON.parse(await invoke('engine_call', { line: JSON.stringify({ id: 1, cmd, ...extra }) }));
+    if (!reply.ok) throw reply.error;
+    return reply.result;
+  }
+  const make = (name, cls, text) => { const el = document.createElement(name); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
+  const part = name => document.querySelector(name);
+  const status = text => part('[data-p=status]').textContent = text;
+  const boxes = () => [...document.querySelectorAll('.rows input:not(:disabled)')];
+  let picking = { turn: 0, url: '' };
+  document.querySelectorAll('select').forEach(dropdown);
+
+  function counted() {
+    const on = boxes().filter(box => box.checked).length, all = part('[data-p=all]');
+    all.checked = on > 0 && on === boxes().length; all.indeterminate = on > 0 && on < boxes().length;
+    part('[data-p=chosen]').textContent = `${on} selected`;
+    part('[data-k=go]').textContent = on ? `Download ${on}` : 'Download';
+  }
+  function heading(source, title, facts, art) {
+    part('[data-p=source]').textContent = source; part('[data-p=title]').textContent = title; part('[data-p=facts]').textContent = facts;
+    part('[data-p=kind]').textContent = /playlist/i.test(`${source} ${picking.url}`) ? 'Add playlist' : /\/track\//i.test(picking.url) ? 'Add track' : /\/album\//i.test(picking.url) ? 'Add album' : 'Add downloads';
+    const square = part('[data-p=art]'); square.className = `tag t-${art}`; square.innerHTML = svg(art);
+  }
+  // Asked for again while already showing that link, it carries on where it is.
+  function open(url) {
+    if (!url || (url === picking.url && !picking.done)) return;
+    const turn = picking.turn + 1; picking = { turn, url };
+    const spotify = /open\.spotify\.com/i.test(url), track = spotify && /\/track\//i.test(url);
+    heading('', track ? 'Spotify track detected' : spotify ? 'Spotify collection detected' : 'YouTube playlist detected', '', spotify ? 'music' : 'list');
+    status(track ? 'Reading Spotify track info…' : spotify ? 'Reading Spotify track list…' : 'Inspecting YouTube playlist…');
+    part('select').hidden = part('.al-all').hidden = true; part('.rows').replaceChildren(); part('[data-k=go]').disabled = true; part('[data-k=go]').textContent = 'Download';
+    part('[data-k=close]').focus();
+    call('collection-load', { url }).then(v => {
+      if (turn !== picking.turn) return;
+      const art = v.kind === 'playlist' ? 'list' : 'music';
+      heading(v.title ? v.source : '', v.title || v.heading, v.subtitle || '', art); status(v.title ? '' : v.status);
+      part('select').replaceChildren(...v.formats.map(f => new Option(f.label, f.id)));
+      part('select').hidden = false; part('.al-all').hidden = !v.items.length;
+      // The cover follows; until then, and without one, the icon stays.
+      if (v.kind.startsWith('spotify')) call('collection-art', { url }).then(src => {
+        if (turn !== picking.turn || !src) return;
+        const image = make('img'); image.alt = ''; image.src = src;
+        part('[data-p=art]').replaceChildren(image);
+      }).catch(() => {});
+      part('.rows').replaceChildren(...v.items.map((item, i) => {
+        const label = make('label', 'tick'), box = make('input'), mid = make('div', 'mid');
+        box.type = 'checkbox'; box.value = item.key; box.checked = item.available; box.disabled = !item.available;
+        mid.append(make('span', 'nm', item.title || item.label));
+        if (item.artist) mid.append(make('span', 'sub2', item.artist));
+        label.append(box, make('span', 'no', item.number ?? i + 1), mid, make('span', 'sub2 time', item.duration || '')); label.title = item.label;
+        return label;
+      }));
+      if (v.items.length) counted();
+      part('[data-k=go]').disabled = false;
+    }, error => { if (turn === picking.turn) { picking.done = true; status(String(error)); } });
+  }
+  const away = () => { picking.turn++; picking.done = true; invoke('popup_hide', { label: 'pick' }); };
+  function close() { away(); call('collection-cancel').catch(() => {}); }
+  function queue() {
+    const turn = picking.turn, keys = boxes().filter(box => box.checked).map(box => box.value);
+    part('[data-k=go]').disabled = true;
+    call('collection-queue', { url: picking.url, format: part('select').value, keys }).then(() => { if (turn === picking.turn) away(); },
+      error => { if (turn === picking.turn) { status(String(error)); part('[data-k=go]').disabled = false; } });
+  }
+  document.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'close') close();
+    if (k === 'go') queue();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('change', e => {
+    if (e.target.matches('[data-p=all]')) boxes().forEach(box => box.checked = e.target.checked);
+    if (e.target.type === 'checkbox') counted();
+  });
+  window.__TAURI__.event.listen('engine', e => {
+    let m; try { m = JSON.parse(e.payload); } catch { return; }
+    if (m.event === 'sheet-status') status(m.text);
+  });
+  window.__TAURI__.event.listen('popup-open', e => open(e.payload));
+  // The browser may have asked for this before the window had loaded.
+  call('sheet-current').then(open).catch(() => {});
+</script>

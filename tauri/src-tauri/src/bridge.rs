@@ -11,7 +11,6 @@ use crate::sheets::{members, opens_sheet, rows, Sheets};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use syphon_coordinator::{AcceptError, BrowserDownload, Choice, category, safe_filename, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Fresh, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
@@ -31,10 +30,8 @@ pub struct Offers {
     settings: Mutex<Option<PathBuf>>,
     /// Where downloads go when no other folder was chosen.
     downloads: Mutex<PathBuf>,
-    /// Whether the page has asked for the list, so messages reach it.
-    listening: AtomicBool,
-    /// A link to list once it does: the browser may have started the app for it.
-    early_sheet: Mutex<Option<String>>,
+    /// The playlist or album link the browser sent, and whether its window has still to be shown.
+    sheet: Mutex<(Option<String>, bool)>,
     /// Sends one message to the page.
     emit: Box<dyn Fn(String) + Send + Sync>,
     /// Brings the window forward.
@@ -50,7 +47,7 @@ pub struct Offers {
 
 impl Offers {
     pub fn new(emit: impl Fn(String) + Send + Sync + 'static, front: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), downloads: Mutex::default(), listening: AtomicBool::default(), early_sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front), show: Mutex::default(), shown: Mutex::default(), renewals: Renewals::default() }
+        Self { pending: Mutex::default(), duplicates: Mutex::default(), settings: Mutex::default(), downloads: Mutex::default(), sheet: Mutex::default(), emit: Box::new(emit), front: Box::new(front), show: Mutex::default(), shown: Mutex::default(), renewals: Renewals::default() }
     }
 
     pub fn on_offer(&self, show: impl Fn(Option<Value>) + Send + Sync + 'static) {
@@ -151,7 +148,6 @@ impl Offers {
         event["source"] = source.into();
         self.duplicates().insert(id, (event.clone(), answer));
         let _sheet = Waiting(self, id);
-        (self.front)();
         self.send(event);
         // The new link's size is looked up while the person reads; the sheet does not wait for it.
         let fill = async {
@@ -204,19 +200,6 @@ impl Offers {
     /// existed to come forward.
     fn repeat(&self) {
         let waiting: Vec<(u64, Offer, Option<Value>)> = self.pending().1.iter().map(|(id, (offer, _, preview))| (*id, offer.clone(), preview.clone())).collect();
-        let prompts: Vec<Value> = self.duplicates().values().map(|(event, _)| event.clone()).collect();
-        // A browser offer has a window of its own, so it never brings this one forward.
-        if !prompts.is_empty() {
-            (self.front)();
-        }
-        for prompt in prompts {
-            self.send(prompt);
-        }
-        let mut early = self.early_sheet.lock().unwrap_or_else(|e| e.into_inner());
-        self.listening.store(true, Ordering::SeqCst);
-        if let Some(url) = early.take() {
-            self.send(json!({ "event": "sheet", "url": url }));
-        }
         for (id, offer, preview) in waiting {
             self.ask(id, &offer);
             if let Some(preview) = preview {
@@ -309,12 +292,7 @@ impl Desktop for Offers {
     }
 
     fn sheet(&self, url: &str) {
-        let mut early = self.early_sheet.lock().unwrap_or_else(|e| e.into_inner());
-        (self.front)();
-        match self.listening.load(Ordering::SeqCst) {
-            true => self.send(json!({ "event": "sheet", "url": url })),
-            false => *early = Some(url.into()),
-        }
+        *self.sheet.lock().unwrap_or_else(|e| e.into_inner()) = (Some(url.into()), true);
     }
 
     fn duplicate_choice(&self) -> Option<Resolution> {
@@ -394,9 +372,22 @@ pub struct Engine {
     float: Mutex<float::List>,
     /// The finished downloads still to be announced.
     completion: Mutex<completion::Queue>,
+    /// When the floating window comes and goes by itself.
+    presence: Mutex<float::Presence>,
     pub notice: Option<String>,
     /// Asks for a folder, starting at the given one. Set once there is a window to ask from.
     pub pick_folder: Option<Box<dyn Fn(PathBuf) -> BoxFuture<'static, Option<PathBuf>> + Send + Sync>>,
+    /// The shortcuts and starting with Windows, once there is an app to do them.
+    pub system: Option<Box<dyn System>>,
+}
+
+/// The settings that are Windows' to keep or to grant.
+pub trait System: Send + Sync {
+    /// Adds `startup`, `hotkeys` and `hotkeysTaken` to what the Settings page shows.
+    fn view(&self) -> Value;
+    fn set(&self, name: &str, value: &Value) -> Result<(), String>;
+    /// Lets go of the shortcuts while a new one is being typed, or takes them back.
+    fn pause(&self, on: bool);
 }
 
 impl Engine {
@@ -409,7 +400,7 @@ impl Engine {
             offers.renewals.attach(coordinator.clone());
             coordinator.prefer_single_connection(saved.single);
         }
-        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), notice: None, pick_folder: None }
+        Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), presence: Mutex::default(), notice: None, pick_folder: None, system: None }
     }
 
     /// What answers the browser's requests.
@@ -440,9 +431,13 @@ impl Engine {
     fn settings_view(&self) -> Value {
         let saved = self.offers.saved();
         let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
-        json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
+        let mut view = json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
             "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "completion": saved.completion,
-            "dataFolder": data, "notice": self.notice })
+            "dataFolder": data, "notice": self.notice });
+        if let (Some(Value::Object(more)), Some(all)) = (self.system.as_ref().map(|s| s.view()), view.as_object_mut()) {
+            all.extend(more);
+        }
+        view
     }
 
     /// Writes one setting and puts it to work.
@@ -487,6 +482,23 @@ impl Engine {
         let Ok(coordinator) = self.coordinator() else { return false };
         let wanted = self.offers.saved().completion;
         self.queue().update(&coordinator.tasks(), wanted)
+    }
+
+    /// Whether the floating window should come or go now.
+    pub fn float_cue(&self, announcing: bool) -> Option<float::Cue> {
+        let tasks = self.coordinator().ok()?.tasks();
+        self.presence.lock().unwrap_or_else(|e| e.into_inner()).update(&tasks, announcing)
+    }
+
+    /// The duplicate prompt the person should be looking at, or null.
+    pub fn duplicate_current(&self) -> Value {
+        self.offers.duplicates().values().next().map_or(Value::Null, |(event, _)| event.clone())
+    }
+
+    /// A link from the browser whose window has not been shown yet; each is handed out once.
+    pub fn sheet_waiting(&self) -> Option<String> {
+        let mut sheet = self.offers.sheet.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut sheet.1).then(|| sheet.0.clone()).flatten()
     }
 
     fn completion_shown(&self) -> Value {
@@ -610,6 +622,8 @@ impl Engine {
             // For an options window that has only just loaded.
             Some("offer-current") => return Ok(self.offers.current_offer()),
             Some("completion") => return Ok(self.completion_shown()),
+            Some("duplicate-current") => return Ok(self.duplicate_current()),
+            Some("sheet-current") => return Ok(json!(self.offers.sheet.lock().unwrap_or_else(|e| e.into_inner()).0)),
             Some("completion-close") => {
                 let id = message["task"].as_str().and_then(|t| Uuid::parse_str(t).ok()).ok_or("That download is no longer in the list.")?;
                 self.queue().dismiss(id);
@@ -787,9 +801,14 @@ impl Engine {
                 let keys: Vec<String> = message["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect();
                 let say = |status: String| self.offers.send(json!({ "event": "sheet-status", "text": status }));
                 self.sheets.queue(coordinator, &self.folder(), text("url"), text("format"), &keys, say).await?;
+                self.offers.sheet.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
                 Value::Null
             }
             Some("settings") => self.settings_view(),
+            Some("settings-set") if matches!(text("name"), "startup" | "hotkeyAdd" | "hotkeyFloat") => {
+                self.system.as_ref().ok_or("Settings are not available yet.")?.set(text("name"), &message["value"])?;
+                self.settings_view()
+            }
             Some("settings-set") => {
                 let (key, value) = crate::settings::entry(text("name"), &message["value"])?;
                 self.save_setting(key, value)?;
@@ -890,6 +909,7 @@ impl Engine {
                 Value::Null
             }
             Some("collection-cancel") => {
+                self.offers.sheet.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
                 self.sheets.cancel();
                 Value::Null
             }
@@ -1656,20 +1676,19 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_link_from_the_browser_waits_for_the_page_to_listen() {
-        let (offers, seen) = page();
+    async fn a_link_from_the_browser_waits_for_its_window() {
+        let (offers, seen, fronts) = window();
         let engine = Engine::open(&temp("early-sheet"), temp("early-sheet-files"), offers.clone()).await;
         let link = "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy";
-        let said = json!({ "event": "sheet", "url": link });
         offers.sheet(link);
-        assert!(seen.lock().unwrap().is_empty());
-        send(&engine, r#"{"id":1,"cmd":"list"}"#).await;
-        assert_eq!(*seen.lock().unwrap(), [said.clone()]);
-        // Delivered once; from then on it goes straight to the page.
-        send(&engine, r#"{"id":2,"cmd":"list"}"#).await;
-        assert_eq!(seen.lock().unwrap().len(), 1);
-        offers.sheet(link);
-        assert_eq!(*seen.lock().unwrap(), [said.clone(), said]);
+        // Nothing goes to the main window, which stays where it is.
+        assert_eq!((seen.lock().unwrap().len(), fronts.load(Ordering::SeqCst)), (0, 0));
+        assert_eq!(engine.sheet_waiting().as_deref(), Some(link));
+        // Shown once; the window can still ask what it was opened for until that is dealt with.
+        assert_eq!(engine.sheet_waiting(), None);
+        assert_eq!(send(&engine, r#"{"id":1,"cmd":"sheet-current"}"#).await["result"], json!(link));
+        send(&engine, r#"{"id":2,"cmd":"collection-cancel"}"#).await;
+        assert_eq!(send(&engine, r#"{"id":3,"cmd":"sheet-current"}"#).await["result"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1694,8 +1713,8 @@ mod tests {
         assert_eq!(said["existingLabel"], "Keep existing file");
         assert_eq!(said["numberedLabel"], "Save as \"a (2).bin\"");
         assert_eq!((&said["canReplace"], &said["replaceLabel"]), (&json!(false), &json!("Replace existing file (finish or remove active download first)")));
-        offers.repeat();
-        assert_eq!(seen.lock().unwrap()[1], said);
+        // Its window can ask for it, and the main one is not told again.
+        assert_eq!(send(&_engine, r#"{"cmd":"duplicate-current"}"#).await["result"], said);
 
         let answer = json!({ "id": 1, "cmd": "duplicate", "offer": id, "choice": "numbered", "remember": true }).to_string();
         assert_eq!(send(&_engine, &answer).await["ok"], true);
@@ -1703,6 +1722,7 @@ mod tests {
         assert_eq!(offers.duplicate_choice(), Some(Resolution::SaveNumbered));
         assert_eq!(std::fs::read_to_string(dir.join("settings.json")).unwrap(), r#"{"DuplicateAction":"numbered"}"#);
         assert_eq!(send(&_engine, &answer).await["ok"], false);
+        assert_eq!(send(&_engine, r#"{"cmd":"duplicate-current"}"#).await["result"], Value::Null);
     }
 
     /// Pastes `url` again and answers the prompt it raises.

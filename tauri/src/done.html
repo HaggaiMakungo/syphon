@@ -92,7 +92,8 @@
     const b = e.target.closest('button'); if (!b || !shown) return;
     field('error').textContent = '';
     if (b.hasAttribute('data-close')) return close();
-    if (b.dataset.open) return call('open', { task: shown.id, what: b.dataset.open }).catch(fail);
+    // Opening the file or its folder is the end of it; a chooser can still be cancelled, so "Open with" stays.
+    if (b.dataset.open) return call('open', { task: shown.id, what: b.dataset.open }).then(() => b.dataset.open !== 'with' && close()).catch(fail);
     if (b.hasAttribute('data-copy')) {
       navigator.clipboard.writeText(shown.path).then(() => {
         b.querySelector('span').textContent = 'Copied';

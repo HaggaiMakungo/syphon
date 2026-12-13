@@ -7,6 +7,8 @@ mod migrate;
 mod renew;
 mod settings;
 mod sheets;
+#[cfg(windows)]
+mod system;
 
 use bridge::{Engine, Offers};
 use std::sync::Arc;
@@ -89,11 +91,17 @@ fn float_toggle(app: tauri::AppHandle) -> tauri::Result<()> {
 /// Puts the floating window in the main window's lower right corner and brings it forward.
 fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
     let (Some(main), Some(float)) = (app.get_webview_window("main"), app.get_webview_window("float")) else { return Ok(()) };
-    // A minimised window has no place on screen to measure from.
-    if is_up(&float) || main.is_minimized()? {
+    if is_up(&float) {
         bring_up(&float)?;
         return float.set_focus();
     }
+    // A minimised or hidden window has no place on screen to measure from.
+    if main.is_minimized()? || !main.is_visible()? {
+        place_float(&float)?;
+        bring_up(&float)?;
+        return float.set_focus();
+    }
+    FLOAT_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);
     let (at, size, scale) = (main.outer_position()?, main.outer_size()?, main.scale_factor()?);
     let (height, px) = (f64::from(float.inner_size()?.height), |v: f64| v * scale);
     let x = f64::from(at.x) + f64::from(size.width) - px(FLOAT.0 + 16.0);
@@ -101,6 +109,48 @@ fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
     float.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))?;
     bring_up(&float)?;
     float.set_focus()
+}
+
+/// Once it has a place, it comes back where it was left.
+static FLOAT_PLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The lower right corner of the screen, clear of the taskbar, the first time it is needed.
+fn place_float(float: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if FLOAT_PLACED.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
+    let Some(screen) = float.primary_monitor()? else { return Ok(()) };
+    let (area, scale, size) = (screen.work_area(), screen.scale_factor(), float.outer_size()?);
+    let margin = (16.0 * scale) as i32;
+    float.set_position(tauri::PhysicalPosition::new(
+        area.position.x + area.size.width as i32 - size.width as i32 - margin,
+        area.position.y + area.size.height as i32 - size.height as i32 - margin,
+    ))?;
+    FLOAT_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// A download started: the window appears, but the keyboard stays with whatever has it.
+fn float_appear(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(float) = app.get_webview_window("float") else { return Ok(()) };
+    if is_up(&float) {
+        return Ok(());
+    }
+    place_float(&float)?;
+    let window = float.clone();
+    // On the window's own thread, so that nothing comes between showing it and giving the keyboard back.
+    float.run_on_main_thread(move || {
+        #[cfg(windows)]
+        let before = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        let _ = bring_up(&window);
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+            if GetForegroundWindow() != before {
+                let _ = SetForegroundWindow(before);
+            }
+        }
+    })
 }
 
 #[tauri::command]
@@ -130,7 +180,7 @@ fn quit(app: tauri::AppHandle) {
 }
 
 /// The windows that open on request, each with what to show: the link for Add download, the group for Review.
-const POPUPS: [&str; 5] = ["add", "connect", "review", "offer", "renew"];
+const POPUPS: [&str; 7] = ["add", "connect", "review", "offer", "renew", "pick", "duplicate"];
 
 #[tauri::command]
 fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
@@ -339,6 +389,126 @@ fn show_offer(app: &tauri::AppHandle, view: Option<serde_json::Value>) {
     }
 }
 
+/// Shows a window the app decided to open, its content first. `again` shows one that is already up.
+fn show_prompt(window: &tauri::WebviewWindow, content: serde_json::Value, again: bool) {
+    let up = is_up(window);
+    if up && !again {
+        return;
+    }
+    if !up {
+        let _ = window.center();
+    }
+    let _ = window.emit_to(window.label(), "popup-open", content);
+    let _ = bring_up(window);
+    let _ = window.set_focus();
+}
+
+/// The global shortcuts and the sign-in entry, kept in step with `settings.json`.
+#[cfg(windows)]
+struct Windows {
+    file: std::path::PathBuf,
+    keys: Option<system::Hotkeys>,
+    /// Which shortcuts another program has.
+    taken: std::sync::Mutex<[bool; 2]>,
+}
+
+#[cfg(windows)]
+impl Windows {
+    const SAVED: [&'static str; 2] = ["HotkeyAdd", "HotkeyFloat"];
+
+    /// The shortcuts chosen; empty text is one turned off.
+    fn chosen(&self) -> [String; 2] {
+        let all: serde_json::Value = std::fs::read_to_string(&self.file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        std::array::from_fn(|i| all[Self::SAVED[i]].as_str().unwrap_or(system::DEFAULTS[i]).to_string())
+    }
+
+    fn hold(&self, keys: &[String; 2]) -> [bool; 2] {
+        let wanted = std::array::from_fn(|i| Some(keys[i].clone()).filter(|k| !k.is_empty()));
+        let taken = self.keys.as_ref().map_or([true; 2], |k| k.hold(wanted));
+        *self.taken.lock().unwrap_or_else(|e| e.into_inner()) = taken;
+        taken
+    }
+
+    fn user() -> winreg::RegKey {
+        winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+    }
+
+    fn program() -> Result<String, String> {
+        std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(windows)]
+impl bridge::System for Windows {
+    fn view(&self) -> serde_json::Value {
+        let startup = Self::program().is_ok_and(|p| system::starts_with_windows(&Self::user(), &p));
+        let taken = *self.taken.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::json!({ "startup": startup, "hotkeys": self.chosen(), "hotkeysTaken": taken })
+    }
+
+    fn set(&self, name: &str, value: &serde_json::Value) -> Result<(), String> {
+        if name == "startup" {
+            return system::set_start_with_windows(&Self::user(), &Self::program()?, value == &serde_json::Value::Bool(true))
+                .map_err(|e| format!("Settings could not be saved: {e}"));
+        }
+        let which = usize::from(name == "hotkeyFloat");
+        let key = value.as_str().unwrap_or_default();
+        let before = self.chosen();
+        let mut keys = before.clone();
+        keys[which] = key.to_string();
+        if !key.is_empty() && system::parse(key).is_none() {
+            return Err("Use Ctrl or Alt with a letter, a number or F1 to F12.".into());
+        }
+        if !key.is_empty() && key == keys[1 - which] {
+            return Err(format!("{key} is already the other shortcut."));
+        }
+        if self.hold(&keys)[which] {
+            self.hold(&before);
+            return Err(format!("{key} is already used by another program."));
+        }
+        settings::write(&self.file, Self::SAVED[which], serde_json::Value::String(key.into()))
+    }
+
+    fn pause(&self, on: bool) {
+        self.hold(&if on { Default::default() } else { self.chosen() });
+    }
+}
+
+/// Holds the shortcuts, or lets go of them while a new one is being typed.
+#[tauri::command]
+fn hotkeys_pause(on: bool, app: tauri::AppHandle) {
+    if let Some(system) = app.try_state::<Arc<Engine>>().as_ref().and_then(|engine| engine.system.as_ref()) {
+        system.pause(on);
+    }
+}
+
+/// A shortcut was pressed: the Add window with any copied link, or the floating window.
+#[cfg(windows)]
+fn shortcut(app: &tauri::AppHandle, which: usize) {
+    let app = app.clone();
+    let handle = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        if which == 0 {
+            match app.get_webview_window("add") {
+                // What is already being typed stays.
+                Some(add) if is_up(&add) => {
+                    let _ = add.set_focus();
+                }
+                _ => {
+                    let link = system::copied_link().map(serde_json::Value::String);
+                    let _ = popup_open("add".into(), link, app.clone());
+                }
+            }
+        } else if let Some(float) = app.get_webview_window("float") {
+            if is_up(&float) {
+                let _ = put_away(&float);
+            } else {
+                let _ = place_float(&float).and_then(|_| bring_up(&float)).and_then(|_| float.set_focus());
+            }
+        }
+    });
+}
+
 /// Opens the coordinator and keeps the page's list current.
 fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
     let env_dir = |primary: &str, legacy: &str| {
@@ -381,6 +551,13 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
         let picked = dialog.pick_folder();
         Box::pin(async move { picked.await.map(|folder| folder.path().to_path_buf()) })
     }));
+    #[cfg(windows)]
+    {
+        let presses = app.clone();
+        let windows = Windows { file: data.join("settings.json"), keys: system::Hotkeys::start(move |which| shortcut(&presses, which)), taken: Default::default() };
+        windows.hold(&windows.chosen());
+        engine.system = Some(Box::new(windows));
+    }
     let engine = Arc::new(engine);
     app.manage(engine.clone());
     let handle = app.clone();
@@ -389,7 +566,18 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
         loop {
             let rows = engine.rows();
             // The completion window comes up on its own, wherever the main one is.
-            if engine.completion_waiting() {
+            let announcing = engine.completion_waiting();
+            // So does the floating one, while there are downloads to follow.
+            match engine.float_cue(announcing) {
+                Some(float::Cue::Show) => {
+                    let _ = float_appear(&handle);
+                }
+                Some(float::Cue::Hide) => {
+                    let _ = handle.get_webview_window("float").map(|float| put_away(&float));
+                }
+                None => {}
+            }
+            if announcing {
                 if let Some(done) = handle.get_webview_window("done") {
                     if !is_up(&done) {
                         let _ = done.center();
@@ -408,6 +596,18 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
                     let _ = renew.set_focus();
                 }
             }
+            // What the browser sent that needs choosing, and repeats of what is already here.
+            if let Some(pick) = handle.get_webview_window("pick") {
+                if let Some(url) = engine.sheet_waiting() {
+                    show_prompt(&pick, serde_json::Value::String(url), true);
+                }
+            }
+            if let Some(duplicate) = handle.get_webview_window("duplicate") {
+                let found = engine.duplicate_current();
+                if !found.is_null() && !is_up(&duplicate) {
+                    show_prompt(&duplicate, found, false);
+                }
+            }
             if rows != last {
                 last = rows;
                 let _ = handle.emit("engine", serde_json::json!({ "event": "tasks", "tasks": last }).to_string());
@@ -420,7 +620,7 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, hotkeys_pause])
         .setup(|app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -504,6 +704,20 @@ pub fn run() {
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } = &event {
                 if let (true, Some(engine)) = (label == "renew", app.try_state::<Arc<Engine>>()) {
                     engine.renewal_dismiss();
+                }
+            }
+            // Alt+F4 on a question is a no.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } = &event {
+                if let Some(engine) = app.try_state::<Arc<Engine>>() {
+                    let engine = engine.inner().clone();
+                    let message = match label.as_str() {
+                        "duplicate" => Some(serde_json::json!({ "cmd": "duplicate", "offer": engine.duplicate_current()["offer"], "choice": "cancel" })),
+                        "pick" => Some(serde_json::json!({ "cmd": "collection-cancel" })),
+                        _ => None,
+                    };
+                    if let Some(message) = message {
+                        tauri::async_runtime::spawn(async move { engine.handle(&message.to_string()).await });
+                    }
                 }
             }
             // Closing one of these from the keyboard only hides it, ready for the next.
