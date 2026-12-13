@@ -1,0 +1,21 @@
+Third-party Rust crates whose published crates.io archives omitted their LICENSE file.
+Texts were retrieved from each project's repository at the exact published VCS commit
+recorded in .cargo_vcs_info.json:
+
+1. alloc-stdlib 0.3.0 (BSD-3-Clause)
+   File saved: alloc-stdlib-0.3.0-LICENSE.txt
+   Repository: https://github.com/dropbox/rust-alloc-no-stdlib
+   Commit:     0a81fd6928ea3b33c8cd484aa4575d50ffb98012
+   Source URL: https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE
+
+2. webview2-com 0.39.1 and webview2-com-sys 0.39.1 (MIT)
+   File saved: webview2-rs-LICENSE.txt
+   Repository: https://github.com/wravery/webview2-rs
+   Commit:     edc2caf886175ccaebe86078c9cfe1ae2a187328
+   Source URL: https://raw.githubusercontent.com/wravery/webview2-rs/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE
+
+3. webview2-com-macros 0.8.1 (MIT)
+   File saved: webview2-rs-LICENSE.txt (identical to webview2-com 0.39.1 LICENSE)
+   Repository: https://github.com/wravery/webview2-rs
+   Commit:     dffa41a8a46d3f5565eefbff2de57d38d399f158
+   Source URL: https://raw.githubusercontent.com/wravery/webview2-rs/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE

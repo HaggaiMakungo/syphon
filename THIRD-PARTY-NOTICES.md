@@ -16,7 +16,7 @@ The installer retains component notices in `licenses/`, and frontend/font notice
 | Browser extension | Inter (`extensions/fonts/Inter-LICENSE.txt`), Phosphor icons (`extensions/Phosphor-Icons-LICENSE.txt`), Tabler icons (`extensions/Tabler-Icons-LICENSE.txt`), Chivo (`extensions/fonts/chivo-OFL.txt`), and Zalando Sans Expanded (`extensions/fonts/zalandosansexpanded-OFL.txt`). |
 | Chivo font | SIL Open Font License 1.1 (`licenses/chivo-OFL.txt`, from `https://github.com/Omnibus-Type/Chivo`, commit `b5918472a52bf2a1710cc571d84c4a90181ea90d`). |
 | Zalando Sans Expanded font | SIL Open Font License 1.1 (`licenses/zalando-sans-OFL.txt`, from `https://github.com/zalando/sans`, commit `8de85e2d3cc870792a38949c5244d3482bfbdca9`). |
-| Rust crates | Compiled from `tauri/src-tauri/Cargo.lock`, `tauri/core/Cargo.lock`, `tauri/engine/Cargo.lock`, `tauri/host/Cargo.lock`, and `tauri/setup/Cargo.lock` (automated third-party crate notice generation pending). |
+| Rust crates | Generated per binary with `cargo-about` (`packaging/about.toml`, `packaging/generate_rust_notices.py`) from `tauri/src-tauri/Cargo.lock`, `tauri/setup/Cargo.lock`, and `tauri/host/Cargo.lock` into `licenses/rust-src-tauri.txt`, `licenses/rust-setup.txt`, and `licenses/rust-host.txt`. |
 
 ## C# / .NET build (Beta 20 and earlier)
 

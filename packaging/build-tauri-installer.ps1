@@ -4,6 +4,7 @@ param(
     [string]$OutputDirectory,
     [string]$DependencyRoot,
     [string]$TargetDir,
+    [string]$InstalledFilesJson,
     [switch]$Sign
 )
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,7 @@ $srcTauri = Join-Path $tauriRoot 'src-tauri'
 $conf = Get-Content -LiteralPath (Join-Path $srcTauri 'tauri.conf.json') -Raw | ConvertFrom-Json
 $version = $conf.version
 
+$explicitDependencyRoot = $PSBoundParameters.ContainsKey('DependencyRoot')
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot "artifacts\tauri-installer-$version"
 }
@@ -23,6 +25,9 @@ if (-not $DependencyRoot) {
 if (-not $TargetDir) {
     # Not in TEMP: cleaners delete old-dated files there, even during a build.
     $TargetDir = Join-Path $env:LOCALAPPDATA 'syphon-build'
+}
+if (-not $InstalledFilesJson) {
+    $InstalledFilesJson = Join-Path $TargetDir 'installed-files.json'
 }
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
@@ -51,8 +56,22 @@ if (Test-Path -LiteralPath $cargoDir) {
 $env:CARGO_INCREMENTAL = '0'
 $env:CARGO_TARGET_DIR = $TargetDir
 
-Write-Host "Building syphon-host (release, offline)..."
-& cargo build --offline --release --manifest-path (Join-Path $tauriRoot 'host\Cargo.toml')
+function Assert-BinaryVersionInfo {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$ExpectedVersion
+    )
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "Missing binary for version check: '$Path'."
+    }
+    $vi = (Get-Item -LiteralPath $Path).VersionInfo
+    if ($vi.ProductName -ne 'Syphon' -or $vi.ProductVersion -ne $ExpectedVersion -or $vi.CompanyName -ne 'Syphon contributors') {
+        throw "VersionInfo mismatch for '$Path': ProductName='$($vi.ProductName)', ProductVersion='$($vi.ProductVersion)', CompanyName='$($vi.CompanyName)' (expected 'Syphon', '$ExpectedVersion', 'Syphon contributors')."
+    }
+}
+
+Write-Host "Building syphon-host (release, offline, locked)..."
+& cargo build --offline --locked --release --manifest-path (Join-Path $tauriRoot 'host\Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'syphon-host release build failed.' }
 
 $payloadHost = Join-Path $srcTauri 'payload\host'
@@ -64,8 +83,8 @@ Copy-Item -LiteralPath (Join-Path $TargetDir 'release\syphon-host.exe') -Destina
 $setupRoot = Join-Path $tauriRoot 'setup'
 $setupVersion = (Get-Content -LiteralPath (Join-Path $setupRoot 'tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ($setupVersion -ne $version) { throw "Syphon is $version but its setup app is $setupVersion." }
-Write-Host "Building Syphon Setup (release, offline)..."
-& cargo build --offline --release --bins --example pack --manifest-path (Join-Path $setupRoot 'Cargo.toml')
+Write-Host "Building Syphon Setup (release, offline, locked)..."
+& cargo build --offline --locked --release --bins --example pack --manifest-path (Join-Path $setupRoot 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'Syphon Setup release build failed.' }
 $setupExe = Join-Path $TargetDir 'release\syphon-setup.exe'
 $payloadSetup = Join-Path $srcTauri 'payload\setup'
@@ -79,25 +98,50 @@ if (Test-Path -LiteralPath $payloadExt) { Remove-Item -LiteralPath $payloadExt -
 New-Item -ItemType Directory -Force -Path $payloadExt | Out-Null
 Copy-Item -Path (Join-Path $repoRoot 'extensions\syphon\*') -Destination $payloadExt -Recurse -Force
 
-# Stage media tools into payload/tools (from DependencyRoot if present, else verify existing payload/tools).
+# Stage media tools into payload/tools (require every tool from DependencyRoot when explicitly given).
 $payloadTools = Join-Path $srcTauri 'payload\tools'
-New-Item -ItemType Directory -Force -Path $payloadTools | Out-Null
+$fullDependencyRoot = [IO.Path]::GetFullPath($DependencyRoot).TrimEnd('\', '/')
+$fullPayloadTools = [IO.Path]::GetFullPath($payloadTools).TrimEnd('\', '/')
+if ($fullDependencyRoot -ieq $fullPayloadTools) {
+    throw "DependencyRoot cannot be '$payloadTools' because payload\tools is staged from it."
+}
 $requiredTools = @('ffmpeg.exe', 'ffprobe.exe', 'yt-dlp.exe', 'node.exe')
+if ($explicitDependencyRoot) {
+    foreach ($tool in $requiredTools) {
+        $src = Join-Path $DependencyRoot $tool
+        if (-not (Test-Path -LiteralPath $src)) {
+            throw "Missing required media tool '$tool' in specified DependencyRoot '$DependencyRoot'."
+        }
+    }
+    if (Test-Path -LiteralPath $payloadTools) {
+        Remove-Item -LiteralPath $payloadTools -Recurse -Force
+    }
+}
+New-Item -ItemType Directory -Force -Path $payloadTools | Out-Null
 foreach ($tool in $requiredTools) {
     $src = Join-Path $DependencyRoot $tool
     $dst = Join-Path $payloadTools $tool
-    if (Test-Path -LiteralPath $src) {
+    if ($explicitDependencyRoot) {
         Copy-Item -LiteralPath $src -Destination $dst -Force
-    }
-    if (-not (Test-Path -LiteralPath $dst)) {
-        throw "Missing required media tool '$tool' in '$DependencyRoot' or '$payloadTools'."
+    } else {
+        if (Test-Path -LiteralPath $src) {
+            Copy-Item -LiteralPath $src -Destination $dst -Force
+        }
+        if (-not (Test-Path -LiteralPath $dst)) {
+            throw "Missing required media tool '$tool' in '$DependencyRoot' or '$payloadTools'."
+        }
     }
 }
-foreach ($notice in @('FFmpeg-build-and-source.txt', 'FFmpeg-GPLv3.txt')) {
-    $src = Join-Path $DependencyRoot $notice
-    if (Test-Path -LiteralPath $src) {
-        Copy-Item -LiteralPath $src -Destination (Join-Path $payloadTools $notice) -Force
+$ffmpegNotices = @{
+    'FFmpeg-GPLv3.txt'            = (Join-Path $repoRoot 'packaging\licenses\ffmpeg-source-build\ffmpeg-COPYING.GPLv3')
+    'FFmpeg-build-and-source.txt' = (Join-Path $repoRoot 'packaging\licenses\FFmpeg-source-build.txt')
+}
+foreach ($name in $ffmpegNotices.Keys) {
+    $src = $ffmpegNotices[$name]
+    if (-not (Test-Path -LiteralPath $src)) {
+        throw "Missing repository FFmpeg notice '$src'."
     }
+    Copy-Item -LiteralPath $src -Destination (Join-Path $payloadTools $name) -Force
 }
 
 # Stage licenses into payload/licenses (Tauri/Rust installer: exclude C#-only .NET and WPF notices).
@@ -128,11 +172,44 @@ foreach ($item in $shippedLicenseItems) {
     Copy-Item -LiteralPath $src -Destination (Join-Path $payloadLicenses $item) -Recurse -Force
 }
 
+# Generate third-party Rust crate notices via cargo-about (offline, locked, Windows target only).
+$cargoAboutExe = Join-Path $repoRoot '.tools\cargo-about\bin\cargo-about.exe'
+if (-not (Test-Path -LiteralPath $cargoAboutExe)) {
+    $cmd = Get-Command cargo-about -ErrorAction SilentlyContinue
+    if ($cmd) { $cargoAboutExe = $cmd.Source }
+}
+if (-not (Test-Path -LiteralPath $cargoAboutExe)) {
+    throw "cargo-about is required at '$cargoAboutExe' or on PATH to generate Rust crate notices."
+}
+$aboutConfig = Join-Path $repoRoot 'packaging\about.toml'
+$generateNotices = Join-Path $repoRoot 'packaging\generate_rust_notices.py'
+foreach ($entry in @(
+    @{ manifest = 'src-tauri\Cargo.toml'; out = 'rust-src-tauri.txt' },
+    @{ manifest = 'setup\Cargo.toml'; out = 'rust-setup.txt' },
+    @{ manifest = 'host\Cargo.toml'; out = 'rust-host.txt' }
+)) {
+    $manifestPath = Join-Path $tauriRoot $entry.manifest
+    $outNotice = Join-Path $payloadLicenses $entry.out
+    & python $generateNotices --cargo-about $cargoAboutExe --config $aboutConfig --manifest $manifestPath --output $outNotice --repo-root $repoRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "Rust notice generation failed for '$manifestPath' (exit $LASTEXITCODE)."
+    }
+    if (-not (Test-Path -LiteralPath $outNotice) -or (Get-Item -LiteralPath $outNotice).Length -eq 0) {
+        throw "Rust notice generation produced an empty or missing notice file at '$outNotice'."
+    }
+    $noticeText = [IO.File]::ReadAllText($outNotice)
+    foreach ($placeholder in @('<year>', '<owner>', '<copyright holders>')) {
+        if ($noticeText.IndexOf($placeholder, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            throw "Rust notice file '$outNotice' still contains placeholder '$placeholder'."
+        }
+    }
+}
+
 # Build the Tauri desktop app and NSIS installer.
 Write-Host "Building Syphon $version NSIS installer..."
 Push-Location $tauriRoot
 try {
-    & npx tauri build --config src-tauri/nsis.conf.json -- --offline
+    & npx tauri build --config src-tauri/nsis.conf.json -- --offline --locked
     if ($LASTEXITCODE -ne 0) { throw 'Tauri NSIS build failed.' }
 } finally {
     Pop-Location
@@ -146,10 +223,16 @@ if (-not $builtInstaller) {
 
 $outExeName = "Syphon-Setup-$version-win-x64.exe"
 $outExePath = Join-Path $OutputDirectory $outExeName
+$syphonExe = Join-Path $TargetDir 'release\syphon.exe'
 # Put the NSIS installer inside the setup app, with the checksums every installed file must have.
-& (Join-Path $TargetDir 'release\examples\pack.exe') $setupExe $builtInstaller.FullName $version $outExePath `
-    "tools=$payloadTools" "host=$payloadHost" "extensions=$payloadExt" "setup=$payloadSetup" "licenses=$payloadLicenses" "syphon.exe=$(Join-Path $TargetDir 'release\syphon.exe')"
+& (Join-Path $TargetDir 'release\examples\pack.exe') --files-json $InstalledFilesJson $setupExe $builtInstaller.FullName $version $outExePath `
+    "tools=$payloadTools" "host=$payloadHost" "extensions=$payloadExt" "setup=$payloadSetup" "licenses=$payloadLicenses" "syphon.exe=$syphonExe"
 if ($LASTEXITCODE -ne 0) { throw 'Packing the setup program failed.' }
+
+Assert-BinaryVersionInfo -Path $syphonExe -ExpectedVersion $version
+Assert-BinaryVersionInfo -Path (Join-Path $payloadHost 'syphon-host.exe') -ExpectedVersion $version
+Assert-BinaryVersionInfo -Path (Join-Path $payloadSetup 'Syphon Setup.exe') -ExpectedVersion $version
+Assert-BinaryVersionInfo -Path $outExePath -ExpectedVersion $version
 $hashHex = (Get-FileHash -LiteralPath $outExePath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'SHA256SUMS.txt'), "$hashHex  $outExeName`r`n", [System.Text.Encoding]::ASCII)
 

@@ -2,6 +2,7 @@
 //! What it does is decided by the `stand-in.txt` beside it or in the folder `SYPHON_STAND_IN` names:
 //! `fail` stops half way, `slow` takes a few seconds, `corrupt` leaves one file wrong.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,8 +29,16 @@ fn main() {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let fill = if mode == "corrupt" && index == 1 { 9 } else { index as u8 + 1 };
+        let mut out = std::fs::File::create(&path).unwrap();
+        let mut written = 0usize;
         for part in 1..=10 {
-            std::fs::write(&path, vec![fill; size * part / 10]).unwrap();
+            let target = size * part / 10;
+            let delta = target - written;
+            if delta > 0 {
+                out.write_all(&vec![fill; delta]).unwrap();
+                out.flush().unwrap();
+                written = target;
+            }
             if mode == "slow" {
                 std::thread::sleep(Duration::from_millis(100));
             }

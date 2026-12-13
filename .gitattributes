@@ -12,3 +12,4 @@
 /ui/desktop/theme-tokens.css text eol=lf
 /tests/media_runtime_test.py text eol=lf
 /tests/yt_dlp_build_test.py text eol=lf
+/packaging/ffmpeg-inputs/** -text

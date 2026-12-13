@@ -1,4 +1,4 @@
-//! Makes the finished setup program: `pack <setup program> <stock installer> <version> <out> <installed path>=<source>...`
+//! Makes the finished setup program: `pack [--files-json <path>] <setup program> <stock installer> <version> <out> <installed path>=<source>...`
 //! where a source is a file or a folder. The sources are what every installed file is checked against.
 
 use sha2::{Digest, Sha256};
@@ -28,8 +28,19 @@ fn add(files: &mut Vec<Item>, name: &str, source: &Path) {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let [program, installer, version, out, sources @ ..] = args.as_slice() else { panic!("pack <setup> <installer> <version> <out> <path>=<source>...") };
+    let mut files_json = None;
+    let mut positional = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--files-json" {
+            files_json = Some(args.next().expect("--files-json needs a file path"));
+        } else {
+            positional.push(arg);
+        }
+    }
+    let [program, installer, version, out, sources @ ..] = positional.as_slice() else {
+        panic!("pack [--files-json <path>] <setup> <installer> <version> <out> <path>=<source>...")
+    };
     let installer = std::fs::read(installer).expect("the installer");
     let mut files = Vec::new();
     for pair in sources {
@@ -41,5 +52,13 @@ fn main() {
     // Read back the way the setup program itself will.
     let packed = Payload::open(Path::new(out)).expect("a readable package").expect("a package");
     assert_eq!(packed.manifest, manifest);
+    if let Some(json_path) = files_json {
+        if let Some(parent) = Path::new(&json_path).parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).expect("a folder for the installed files list");
+        }
+        let mut json = serde_json::to_vec_pretty(&packed.manifest.files).expect("installed files list as JSON");
+        json.push(b'\n');
+        std::fs::write(&json_path, json).expect("writing the installed files list");
+    }
     println!("{} files, {} MB installed", manifest.files.len(), manifest.size() / 1_048_576);
 }

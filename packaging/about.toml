@@ -1,0 +1,29 @@
+targets = ["x86_64-pc-windows-msvc"]
+ignore-dev-dependencies = true
+
+# Permissive licenses used by Syphon's Windows Rust dependency graph.
+# Copyleft crates (e.g. MPL-2.0) are intentionally not pre-accepted here.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Approved unchanged MPL-2.0 dependencies; any new MPL crate still fails the build.
+[cssparser]
+accepted = ["MPL-2.0"]
+
+[cssparser-macros]
+accepted = ["MPL-2.0"]
+
+[dtoa-short]
+accepted = ["MPL-2.0"]
+
+[option-ext]
+accepted = ["MPL-2.0"]
+
+[selectors]
+accepted = ["MPL-2.0"]

@@ -52,3 +52,11 @@ pwsh -File packaging/self-sign-installer.ps1 `
   -OutputDirectory artifacts/tauri-installer-0.2.0-beta.1-signed
 ```
 
+### Cloud build workflow (`build-installer.yml`)
+
+To build the unsigned installer cleanly on GitHub-hosted `windows-2025` runners, trigger **Build unsigned installer** (`.github/workflows/build-installer.yml`) manually via **Actions → Run workflow** on the target commit.
+
+It runs three jobs without caches:
+1. `ffmpeg`: builds `ffmpeg.exe` and `ffprobe.exe` from pinned sources and uploads them alongside `ffmpeg-source-and-logs` (inputs, recipes, patches, build record, commands, and `build.log`).
+2. `ytdlp`: builds `yt-dlp.exe` from pinned inputs and uploads it alongside `ytdlp-source-and-logs` (inputs, `build-record.json`, notices, and `build.log`).
+3. `installer`: fetches pinned `node.exe`, runs the locked Rust test suites, builds the unsigned installer via `packaging/build-tauri-installer.ps1 -DependencyRoot ...`, and uploads `syphon-installer` containing `Syphon-Setup-<version>-win-x64.exe`, `SHA256SUMS.txt`, and `build-manifest.json`.

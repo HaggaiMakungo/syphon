@@ -59,7 +59,12 @@ impl Rig {
     fn video(&self, seconds: f64, format: &str) {
         let tone = self.dir.join(format!("tone.{format}"));
         if !tone.exists() {
-            ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", tone.to_str().unwrap()]);
+            let mut args = vec!["-f", "lavfi", "-i", "sine=frequency=440", "-t", "1"];
+            if format == "opus" {
+                args.extend(["-ac", "2", "-strict", "experimental"]);
+            }
+            args.push(tone.to_str().unwrap());
+            ffmpeg(&args);
         }
         let info = json!({ "title": "Upload", "duration": seconds, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920 }] });
         let script = json!({ "stdout": info.to_string(), "download": { "write": { "ext": format, "from": tone } } });
