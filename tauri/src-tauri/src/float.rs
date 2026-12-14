@@ -291,6 +291,11 @@ pub(crate) fn link_expired(task: &Task) -> bool {
     task.media_format.is_none() && task.state == State::Failed && failure(task).icon == "expired"
 }
 
+/// The site answered with a web page where the file should have been.
+pub(crate) fn sent_page(task: &Task) -> bool {
+    task.diagnostic.as_deref() == Some("Browser returned a page instead of a file")
+}
+
 /// `NeedsFreshBrowserLink`: a browser download whose link the site no longer honours.
 fn needs_fresh_link(task: &Task) -> bool {
     !task.restart_required
@@ -335,6 +340,15 @@ fn failure(task: &Task) -> Problem {
 
     if matches!(code, "http-401" | "http-403" | "account-required") || needs_fresh_link(task) {
         let saved = if task.received > 0 { " Your downloaded parts are still saved." } else { "" };
+        if sent_page(task) {
+            return Problem {
+                icon: "expired",
+                title: "Web page, not a file",
+                text: format!("The site returned a web page instead of the file. Reopen the download page in your browser, sign in if needed, and send the file's own link to Syphon again.{saved}"),
+                line: "The site sent a web page \u{b7} get the file's own link".into(),
+                action: Action::Renew,
+            };
+        }
         return Problem {
             icon: "expired",
             title: "Link expired",
@@ -576,6 +590,18 @@ mod tests {
         let mut plain = failed("c.zip", "http-404", 0, 0);
         plain.diagnostic = Some("HTTP 404".into());
         assert_eq!(row(&plain)["problem"]["title"], "File unavailable");
+    }
+
+    #[test]
+    fn a_web_page_instead_of_the_file_is_not_called_an_expired_link() {
+        let mut page = failed("setup.exe", "account-required", 0, 0);
+        page.diagnostic = Some("Browser returned a page instead of a file".into());
+        let problem = row(&page)["problem"].clone();
+        assert_eq!((&problem["title"], &problem["action"]), (&json!("Web page, not a file"), &json!("renew")));
+        assert_eq!(problem["line"], "The site sent a web page \u{b7} get the file's own link");
+        assert!(problem["text"].as_str().unwrap().starts_with("The site returned a web page instead of the file."), "{problem}");
+        // The popup that takes a new link still opens for it.
+        assert!(link_expired(&page));
     }
 
     #[test]

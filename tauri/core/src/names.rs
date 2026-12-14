@@ -6,9 +6,13 @@ use reqwest::Url;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+fn is_bidi(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 /// A single filename Windows accepts, at most 120 long.
 pub fn safe_filename(name: &str) -> String {
-    let cleaned: String = name.chars().map(|c| if c.is_control() || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect();
+    let cleaned: String = name.chars().map(|c| if c.is_control() || is_bidi(c) || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect();
     let mut name = cleaned.trim_matches([' ', '.']).to_string();
     // Keep a short extension when truncating a long server-supplied name.
     if len16(&name) > 120 {

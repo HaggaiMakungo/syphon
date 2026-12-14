@@ -159,7 +159,7 @@ async fn a_suggested_name_is_made_safe() {
 
 /// The offer for a plain file at the test server.
 fn offered(app: &App, name: &str) -> Offer {
-    Offer { name: name.into(), host: "127.0.0.1".into(), link: app.server.url().parse().unwrap(), media: false, quality: None, estimated_bytes: None }
+    Offer { name: name.into(), host: "127.0.0.1".into(), link: app.server.url().parse().unwrap(), media: false, format: None, quality: None, estimated_bytes: None }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -242,6 +242,28 @@ async fn a_repeat_with_sign_in_signs_the_task_in() {
     assert!(a.coordinator.get(id).unwrap().requires_browser_context);
     let other = format!("http://{}/other", a.server.addr);
     assert_eq!(said(&a.send(&signed(&other)).await), ("rejected", "This request ID already belongs to a different link."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reused_request_id_without_sign_in_rejects_a_different_link_or_media_choice() {
+    let a = app(true).await;
+    let first = a.download(json!({ "format": "mp4", "qualityHeight": 720 }));
+    let id = a.send(&first).await.task_id.unwrap();
+
+    // Honest repeat (even with showOptions) keeps its receipt without asking again.
+    let repeat = BrowserRequest { show_options: true, ..first.clone() };
+    assert_eq!(a.send(&repeat).await.task_id, Some(id));
+    assert!(a.window.offers.lock().unwrap().is_empty());
+
+    // A status lookup has no link and keeps working.
+    let status = BrowserRequest { action: "status".into(), url: None, format: None, quality_height: None, ..first.clone() };
+    assert_eq!(a.send(&status).await.task_id, Some(id));
+
+    // A different URL or different media choice under the same requestId is rejected.
+    let other_url = BrowserRequest { url: Some(format!("http://{}/other", a.server.addr)), ..first.clone() };
+    assert_eq!(said(&a.send(&other_url).await), ("rejected", "This request ID already belongs to a different link."));
+    let other_media = BrowserRequest { format: Some("mp3".into()), quality_height: None, ..first };
+    assert_eq!(said(&a.send(&other_media).await), ("rejected", "This request ID already belongs to a different link."));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -387,6 +409,33 @@ async fn a_remembered_choice_asks_nothing() {
     once(&a).await;
     assert_eq!(a.coordinator.tasks().len(), 2);
     assert!(a.window.duplicates.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_link_sent_twice_at_once_is_one_download() {
+    for _ in 0..20 {
+        let a = Arc::new(app_choosing(true, Resolution::UseExisting, None).await);
+        let sending = |request: BrowserRequest| {
+            let a = a.clone();
+            tokio::spawn(async move { a.send(&request).await })
+        };
+        let (one, two) = (sending(a.download(json!({}))), sending(a.download(json!({}))));
+        let (one, two) = (one.await.unwrap(), two.await.unwrap());
+        assert_eq!((one.status.as_str(), two.status.as_str(), one.task_id), ("accepted", "accepted", two.task_id));
+        assert_eq!((a.coordinator.tasks().len(), a.window.duplicates.lock().unwrap().len()), (1, 1));
+
+        // One request repeated at once is the same request, and nothing is asked.
+        let a = Arc::new(app_choosing(true, Resolution::Cancel, None).await);
+        let sending = |request: BrowserRequest| {
+            let a = a.clone();
+            tokio::spawn(async move { a.send(&request).await })
+        };
+        let request = a.download(json!({}));
+        let (one, two) = (sending(request.clone()), sending(request));
+        let (one, two) = (one.await.unwrap(), two.await.unwrap());
+        assert_eq!((one.status.as_str(), two.status.as_str(), one.task_id), ("accepted", "accepted", two.task_id));
+        assert!(a.window.duplicates.lock().unwrap().is_empty());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

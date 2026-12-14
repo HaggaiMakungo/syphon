@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 use uuid::Uuid;
 
 const REPLACED: &str = "Download complete. Replaced the previous file.";
@@ -76,6 +76,12 @@ fn swap(staged: &Path, target: &Path, backup: &Path) -> Result<(), String> {
 }
 
 impl Coordinator {
+    /// Keep this from `find_duplicate` until the download is added, or the same link sent twice at
+    /// once is missed. Never hold it while a person is being asked.
+    pub fn adding(&self) -> MutexGuard<'_, ()> {
+        self.shared.adding.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The download or file a plain link for `destination` would repeat.
     pub fn find_duplicate(&self, url: &str, destination: &Path) -> Option<Duplicate> {
         let url = syphon_engine::validate_url(url).ok()?.to_string().to_lowercase();

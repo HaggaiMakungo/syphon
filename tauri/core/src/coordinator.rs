@@ -1,8 +1,8 @@
 //! Owns task transitions, queue admission, durable checkpoints and publication, as `DownloadCoordinator.cs`.
 //! One lock guards the tasks and the database; it is never held across an `.await`.
 
-use crate::names::{free_destination, leaf_filename, response_filename, url_filename};
-use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay, PAGE_INSTEAD};
+use crate::names::{disposition_filename, free_destination, leaf_filename, response_filename, url_filename};
+use crate::policy::{classify, ensure_space, mark_of_the_web, needs_new_link, required_space, retry_delay, same_drive, PAGE_INSTEAD};
 use crate::recovery::{assemble, delete_partials, publish, recover_until};
 use crate::{category, ensure_category_folders, QueueSchedule, State, Store, StoreError, Task, TransferOptions};
 use chrono::Timelike;
@@ -91,6 +91,8 @@ fn local_minute() -> u16 {
 struct Shared {
     stopping: CancellationToken,
     inner: Mutex<Inner>,
+    /// Held from looking for a duplicate until the new download is in the list.
+    adding: Mutex<()>,
     changed: watch::Sender<u64>,
     limiter: Arc<Limiter>,
     runtime: Handle,
@@ -297,9 +299,11 @@ impl Shared {
 }
 
 /// A sign-in page, most likely, where a file was expected.
-fn is_web_page(info: &ResponseInfo, destination: &Path) -> bool {
+fn is_web_page(info: &ResponseInfo, destination: &Path, unnamed: bool) -> bool {
     let first = |header: &Option<String>| header.as_deref().and_then(|h| h.split(';').next()).unwrap_or_default().trim().to_ascii_lowercase();
-    let wanted = destination.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|ext| e.eq_ignore_ascii_case(ext)));
+    let page = |name: &Path| name.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|ext| e.eq_ignore_ascii_case(ext)));
+    // A name still to come from the server may say that the file is a page.
+    let wanted = page(destination) || unnamed && info.disposition.as_deref().and_then(disposition_filename).is_some_and(|name| page(Path::new(&name)));
     matches!(first(&info.content_type).as_str(), "text/html" | "application/xhtml+xml") && first(&info.disposition) != "attachment" && !wanted
 }
 
@@ -358,7 +362,7 @@ impl Sink for TaskSink {
     fn response(&self, info: &ResponseInfo) -> Result<(), DownloadError> {
         let mut inner = self.shared.lock();
         let Some(task) = inner.tasks.get(&self.id) else { return Ok(()) };
-        if task.requires_browser_context && is_web_page(info, &task.destination) {
+        if task.media_format.is_none() && is_web_page(info, &task.destination, task.resolve_filename_from_response) {
             return Err(DownloadError::new(Failure::UnexpectedResponse, PAGE_INSTEAD));
         }
         if !task.resolve_filename_from_response {
@@ -367,8 +371,17 @@ impl Sink for TaskSink {
         let refused = |reason: String| DownloadError::new(Failure::FileSystem, reason);
         let current = task.destination.file_name().and_then(|n| n.to_str()).unwrap_or("download.bin");
         let name = response_filename(&info.url, info.disposition.as_deref()).unwrap_or_else(|| current.to_string());
-        let folder = task.destination.parent().ok_or_else(|| refused("Choose a destination filename.".into()))?;
-        let destination = free_destination(folder, &name, &inner.destinations_besides(self.id)).map_err(refused)?;
+        let current_folder = task.destination.parent().ok_or_else(|| refused("Choose a destination filename.".into()))?;
+        let folder = if task.extra.get("Categorize").and_then(Value::as_bool) == Some(true) {
+            let root = current_folder.parent().ok_or_else(|| refused("Choose a destination filename.".into()))?;
+            let folder = sorted(root, &name).map_err(refused)?;
+            // A finished file is moved within one drive, and a category folder can be a link to another.
+            let reachable = task.part_path.parent().is_some_and(|part| same_drive(part, &folder));
+            if reachable { folder } else { current_folder.to_path_buf() }
+        } else {
+            current_folder.to_path_buf()
+        };
+        let destination = free_destination(&folder, &name, &inner.destinations_besides(self.id)).map_err(refused)?;
         inner
             .change(self.id, |t| {
                 t.destination = destination;
@@ -763,7 +776,7 @@ fn begin_pause(inner: &mut Inner, id: Uuid, cancel: bool) -> Option<Cancellation
         token.cancel();
         return Some(done);
     }
-    if inner.tasks.get(&id).is_some_and(|t| t.state != State::Completed) {
+    if inner.tasks.get(&id).is_some_and(|t| !matches!(t.state, State::Completed | State::Failed | State::Cancelled)) {
         let _ = inner.change(id, |t| {
             t.state = if cancel { State::Cancelled } else { State::Paused };
             t.retry_at = None;
@@ -865,7 +878,7 @@ impl Coordinator {
             // A stored rate outside the allowed range is ignored rather than failing the whole history.
             let _ = limiter.set_task(task.id, task.speed_limit_bytes_per_second);
         }
-        let shared = Shared { stopping: CancellationToken::new(), inner: Mutex::new(inner), changed: watch::channel(0).0, limiter, runtime: Handle::current() };
+        let shared = Shared { stopping: CancellationToken::new(), inner: Mutex::new(inner), adding: Mutex::default(), changed: watch::channel(0).0, limiter, runtime: Handle::current() };
         let coordinator = Self { shared: Arc::new(shared) };
         // A replacement downloaded but not yet swapped in when the app closed. Not waited for: it
         // hashes whole files, and one that cannot finish is tried again at every start.
@@ -950,7 +963,8 @@ impl Coordinator {
             None if media => format!("{}.mp4", crate::media::placeholder_stem(&parsed)),
             None => url_filename(&parsed),
         };
-        let folder = if media || !sort { folder } else { sorted(&folder, &provisional)? };
+        let categorize = !media && sort;
+        let folder = if categorize { sorted(&folder, &provisional)? } else { folder };
         let mut inner = self.shared.lock();
         if inner.closing {
             return Err(CLOSING.into());
@@ -959,6 +973,9 @@ impl Coordinator {
         let mut task = new_task(&parsed, &destination)?;
         task.single_connection = inner.single_by_default;
         task.resolve_filename_from_response = chosen.is_none() && !media;
+        if categorize {
+            task.extra.insert("Categorize".into(), Value::Bool(true));
+        }
         // A video page is renamed to its title unless the person chose the name.
         if chosen.is_some() && media {
             task.extra.insert("PreserveFilename".into(), Value::Bool(true));

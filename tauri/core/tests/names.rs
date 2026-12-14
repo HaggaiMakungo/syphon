@@ -95,3 +95,20 @@ fn a_taken_name_gets_a_number() {
     assert_eq!(free_destination(&folder, "c", &all).unwrap_err(), "Too many files have that name. Choose a destination in Syphon.");
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn direction_marks_are_replaced_while_joiners_and_rtl_scripts_stay() {
+    for mark in ['\u{061C}', '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'] {
+        assert_eq!(safe_filename(&format!("a{mark}b.txt")), "a_b.txt", "{mark:?}");
+    }
+    // Joiners (U+200C, U+200D), Arabic, and Hebrew names are kept as they are.
+    for kept in ["👩\u{200D}💻.png", "می\u{200C}روم.txt", "ملف.pdf", "קובץ.txt"] {
+        assert_eq!(safe_filename(kept), kept, "{kept:?}");
+    }
+    // Covered across server header, link, page title, and video title.
+    let link = url("https://h.example/inv%E2%80%AEfdp.txt");
+    assert_eq!(url_filename(&link), "inv_fdp.txt");
+    assert_eq!(disposition_filename("attachment; filename*=UTF-8''a%E2%80%AEb.txt").as_deref(), Some("a_b.txt"));
+    assert_eq!(suggested_filename(&url("https://h.example/get.pdf"), Some("page\u{202E}txt")), "page_txt.pdf");
+    assert_eq!(syphon_coordinator::media_filename(&url("https://youtu.be/dQw4w9WgXcQ"), Some("mp4"), Some("clip\u{2067}exe"), None, None), "clip_exe.mp4");
+}

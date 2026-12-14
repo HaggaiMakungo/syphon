@@ -30,4 +30,5 @@ pub use names::{disposition_filename, free_destination, media_filename, safe_fil
 pub use pipe::{default_pipe_name, serve, serve_within, PipeServer};
 pub use policy::{classify, ensure_space, mark_of_the_web, required_space, retry_delay};
 pub use recovery::{assemble, delete_partials, publish, recover, recover_until};
-pub use syphon_engine::{Block, Cookie, RequestContext, Segment};
+pub use syphon_engine::{Block, Cookie, RequestContext, Segment, MAXIMUM_RATE, RATE_LIMIT_MESSAGE};
+pub use syphon_host::BrowserRequest;

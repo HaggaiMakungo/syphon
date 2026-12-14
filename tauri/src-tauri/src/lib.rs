@@ -699,6 +699,38 @@ fn minimise(app: tauri::AppHandle) -> tauri::Result<()> {
     }
 }
 
+static CLOSE_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CLOSE_HEARD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The page has the question about closing.
+#[tauri::command]
+fn close_heard() {
+    use std::sync::atomic::Ordering::SeqCst;
+    CLOSE_HEARD.store(CLOSE_ASKED.load(SeqCst), SeqCst);
+}
+
+/// Has the page ask about closing. If it does not take the question, because it is still loading or
+/// has stopped working, downloads carry on in the notification area, and without any Syphon quits.
+fn ask_page(app: &tauri::AppHandle, question: &str) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let turn = CLOSE_ASKED.fetch_add(1, SeqCst) + 1;
+    // It may have been closed from the taskbar while minimised.
+    bring_forward(app);
+    let _ = app.emit("engine", serde_json::json!({ "event": question }).to_string());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        if CLOSE_HEARD.load(SeqCst) >= turn {
+            return;
+        }
+        if app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.downloading()) {
+            let _ = hide_main(app);
+        } else {
+            app.exit(0);
+        }
+    });
+}
+
 /// "Keep in tray" on the question asked when closing.
 #[tauri::command]
 fn hide_main(app: tauri::AppHandle) -> tauri::Result<()> {
@@ -1196,7 +1228,7 @@ pub fn run() {
     let wake_event = instance.as_ref().map(|g| g.event).filter(|&h| h != 0);
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, hide_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, hide_main, minimise, done_hide, drag_file, quit, close_heard, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
         .setup(move |app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -1256,13 +1288,10 @@ pub fn run() {
                         }
                     } else if choice == "ask" {
                         api.prevent_close();
-                        bring_forward(app);
-                        let _ = app.emit("engine", serde_json::json!({ "event": "close-choice", "downloading": engine.downloading() }).to_string());
+                        ask_page(app, "close-choice");
                     } else if engine.downloading() {
                         api.prevent_close();
-                        // It may have been closed from the taskbar while minimised.
-                        bring_forward(app);
-                        let _ = app.emit("engine", serde_json::json!({ "event": "closing" }).to_string());
+                        ask_page(app, "closing");
                     }
                 }
             }

@@ -162,3 +162,126 @@ async fn a_media_inspection_is_given_time() {
     assert_eq!(exchange(client(&name).await, framed(message)).await.unwrap().status, "ready");
     server.close().await;
 }
+
+/// Waits on `gate` before answering `choose` with `accept`, counting how many questions are open.
+struct Gated {
+    accept: bool,
+    gate: tokio::sync::watch::Receiver<bool>,
+    entered: tokio::sync::Notify,
+    open: std::sync::atomic::AtomicUsize,
+}
+impl Desktop for Gated {
+    fn activate(&self) {}
+    fn duplicate(&self, _: DuplicateOffer) -> BoxFuture<'_, Resolution> {
+        Box::pin(async { Resolution::SaveNumbered })
+    }
+    fn confirm(&self, _: Offer) -> BoxFuture<'_, bool> {
+        Box::pin(async { self.accept })
+    }
+    fn choose(&self, _: Offer) -> BoxFuture<'_, Option<Choice>> {
+        Box::pin(async move {
+            self.open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.entered.notify_waiters();
+            let mut gate = self.gate.clone();
+            let _ = gate.wait_for(|open| *open).await;
+            self.open.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            self.accept.then(Choice::default)
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn open_questions_do_not_block_the_pipe_and_survive_client_hangup() {
+    use syphon_engine::testserver::{start, Behavior};
+
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("pipe-questions-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let coordinator = Coordinator::open(&dir.join("store"), TransferOptions::default()).await.unwrap();
+    let web = start(Behavior::new(1024), 0).await;
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let desktop = Arc::new(Gated { accept: true, gate: rx, entered: tokio::sync::Notify::new(), open: Default::default() });
+    let receiver = Arc::new(Receiver::new(Ok(coordinator.clone()), dir.join("in"), desktop.clone()));
+    let name = name();
+    let server = serve(&name, receiver).unwrap();
+
+    let send_question = |name: String, url: String, id: Uuid| async move {
+        let msg = json!({ "version": 1, "action": "download", "requestId": id, "url": url, "showOptions": true });
+        exchange(client(&name).await, framed(msg)).await
+    };
+    let try_ping = |name: String| async move {
+        let name_c = name.clone();
+        let id = Uuid::new_v4();
+        let this = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let conn = tokio::time::timeout(Duration::from_secs(1), tokio::task::spawn_blocking(move || {
+            connect(&name_c, Instant::now() + Duration::from_millis(800), &this)
+        })).await.ok()?.ok()?.ok()?;
+        let req = framed(json!({ "version": 1, "action": "ping", "requestId": id }));
+        tokio::time::timeout(Duration::from_secs(1), tokio::task::spawn_blocking(move || {
+            let mut pipe = conn;
+            pipe.write_all(&req).ok()?;
+            read_frame::<BrowserReply>(&mut pipe).ok()
+        })).await.ok()?.ok().flatten().map(|r| r.status)
+    };
+
+    // Wait for `target` open questions cleanly.
+    let mut held = Vec::new();
+    for i in 0..4 {
+        held.push(tokio::spawn(send_question(name.clone(), web.url(), Uuid::new_v4())));
+        while desktop.open.load(std::sync::atomic::Ordering::SeqCst) <= i {
+            desktop.entered.notified().await;
+        }
+    }
+    let ping_after_4 = try_ping(name.clone()).await;
+    if ping_after_4.as_deref() != Some("ready") {
+        tx.send_replace(true);
+        for h in held { let _ = h.await; }
+        server.close().await;
+        panic!("expected ping=ready with 4 open questions, got {ping_after_4:?}");
+    }
+    let plain = json!({ "version": 1, "action": "download", "requestId": Uuid::new_v4(), "url": web.url(), "showOptions": false });
+    assert_eq!(exchange(client(&name).await, framed(plain.clone())).await.unwrap().status, "accepted");
+
+    // Fill all 32 waiting places.
+    for i in 4..32 {
+        held.push(tokio::spawn(send_question(name.clone(), web.url(), Uuid::new_v4())));
+        while desktop.open.load(std::sync::atomic::Ordering::SeqCst) <= i {
+            desktop.entered.notified().await;
+        }
+    }
+    assert_eq!(ping(&name).await, "ready");
+    assert_eq!(exchange(client(&name).await, framed(plain)).await.unwrap().status, "accepted");
+
+    // Number 33 is refused with unavailable.
+    let refused = send_question(name.clone(), web.url(), Uuid::new_v4()).await.unwrap();
+    assert_eq!(refused.status, "unavailable");
+    assert_eq!(refused.message, "Answer the download options already open in Syphon, then try again.");
+
+    // Answer all 32; places are free again.
+    tx.send_replace(true);
+    for h in held {
+        assert_eq!(h.await.unwrap().unwrap().status, "accepted");
+    }
+    let after = send_question(name.clone(), web.url(), Uuid::new_v4()).await.unwrap();
+    assert_eq!(after.status, "accepted");
+
+    // A client hanging up before the question is answered still lets the person accept it.
+    tx.send_replace(false);
+    let lost_id = Uuid::new_v4();
+    {
+        let mut pipe = client(&name).await;
+        pipe.write_all(&framed(json!({ "version": 1, "action": "download", "requestId": lost_id, "url": web.url(), "showOptions": true }))).unwrap();
+        while desktop.open.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            desktop.entered.notified().await;
+        }
+    }
+    tx.send_replace(true);
+    for _ in 0..100 {
+        let status = exchange(client(&name).await, framed(json!({ "version": 1, "action": "status", "requestId": lost_id }))).await.unwrap();
+        if status.status == "accepted" {
+            server.close().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("abandoned question was never accepted");
+}

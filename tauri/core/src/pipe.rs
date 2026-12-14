@@ -6,16 +6,18 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 use crate::security::OwnerOnly;
-use syphon_host::{read_frame, write_frame, BrowserRequest, MAXIMUM_FRAME_BYTES};
+use syphon_host::{read_frame, write_frame, BrowserReply, BrowserRequest, MAXIMUM_FRAME_BYTES};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
 const CLIENTS: usize = 4;
+const QUESTIONS: usize = 32;
+const BUSY_OPTIONS: &str = "Answer the download options already open in Syphon, then try again.";
 const REQUEST_LIMIT: Duration = Duration::from_secs(15);
 /// A media inspection may run FFprobe or yt-dlp.
 const INSPECT_LIMIT: Duration = Duration::from_secs(45);
@@ -37,7 +39,7 @@ fn instance(owner: &OwnerOnly, path: &str, first: bool) -> io::Result<NamedPipeS
         ServerOptions::new()
             .first_pipe_instance(first)
             .reject_remote_clients(true)
-            .max_instances(CLIENTS)
+            .max_instances(CLIENTS + QUESTIONS)
             .create_with_security_attributes_raw(path, (&raw mut attributes).cast())
     }
 }
@@ -73,6 +75,7 @@ pub fn serve_within(name: &str, receiver: Arc<Receiver>, limit: Duration) -> io:
 
 async fn listen(path: String, security: OwnerOnly, first: NamedPipeServer, receiver: Arc<Receiver>, limit: Duration, stopping: CancellationToken) {
     let slots = Arc::new(Semaphore::new(CLIENTS));
+    let questions = Arc::new(Semaphore::new(QUESTIONS));
     let mut clients = JoinSet::new();
     let mut ready = Some(first);
     loop {
@@ -96,13 +99,12 @@ async fn listen(path: String, security: OwnerOnly, first: NamedPipeServer, recei
         if connected.is_err() {
             continue;
         }
-        let (receiver, stopping) = (receiver.clone(), stopping.clone());
+        let (receiver, stopping, questions) = (receiver.clone(), stopping.clone(), questions.clone());
         // Its own task, so a failure in one request cannot stop the listener.
         clients.spawn(async move {
-            let _slot = slot;
             tokio::select! {
                 _ = stopping.cancelled() => {}
-                _ = answer(pipe, &receiver, limit) => {}
+                _ = answer(pipe, &receiver, limit, slot, questions) => {}
             }
         });
     }
@@ -110,19 +112,52 @@ async fn listen(path: String, security: OwnerOnly, first: NamedPipeServer, recei
 }
 
 /// One frame in, one frame out. Anything else, or taking too long, just closes the connection.
-async fn answer(mut pipe: NamedPipeServer, receiver: &Receiver, limit: Duration) -> Option<()> {
+async fn answer(
+    mut pipe: NamedPipeServer,
+    receiver: &Receiver,
+    limit: Duration,
+    slot: OwnedSemaphorePermit,
+    questions: Arc<Semaphore>,
+) -> Option<()> {
     let started = Instant::now();
     let mut deadline = started + limit;
     let request: BrowserRequest = timeout_at(deadline, read(&mut pipe)).await.ok()??;
     if request.action == "media-inspect" {
         deadline = started + INSPECT_LIMIT;
     }
-    if request.show_options {
-        deadline = started + OPTIONS_LIMIT;
-    }
+    // Questions wait in their own pool so unanswered prompts cannot block ordinary pipe requests.
+    let _held = if request.show_options {
+        match questions.try_acquire_owned() {
+            Ok(question) => {
+                drop(slot);
+                deadline = started + OPTIONS_LIMIT;
+                question
+            }
+            Err(_) => {
+                let busy = BrowserReply {
+                    version: 1,
+                    request_id: request.request_id,
+                    status: "unavailable".into(),
+                    task_id: None,
+                    message: BUSY_OPTIONS.into(),
+                    task_state: None,
+                    error_code: None,
+                    media: None,
+                };
+                write_reply(&mut pipe, deadline, &busy).await?;
+                return Some(());
+            }
+        }
+    } else {
+        slot
+    };
     let reply = timeout_at(deadline, receiver.handle(request)).await.ok()?;
+    write_reply(&mut pipe, deadline, &reply).await
+}
+
+async fn write_reply(pipe: &mut NamedPipeServer, deadline: Instant, reply: &BrowserReply) -> Option<()> {
     let mut frame = Vec::new();
-    write_frame(&mut frame, &reply).ok()?;
+    write_frame(&mut frame, reply).ok()?;
     timeout_at(deadline, pipe.write_all(&frame)).await.ok()?.ok()?;
     // Closing at once could cut off a write still on its way.
     let _ = timeout(LINGER, pipe.read(&mut [0u8; 1])).await;

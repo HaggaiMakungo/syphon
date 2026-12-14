@@ -91,6 +91,27 @@ pub fn ensure_space(path: &Path, bytes: u64) -> Result<(), DownloadError> {
     Ok(())
 }
 
+/// Whether two folders are on one drive, following links. Not being able to tell counts as no.
+pub(crate) fn same_drive(one: &Path, other: &Path) -> bool {
+    one == other || matches!((drive(one), drive(other)), (Some(a), Some(b)) if a == b)
+}
+
+#[cfg(windows)]
+fn drive(folder: &Path) -> Option<u32> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS};
+    // Folders only open with this flag; no access is needed to ask.
+    let folder = std::fs::OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(folder).ok()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle stays open during the call and `info` is ours to fill.
+    (unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut info) } != 0).then_some(info.dwVolumeSerialNumber)
+}
+
+#[cfg(not(windows))]
+fn drive(folder: &Path) -> Option<u64> {
+    std::fs::metadata(folder).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m))
+}
+
 fn safe_url(value: &str) -> String {
     // `validate_url` refuses credentials, so strip them first.
     let Ok(mut url) = value.parse::<reqwest::Url>() else { return String::new() };
@@ -109,4 +130,33 @@ pub fn mark_of_the_web(path: &Path, url: &str, referrer: Option<&str>) {
     stream.push(":Zone.Identifier");
     let referrer = referrer.map_or(String::new(), |r| format!("ReferrerUrl={}\r\n", safe_url(r)));
     let _ = std::fs::write(stream, format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={}\r\n{referrer}", safe_url(url)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_on_one_drive_are_told_from_the_rest() {
+        let root = std::env::temp_dir().join(format!("syphon-drive-{}", uuid::Uuid::new_v4().simple()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert!(same_drive(&a, &b));
+        assert!(!same_drive(&a, &root.join("missing")), "not being able to tell is a no");
+        // PCs with a second drive, as the build servers have, can show the rest.
+        #[cfg(windows)]
+        for other in ('D'..='Z').map(|letter| std::path::PathBuf::from(format!("{letter}:\\"))).filter(|d| d.is_dir()) {
+            if drive(&other) != drive(&a) {
+                assert!(!same_drive(&a, &other));
+                let link = root.join("link");
+                let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&other).output().unwrap();
+                assert!(made.status.success(), "{made:?}");
+                assert!(!same_drive(&a, &link), "a link counts as the drive it leads to");
+                std::fs::remove_dir(&link).unwrap();
+                break;
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

@@ -103,6 +103,15 @@ fn acceptance(inner: &Inner, task_id: Uuid) -> Acceptance {
     Acceptance { task_id, task: inner.tasks.get(&task_id).cloned() }
 }
 
+fn matching_receipt(inner: &Inner, url: &Url, format: Option<&str>, request: &BrowserDownload) -> Result<Option<Acceptance>, AcceptError> {
+    let Some((task_id, hash)) = receipt(inner, request.request_id)? else { return Ok(None) };
+    // A plain download keeps its old receipt; media choices are part of the identity.
+    if hash != browser_identity(url.as_str(), format, request.video_stream, request.audio_stream, request.youtube_format.as_deref(), request.quality_height) {
+        return Err(rejected("This request ID already belongs to a different link."));
+    }
+    Ok(Some(acceptance(inner, task_id)))
+}
+
 fn web_page(page: &str) -> Result<String, AcceptError> {
     Url::parse(page)
         .ok()
@@ -116,6 +125,16 @@ impl Coordinator {
     pub fn browser_status(&self, request: Uuid) -> Result<Option<Acceptance>, AcceptError> {
         let inner = self.shared.lock();
         Ok(receipt(&inner, request)?.map(|(task, _)| acceptance(&inner, task)))
+    }
+
+    /// What became of an earlier browser download if `request` matches its link and media choices;
+    /// rejects mismatches with the same identity check as `accept_with`.
+    pub fn browser_download_status(&self, request: &BrowserDownload) -> Result<Option<Acceptance>, AcceptError> {
+        if receipt(&self.shared.lock(), request.request_id)?.is_none() {
+            return Ok(None);
+        }
+        let (url, format) = media_choice(request)?;
+        matching_receipt(&self.shared.lock(), &url, format.as_deref(), request)
     }
 
     /// Takes over one browser download. The task and its receipt are saved together before this
@@ -143,21 +162,17 @@ impl Coordinator {
         if request.filename.as_deref().is_some_and(|name| name != safe_filename(name)) {
             return Err(rejected("Choose a filename up to 120 characters without reserved names or characters such as / \\ : * ?."));
         }
+        let mut inner = self.shared.lock();
+        if let Some(accepted) = matching_receipt(&inner, &url, format.as_deref(), &request)? {
+            if let (Some(context), true) = (request.context.map(Arc::new), inner.tasks.contains_key(&accepted.task_id)) {
+                inner.contexts.insert(accepted.task_id, context);
+                inner.change(accepted.task_id, |t| t.requires_browser_context = true).map_err(AcceptError::Unavailable)?;
+                return Ok(acceptance(&inner, accepted.task_id));
+            }
+            return Ok(accepted);
+        }
         let context = request.context.map(Arc::new);
         let youtube = request.youtube_format.as_deref();
-
-        let mut inner = self.shared.lock();
-        if let Some((task_id, hash)) = receipt(&inner, request.request_id)? {
-            // A plain download keeps its old receipt; media choices are part of the identity.
-            if hash != browser_identity(url.as_str(), format.as_deref(), request.video_stream, request.audio_stream, youtube, request.quality_height) {
-                return Err(rejected("This request ID already belongs to a different link."));
-            }
-            if let (Some(context), true) = (context, inner.tasks.contains_key(&task_id)) {
-                inner.contexts.insert(task_id, context);
-                inner.change(task_id, |t| t.requires_browser_context = true).map_err(AcceptError::Unavailable)?;
-            }
-            return Ok(acceptance(&inner, task_id));
-        }
 
         // Signing in again after reopening carries on with the job already there.
         let waiting = context.as_ref().and_then(|_| {
@@ -189,7 +204,8 @@ impl Coordinator {
                 if let Some(wanted) = wanted.filter(|f| !name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(f))) {
                     return Err(rejected(format!("Keep the .{wanted} extension for this download.")));
                 }
-                let folder = match request.categorize && format.is_none() {
+                let sort = request.categorize && format.is_none();
+                let folder = match sort {
                     true => sorted(&folder, &name).map_err(AcceptError::Unavailable)?,
                     false => folder,
                 };
@@ -204,6 +220,9 @@ impl Coordinator {
                 task.youtube_format = request.youtube_format.clone();
                 task.media_inspection_id = request.inspection_id;
                 task.extra.insert("PreserveFilename".into(), Value::Bool(request.filename.is_some()));
+                if sort {
+                    task.extra.insert("Categorize".into(), Value::Bool(true));
+                }
                 if let Some(page) = page {
                     task.extra.insert("SourcePage".into(), Value::String(page));
                 }

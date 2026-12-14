@@ -13,7 +13,7 @@ mod limiter;
 mod transfer;
 pub use checkpoint::{Block, Segment};
 pub use context::{Cookie, RequestContext};
-pub use limiter::Limiter;
+pub use limiter::{Limiter, MAXIMUM_RATE, RATE_LIMIT_MESSAGE};
 pub use transfer::{probe_size, request_range, segment_path, transfer, Checkpoint, ResponseInfo, Sink};
 
 use reqwest::{header, Client, Response, StatusCode};

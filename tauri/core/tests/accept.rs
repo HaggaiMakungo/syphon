@@ -183,19 +183,26 @@ async fn repeating_a_request_signs_the_same_task_in_again() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_web_page_instead_of_the_file_fails_a_signed_in_download() {
+async fn a_web_page_instead_of_the_file_fails_plain_downloads() {
     let d = temp("page");
     let c = open(&d).await;
     for kind in ["text/html; charset=utf-8", "application/xhtml+xml"] {
         let server = serve(MB, |b| b.content_type = Some(kind.into())).await;
-        let id = c.accept(signed(&d, &server.url())).unwrap().task_id;
-        let task = finish(&c, id).await;
-        assert_eq!((task.state, task.message.as_str()), (State::Failed, PAGE), "{task:?}");
-        assert_eq!(task.failure_code.as_deref(), Some("account-required"));
-        assert!(!task.destination.exists());
-        assert!(c.retry_failed(id).unwrap_err().starts_with("The source needs permission"));
+        for id in [
+            c.accept(signed(&d, &server.url())).unwrap().task_id,
+            c.add_link(&server.url(), &d.join("in"), None).map(|t| {
+                c.resume(t.id).unwrap();
+                t.id
+            }).unwrap(),
+        ] {
+            let task = finish(&c, id).await;
+            assert_eq!((task.state, task.message.as_str()), (State::Failed, PAGE), "{task:?}");
+            assert_eq!(task.failure_code.as_deref(), Some("account-required"));
+            assert!(!task.destination.exists() && !task.part_path.exists());
+            assert!(c.retry_failed(id).unwrap_err().starts_with("The source needs permission"));
+        }
     }
-    // Saved on purpose, offered as a file, or asked for without sign-in: all fine.
+    // Saved on purpose (.html, .htm, .xhtml) or offered as an attachment: all fine.
     let page = serve(MB, |b| b.content_type = Some("text/html".into())).await;
     let attached = serve(MB, |b| {
         b.content_type = Some("text/html".into());
@@ -204,11 +211,40 @@ async fn a_web_page_instead_of_the_file_fails_a_signed_in_download() {
     .await;
     for request in [
         signed(&d, &format!("http://{}/saved.html", page.addr)),
+        download(&d, &format!("http://{}/saved.htm", page.addr)),
+        download(&d, &format!("http://{}/saved.xhtml", page.addr)),
         signed(&d, &attached.url()),
-        download(&d, &page.url()),
+        download(&d, &attached.url()),
     ] {
         let task = finish(&c, c.accept(request).unwrap().task_id).await;
         assert_eq!(task.state, State::Completed, "{task:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_web_page_the_server_names_as_a_file_is_the_file() {
+    let d = temp("named-page");
+    let c = open(&d).await;
+    let named = |name: &'static str| serve(MB, move |b| {
+        b.content_type = Some("text/html".into());
+        b.disposition = Some(format!("inline; filename={name}"));
+    });
+    let report = named("report.html").await;
+    let link = format!("http://{}/export?id=5", report.addr);
+    let pasted = c.add_link(&link, &d.join("in"), None).unwrap().id;
+    c.resume(pasted).unwrap();
+    for id in [pasted, c.accept(signed(&d, &link)).unwrap().task_id] {
+        let task = finish(&c, id).await;
+        assert_eq!((task.state, task.destination.file_name().unwrap().to_str()), (State::Completed, Some("report.html")), "{task:?}");
+    }
+    // Asked for by another name, or named as something a page is not: still not the file.
+    let chosen = c.add_link(&link, &d.join("in"), Some("setup.exe")).unwrap().id;
+    let other = named("setup.exe").await;
+    let wrong = c.add_link(&format!("http://{}/get", other.addr), &d.join("in"), None).unwrap().id;
+    for id in [chosen, wrong] {
+        c.resume(id).unwrap();
+        let task = finish(&c, id).await;
+        assert_eq!((task.state, task.message.as_str()), (State::Failed, PAGE), "{task:?}");
     }
 }
 
@@ -279,10 +315,16 @@ async fn a_plain_file_saved_to_the_downloads_folder_is_sorted_by_kind() {
     // The same request again keeps the record where it is.
     assert_eq!(c.accept(named).unwrap().task.unwrap().destination, task.destination);
 
-    // A later name from the server stays in the folder chosen when the link was accepted.
+    // A later name from the server moves sorted downloads to the folder for its real type.
     let renaming = serve(MB, |b| b.disposition = Some("attachment; filename=\"song.mp3\"".into())).await;
     let task = c.accept(BrowserDownload { categorize: true, ..download(&d, &renaming.url()) }).unwrap().task.unwrap();
-    assert_eq!(finish(&c, task.id).await.destination, d.join("in").join("Misc").join("song.mp3"));
+    assert_eq!(finish(&c, task.id).await.destination, d.join("in").join("Music").join("song.mp3"));
+
+    // A folder the person chose (even named Misc) is never changed.
+    let chosen_misc = d.join("chosen").join("Misc");
+    std::fs::create_dir_all(&chosen_misc).unwrap();
+    let stayed = c.accept(BrowserDownload { folder: chosen_misc.clone(), categorize: false, ..download(&d, &renaming.url()) }).unwrap().task.unwrap();
+    assert_eq!(finish(&c, stayed.id).await.destination, chosen_misc.join("song.mp3"));
 
     // Media stays where it was asked to go.
     let media = BrowserDownload { format: Some("mp3".into()), categorize: true, ..download(&d, &server.url()) };
@@ -290,4 +332,91 @@ async fn a_plain_file_saved_to_the_downloads_folder_is_sorted_by_kind() {
 
     let pasted = c.add_link(&server.url().replace("file.bin", "photo.png"), &d.join("in"), None).unwrap();
     assert_eq!(pasted.destination, d.join("in").join("Images").join("photo.png"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sorted_server_renames_pause_reopen_restart_remove_and_avoid_overwrites() {
+    let d = temp("resorted-ops");
+    let store_dir = d.join("store");
+    let root = d.join("in");
+    let slow = serve(8 * MB, |b| {
+        b.chunk_delay = Some(Duration::from_millis(15));
+        b.disposition = Some("attachment; filename=\"report.pdf\"".into());
+    })
+    .await;
+
+    // Seed an existing report.pdf so free_destination must number in the new category folder.
+    std::fs::create_dir_all(root.join("Documents")).unwrap();
+    std::fs::write(root.join("Documents").join("report.pdf"), b"keep-me").unwrap();
+
+    let c = Coordinator::open(&store_dir, TransferOptions::default()).await.unwrap();
+    let task = c.add_link(&slow.url(), &root, None).unwrap();
+    c.resume(task.id).unwrap();
+    for _ in 0..500 {
+        if c.get(task.id).unwrap().committed > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Pause, reopen (simulating crash recovery), then resume to completion.
+    c.pause(task.id, false).await;
+    let paused = c.get(task.id).unwrap();
+    assert_eq!(paused.destination, root.join("Documents").join("report (2).pdf"));
+    assert!(paused.part_path.starts_with(root.join("Misc")));
+    assert!(paused.part_path.exists());
+    drop(c);
+
+    let c = Coordinator::open(&store_dir, TransferOptions::default()).await.unwrap();
+    c.resume(task.id).unwrap();
+    let done = finish(&c, task.id).await;
+    assert_eq!((done.state, &done.destination), (State::Completed, &root.join("Documents").join("report (2).pdf")));
+    assert_eq!(std::fs::read(root.join("Documents").join("report.pdf")).unwrap(), b"keep-me");
+    assert_eq!(done.sha256.as_deref(), Some(expected_sha256(8 * MB).as_str()));
+
+    // Restart and Remove with part_path in first folder, plus an old task without Categorize staying put.
+    let task2 = c.add_link(&slow.url(), &root, None).unwrap();
+    c.resume(task2.id).unwrap();
+    for _ in 0..500 {
+        if c.get(task2.id).unwrap().committed > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    c.pause(task2.id, false).await;
+    c.restart(task2.id, None).unwrap();
+    let restarted = finish(&c, task2.id).await;
+    assert_eq!((restarted.state, &restarted.destination), (State::Completed, &root.join("Documents").join("report (3).pdf")));
+
+    let task3 = c.add_link(&slow.url(), &root, None).unwrap();
+    c.resume(task3.id).unwrap();
+    for _ in 0..500 {
+        if c.get(task3.id).unwrap().committed > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let part3 = c.get(task3.id).unwrap().part_path;
+    c.remove(task3.id, true).await.unwrap();
+    assert!(!part3.exists());
+    c.close().await;
+
+    // An old task without the Categorize record in extra stays in its original folder.
+    let legacy_id = {
+        let store = Store::open(&store_dir).unwrap();
+        let mut legacy: Task = serde_json::from_value(serde_json::json!({
+            "Id": Uuid::new_v4(),
+            "Url": slow.url(),
+            "Destination": root.join("Misc").join("old.bin"),
+            "PartPath": root.join("Misc").join(".old.bin.part"),
+            "ResolveFilenameFromResponse": true,
+        }))
+        .unwrap();
+        legacy.state = State::Paused;
+        store.save(&legacy).unwrap();
+        legacy.id
+    };
+    let c = Coordinator::open(&store_dir, TransferOptions::default()).await.unwrap();
+    c.resume(legacy_id).unwrap();
+    let done_legacy = finish(&c, legacy_id).await;
+    assert_eq!(done_legacy.destination, root.join("Misc").join("report.pdf"));
 }

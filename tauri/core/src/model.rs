@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::time::Duration;
-use syphon_engine::{Block, Segment};
+use syphon_engine::{Block, Segment, MAXIMUM_RATE, RATE_LIMIT_MESSAGE};
 use uuid::Uuid;
 
 /// Stored as a number, in the C# `DownloadState` order.
@@ -286,8 +286,8 @@ impl TransferOptions {
         }
         // Same bounds as BandwidthLimiter.ValidateRate.
         let rate = self.global_bytes_per_second;
-        if rate != 0 && !(1024..=1024 * 1024 * 1024).contains(&rate) {
-            return Err("Choose Unlimited (0), or a speed between 1 KB/s and 1 GB/s.".into());
+        if rate != 0 && !(1024..=MAXIMUM_RATE).contains(&rate) {
+            return Err(RATE_LIMIT_MESSAGE.into());
         }
         if self.connect_timeout.is_zero() || self.header_timeout.is_zero() || self.body_idle_timeout.is_zero() {
             return Err("Timeouts must be positive.".into());

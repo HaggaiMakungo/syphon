@@ -41,7 +41,7 @@
     if (!reply.ok) throw reply.error;
     return reply.result;
   }
-  const note = (text, bad) => { part('note').textContent = text; part('note').style.color = bad ? '#ffb8c2' : '#c2baff'; };
+  const note = (text, bad) => { part('note').textContent = text; part('note').title = text || ''; part('note').style.color = bad ? '#ffb8c2' : '#c2baff'; };
   const away = () => invoke('popup_hide', { label: 'connect' });
   const fit = popupFit('connect');
   const copy = (text, done) => navigator.clipboard.writeText(text).then(() => note(done), e => note(String(e), true));

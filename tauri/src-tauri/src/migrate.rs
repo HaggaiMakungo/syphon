@@ -44,7 +44,7 @@ fn import_preferences(legacy: &Path, target: &Path) -> Result<bool, String> {
             out.insert("MaximumConcurrentDownloads".into(), json!(conc.clamp(1, 8)));
         }
         if let Some(bps) = transfer.get("GlobalBytesPerSecond").and_then(Value::as_i64).filter(|&b| b >= 0) {
-            out.insert("GlobalSpeedLimitKiB".into(), json!((bps / 1024).clamp(0, 999_999_999)));
+            out.insert("GlobalSpeedLimitKiB".into(), json!((bps / 1024).clamp(0, (syphon_coordinator::MAXIMUM_RATE / 1024) as i64)));
         }
     }
     if let Some(dup) = source.get("DuplicateChoice").and_then(Value::as_str) {
@@ -192,5 +192,17 @@ mod tests {
         assert_eq!(settings.duplicate, "");
         assert!(!settings.tray);
         assert!(settings.completion);
+    }
+
+    #[test]
+    fn migrated_speed_limit_above_1_gib_is_clamped() {
+        let dir = temp("speed-clamp");
+        std::fs::write(
+            dir.join("download-preferences.json"),
+            json!({ "Transfer": { "GlobalBytesPerSecond": 2_000_000i64 * 1024 } }).to_string(),
+        )
+        .unwrap();
+        assert!(from_csharp(&dir).is_none());
+        assert_eq!(Settings::load(&dir.join("settings.json")).speed, 1_048_576);
     }
 }

@@ -52,23 +52,25 @@
   };
   const fit = popupFit('add');
 
+  const err = text => { part('error').textContent = text || ''; part('error').title = text || ''; };
+
   function open(link) {
     turn++; busy = false;
-    part('link').value = link || ''; part('name').value = ''; part('sha').value = ''; part('single').checked = false; part('error').textContent = '';
+    part('link').value = link || ''; part('name').value = ''; part('sha').value = ''; part('single').checked = false; err('');
     fill(part('format'), FORMATS, 'mp4'); fill(part('quality'), [['', 'Best available']], ''); part('vstatus').textContent = HELP; part('name').placeholder = 'Auto-detected from URL or video title';
     sync();
-    call('settings').then(v => part('folder').value = v.folder).catch(e => part('error').textContent = String(e));
+    call('settings').then(v => part('folder').value = v.folder).catch(e => err(String(e)));
     fit(); part('link').focus();
   }
   const away = () => { turn++; invoke('popup_hide', { label: 'add' }); };
 
   async function submit(started) {
     const text = part('link').value.trim();
-    if (!isLink(text)) return void (part('error').textContent = 'Enter a valid HTTP or HTTPS download link.');
-    part('error').textContent = ''; busy = true; sync();
+    if (!isLink(text)) return void err('Enter a valid HTTP or HTTPS download link.');
+    err(''); busy = true; sync();
     const mine = turn, video = !part('video').hidden;
     try {
-      const r = await call('add', { url: text.startsWith('www.') ? 'https://' + text : text, folder: part('folder').value, name: part('name').value.trim() || undefined, paused: !started,
+      const r = await call('add', { url: /^www\./i.test(text) ? 'https://' + text : text, folder: part('folder').value, name: part('name').value.trim() || undefined, paused: !started,
         single: part('single').checked, sha256: part('sha').value.trim() || undefined, format: video ? part('format').value : undefined, quality: video ? part('quality').value : undefined });
       busy = false;
       if (mine !== turn) return;
@@ -76,10 +78,10 @@
       // A playlist or album is chosen from in its own window.
       if (r?.sheet) return invoke('popup_open', { label: 'pick', payload: r.sheet });
       window.__TAURI__.event.emit('added', r ?? null);
-    } catch (error) { busy = false; if (mine === turn) { part('error').textContent = String(error); sync(); } }
+    } catch (error) { busy = false; if (mine === turn) { err(String(error)); sync(); } }
   }
 
-  document.addEventListener('input', e => { if (e.target.dataset.a === 'link') { part('error').textContent = ''; sync(); } });
+  document.addEventListener('input', e => { if (e.target.dataset.a === 'link') { err(''); sync(); } });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') away();
     if (e.key === 'Enter' && e.target.dataset.a === 'link' && !part('now').disabled) { e.preventDefault(); submit(true); }
@@ -90,10 +92,10 @@
     if (k === 'cancel') return away();
     if (k === 'now') return submit(true);
     if (k === 'paused') return submit(false);
-    if (k === 'browse') return call('pick-folder', { folder: part('folder').value }).then(f => { if (f) part('folder').value = f; }, error => part('error').textContent = String(error));
+    if (k === 'browse') return call('pick-folder', { folder: part('folder').value }).then(f => { if (f) part('folder').value = f; }, error => err(String(error)));
     if (k === 'inspect') {
       const mine = turn;
-      b.disabled = true; b.textContent = 'Inspecting…'; part('vstatus').textContent = 'Fetching video streams and formats…'; part('error').textContent = '';
+      b.disabled = true; b.textContent = 'Inspecting…'; part('vstatus').textContent = 'Fetching video streams and formats…'; err('');
       call('inspect', { url: part('link').value.trim() }).then(v => {
         if (mine !== turn) return;
         fill(part('quality'), [['', 'Best available'], ...v.qualities.filter(q => q.format).map(q => [q.format, q.label])], '');

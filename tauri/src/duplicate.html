@@ -51,7 +51,7 @@
   }
   const size = mb => mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB';
   let shown = null;
-  const trouble = text => { part('source').textContent = text; part('source').classList.add('bad'); };
+  const trouble = text => { part('source').textContent = text; part('source').title = text; part('source').classList.add('bad'); };
 
   function render(next) {
     if (!next) {
@@ -67,6 +67,7 @@
     part('bar').hidden = next.progress == null;
     part('bar').firstElementChild.style.width = `${(next.progress || 0) * 100}%`;
     part('source').textContent = next.source === 'link' ? '' : 'From your browser';
+    part('source').title = '';
     part('source').classList.remove('bad');
     button('existing').hidden = !next.existingLabel;
     button('existing').textContent = next.existingLabel || '';

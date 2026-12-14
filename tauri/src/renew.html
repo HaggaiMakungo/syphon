@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Refresh expired link</title>
+<title>Refresh link</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="motion.css">
 <script src="motion.js"></script>
@@ -47,7 +47,7 @@
   .btn.risk { color: var(--warn); border-color: #f2a0b440; }
 </style>
 <div class="box">
-  <header data-tauri-drag-region><img src="brand/ribbon.png" alt=""><h1 data-tauri-drag-region>Refresh expired link</h1><button type="button" class="x" data-go="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+  <header data-tauri-drag-region><img src="brand/ribbon.png" alt=""><h1 data-tauri-drag-region>Refresh link</h1><button type="button" class="x" data-go="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
   <div class="well"><div class="stack">
     <div class="card"><div class="file"><span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg></span>
       <div class="t"><b data-v="name"></b><span data-v="saved"></span></div></div><div class="bar" data-v="bar"><i></i></div></div>
@@ -78,15 +78,15 @@
   let view = null, typing = false, drawn = '', failed = '';
 
   function screen() {
-    const v = view, have = v.saved ? size(v.saved) : '';
+    const v = view, have = v.saved ? size(v.saved) : '', expired = v.webPage ? 'The site sent a web page' : 'This link has expired';
     if (typing && (v.state === 'expired' || v.state === 'waiting')) return [
       say(mark('link'), 'Paste a fresh link', 'Copy the file’s new download link and paste it here. Syphon checks it is the same file first.', paste()),
       grow() + btn('back', 'Back') + btn('use', 'Use this link', 'pri')];
     if (v.state === 'expired' && !v.page) return [
-      say(mark('warn', 'warn'), 'This link has expired', 'Syphon doesn’t know which page this file came from. Find it in your browser and download it again, or paste a fresh link here.', paste()),
+      say(mark('warn', 'warn'), expired, 'Syphon doesn’t know which page this file came from. Find it in your browser and download it again, or paste a fresh link here.', paste()),
       grow('Also watching your browser') + btn('close', 'Not now') + btn('use', 'Use this link', 'pri')];
     if (v.state === 'expired') return [
-      say(mark('warn', 'warn'), 'This link has expired', `Open the original page and download the file again. Syphon will catch the new link and ${have ? 'pick up where you left off' : 'download it'}.`,
+      say(mark('warn', 'warn'), expired, `Open the original page and download the file again. Syphon will catch the new link and ${have ? 'pick up where you left off' : 'download it'}.`,
         `<div class="field ro">${svg('globe')}<input readonly aria-label="Original page" value="${esc(v.page)}"></div>`),
       other('own', 'Paste a link instead') + grow() + btn('close', 'Not now') + btn('page', svg('out') + 'Open original page', 'pri')];
     if (v.state === 'waiting') return [

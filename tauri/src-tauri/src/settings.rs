@@ -6,6 +6,7 @@ use std::time::Duration;
 use syphon_coordinator::TransferOptions;
 
 const BAD_SPEED: &str = "Enter a non-negative whole number in KB/s (0 for unlimited).";
+const MAX_SPEED_KIB: u64 = syphon_coordinator::MAXIMUM_RATE / 1024;
 const CLOSE: [&str; 3] = ["ask", "tray", "quit"];
 
 pub struct Settings {
@@ -37,17 +38,22 @@ pub fn write(path: &Path, key: &str, value: Value) -> Result<(), String> {
     std::fs::write(path, Value::Object(all).to_string()).map_err(|e| format!("Settings could not be saved: {e}"))
 }
 
+/// Candidate `Settings` with `key` replaced by `value`, without writing the file.
+pub fn with_entry(path: &Path, key: &str, value: &Value) -> Settings {
+    let mut all = read(path);
+    all.insert(key.into(), value.clone());
+    Settings::from_map(&all)
+}
+
 impl Settings {
-    /// Anything missing or unreadable takes its default.
-    pub fn load(path: &Path) -> Self {
-        let all = read(path);
+    fn from_map(all: &Map<String, Value>) -> Self {
         let number = |key: &str| all.get(key).and_then(Value::as_i64);
         Self {
             save_folder: all.get("SaveFolder").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(PathBuf::from),
             single: all.get("PreferSingleConnection") == Some(&json!(true)),
             connections: number("MaximumConnectionsPerFile").unwrap_or(4).clamp(1, 16) as u32,
             concurrent: number("MaximumConcurrentDownloads").unwrap_or(2).clamp(1, 8) as u32,
-            speed: number("GlobalSpeedLimitKiB").unwrap_or(0).clamp(0, 999_999_999) as u64,
+            speed: number("GlobalSpeedLimitKiB").unwrap_or(0).clamp(0, MAX_SPEED_KIB as i64) as u64,
             duplicate: all.get("DuplicateAction").and_then(Value::as_str).filter(|d| ["existing", "numbered", "replace"].contains(d)).unwrap_or_default().into(),
             tray: all.get("MinimizeToTray") == Some(&json!(true)),
             // Before this was a choice of its own, closing followed the tray setting.
@@ -55,6 +61,11 @@ impl Settings {
                 .unwrap_or(if all.get("MinimizeToTray") == Some(&json!(true)) { "tray" } else { "ask" }).into(),
             completion: all.get("ShowCompletionDialogs") != Some(&json!(false)),
         }
+    }
+
+    /// Anything missing or unreadable takes its default.
+    pub fn load(path: &Path) -> Self {
+        Self::from_map(&read(path))
     }
 
     pub fn options(&self) -> TransferOptions {
@@ -82,8 +93,10 @@ pub fn entry(name: &str, value: &Value) -> Result<(&'static str, Value), String>
         "concurrent" => ("MaximumConcurrentDownloads", json!(whole()?.clamp(1, 8))),
         "speed" => {
             let typed = value.as_str().map(str::trim).unwrap_or_default();
-            let plain = !typed.is_empty() && typed.len() <= 9 && typed.bytes().all(|b| b.is_ascii_digit());
-            let speed: u64 = if plain { typed.parse().ok() } else { None }.ok_or(BAD_SPEED)?;
+            if typed.is_empty() || !typed.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(BAD_SPEED.into());
+            }
+            let speed: u64 = typed.parse().ok().filter(|&s| s <= MAX_SPEED_KIB).ok_or(syphon_coordinator::RATE_LIMIT_MESSAGE)?;
             ("GlobalSpeedLimitKiB", json!(speed))
         }
         "duplicate" => ("DuplicateAction", json!(value.as_str().filter(|d| ["existing", "numbered", "replace"].contains(d)).unwrap_or_default())),

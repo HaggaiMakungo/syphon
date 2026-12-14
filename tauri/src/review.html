@@ -60,7 +60,7 @@
   let rv = { turn: 0, collection: '', items: [], index: 0, busy: false, search: 0, found: new Map() };
   const at = name => review.querySelector(name);
   const busy = on => { rv.busy = on; review.querySelectorAll('[data-k]:not([data-k=done])').forEach(b => b.disabled = on); };
-  const wrong = text => at('.err').textContent = text || '';
+  const wrong = text => { at('.err').textContent = text || ''; at('.err').title = text || ''; };
   const hide = () => { rv.turn++; invoke('popup_hide', { label: 'review' }); };
   function openReview(collection) {
     rv = { turn: rv.turn + 1, collection, items: [], index: 0, busy: false, search: 0, found: new Map() };

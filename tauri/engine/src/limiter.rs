@@ -9,7 +9,8 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 const MINIMUM_RATE: u64 = 1024;
-const MAXIMUM_RATE: u64 = 1024 * 1024 * 1024;
+pub const MAXIMUM_RATE: u64 = 1024 * 1024 * 1024;
+pub const RATE_LIMIT_MESSAGE: &str = "Choose Unlimited (0), or a speed between 1 KB/s and 1 GB/s.";
 const WAIT: Duration = Duration::from_millis(25);
 
 #[derive(Debug)]
@@ -63,7 +64,7 @@ pub struct Limiter {
 
 fn validate(rate: u64) -> Result<(), DownloadError> {
     if rate != 0 && !(MINIMUM_RATE..=MAXIMUM_RATE).contains(&rate) {
-        return Err(DownloadError::new(Failure::InvalidRequest, "Choose Unlimited (0), or a speed between 1 KB/s and 1 GB/s."));
+        return Err(DownloadError::new(Failure::InvalidRequest, RATE_LIMIT_MESSAGE));
     }
     Ok(())
 }

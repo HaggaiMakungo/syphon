@@ -188,6 +188,10 @@ impl Offers {
         self.send(event);
     }
 
+    fn offer_format(&self, id: u64) -> Option<String> {
+        self.pending().1.get(&id).and_then(|(offer, _, _)| offer.format.clone())
+    }
+
     /// `None` is a no; otherwise the yes, with whatever the person set in the window.
     fn answer(&self, id: u64, choice: Option<Choice>) -> Result<(), String> {
         let (_, waiting, _) = self.pending().1.remove(&id).ok_or("That request is no longer waiting.")?;
@@ -397,7 +401,18 @@ impl Engine {
         let saved = offers.saved();
         let coordinator = Coordinator::open(store, saved.options()).await.map_err(|e| e.to_string());
         if let Ok(coordinator) = &coordinator {
-            offers.renewals.attach(coordinator.clone());
+            let offers_for_folder = Arc::downgrade(&offers);
+            let offers_to_tell = Arc::downgrade(&offers);
+            let default_folder = downloads.clone();
+            offers.renewals.attach(
+                coordinator.clone(),
+                Arc::new(move || offers_for_folder.upgrade().map_or_else(|| default_folder.clone(), |o| o.folder())),
+                move |message| {
+                    if let Some(offers) = offers_to_tell.upgrade() {
+                        offers.send(json!({ "event": "notice", "message": message }));
+                    }
+                },
+            );
             coordinator.prefer_single_connection(saved.single);
         }
         Self { coordinator, downloads, offers, sheets: Sheets::default(), link_check: Mutex::default(), file_check: Mutex::default(), float: Mutex::new(float::List::new(chrono::Utc::now())), completion: Mutex::default(), presence: Mutex::default(), notice: None, pick_folder: None, system: None }
@@ -443,11 +458,13 @@ impl Engine {
     /// Writes one setting and puts it to work.
     fn save_setting(&self, key: &str, value: Value) -> Result<(), String> {
         let file = self.offers.settings().ok_or("Settings are not available yet.")?;
-        crate::settings::write(&file, key, value)?;
-        let saved = self.offers.saved();
+        let candidate = crate::settings::with_entry(&file, key, &value);
+        let options = candidate.options();
+        options.validate()?;
         let coordinator = self.coordinator()?;
-        coordinator.prefer_single_connection(saved.single);
-        coordinator.configure(saved.options())
+        crate::settings::write(&file, key, value)?;
+        coordinator.prefer_single_connection(candidate.single);
+        coordinator.configure(options)
     }
 
     /// Whether the window goes to the notification area instead of the taskbar.
@@ -547,6 +564,7 @@ impl Engine {
                 self.offers.prompt(DuplicateOffer { duplicate: found.clone(), numbered_name, name, link: url.clone() }, "link").await
             }
         };
+        let _adding = coordinator.adding();
         // Things may have moved on while the person decided.
         let found = coordinator.find_duplicate(url.as_str(), &found.destination).unwrap_or(found);
         let id = match choice {
@@ -603,9 +621,18 @@ impl Engine {
                     return Ok(Value::Null);
                 }
                 // Checked before the answer, so a mistake can be fixed with the window still open.
-                let name = message["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from);
-                if name.as_deref().is_some_and(|n| n != safe_filename(n)) {
-                    return Err("Choose a filename up to 120 characters without reserved names or characters such as / \\ : * ?.".into());
+                const BAD_NAME: &str = "Choose a filename up to 120 characters without reserved names or characters such as / \\ : * ?.";
+                let bad_name = |n: &str| n != safe_filename(n);
+                let raw_name = message["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+                if raw_name.is_some_and(bad_name) {
+                    return Err(BAD_NAME.into());
+                }
+                let name = raw_name.map(|n| match self.offers.offer_format(id).as_deref() {
+                    Some(format) => with_extension(n, format),
+                    None => n.to_string(),
+                });
+                if name.as_deref().is_some_and(bad_name) {
+                    return Err(BAD_NAME.into());
                 }
                 let folder = message["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).map(PathBuf::from);
                 if let Some(folder) = &folder {
@@ -624,6 +651,8 @@ impl Engine {
                 self.offers.resolve(message["offer"].as_u64().unwrap_or_default(), text, message["remember"] == true)?;
                 return Ok(Value::Null);
             }
+            // Asked when quitting, as downloads may have started or ended since the window was closed.
+            Some("downloading") => return Ok(self.downloading().into()),
             // For an options window that has only just loaded.
             Some("offer-current") => return Ok(self.offers.current_offer()),
             Some("completion") => return Ok(self.completion_shown()),
@@ -664,13 +693,11 @@ impl Engine {
                     return Err("Enter a 64-character SHA-256 hex checksum.".into());
                 }
                 let chosen = message["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).map(PathBuf::from).filter(|f| *f != self.folder());
-                let id = match self.repeated(coordinator, &url, name) {
-                    Some(found) => match self.settle(coordinator, &url, found).await? {
-                        Pasted::Task(id) => id,
-                        Pasted::Kept => return Ok(json!({ "message": "Existing file was kept on disk." })),
-                        Pasted::Dropped => return Ok(Value::Null),
-                    },
-                    None => {
+                let added = {
+                    let _adding = coordinator.adding();
+                    if let Some(found) = self.repeated(coordinator, &url, name) {
+                        Err(found)
+                    } else {
                         let folder = chosen.clone().unwrap_or_else(|| self.folder());
                         let manifest = syphon_coordinator::media::is_manifest_url(&url);
                         let media = syphon_coordinator::media::is_known_video_page(&url) || manifest;
@@ -679,7 +706,7 @@ impl Engine {
                         let id = match chosen_format {
                             // A video page or stream manifest, with the chosen format (or mp4 for manifests).
                             Some(format) => {
-                                let name = name.map(|n| if n.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(format)) { n.to_string() } else { format!("{n}.{format}") });
+                                let name = name.map(|n| with_extension(n, format));
                                 let request = BrowserDownload {
                                     request_id: Uuid::new_v4(),
                                     url: url.to_string(),
@@ -700,8 +727,16 @@ impl Engine {
                         if !paused && chosen_format.is_none() {
                             coordinator.resume(id)?;
                         }
-                        id
+                        Ok(id)
                     }
+                };
+                let id = match added {
+                    Ok(id) => id,
+                    Err(found) => match self.settle(coordinator, &url, found).await? {
+                        Pasted::Task(id) => id,
+                        Pasted::Kept => return Ok(json!({ "message": "Existing file was kept on disk." })),
+                        Pasted::Dropped => return Ok(Value::Null),
+                    },
                 };
                 coordinator.get(id).as_ref().map(row).unwrap_or_default()
             }
@@ -935,6 +970,7 @@ impl Engine {
 
     /// Saves progress and releases the database.
     pub async fn close(&self) {
+        self.offers.renewals.close();
         if let Ok(coordinator) = self.coordinator() {
             coordinator.close().await;
         }
@@ -1035,6 +1071,14 @@ fn show(what: Show) -> Result<(), String> {
     command.spawn().map(drop).map_err(|e| e.to_string())
 }
 
+fn with_extension(name: &str, format: &str) -> String {
+    if name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case(format)) {
+        name.to_string()
+    } else {
+        format!("{name}.{format}")
+    }
+}
+
 pub(crate) fn row(task: &Task) -> Value {
     json!({
         "id": task.id,
@@ -1097,7 +1141,7 @@ mod tests {
     fn offer() -> Offer {
         static SILENT: std::sync::LazyLock<std::net::TcpListener> = std::sync::LazyLock::new(|| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
         let link = Url::parse(&format!("http://{}/b.zip", SILENT.local_addr().unwrap())).unwrap();
-        Offer { name: "<b>.zip".into(), host: "example.com".into(), link, media: false, quality: None, estimated_bytes: None }
+        Offer { name: "<b>.zip".into(), host: "example.com".into(), link, media: false, format: None, quality: None, estimated_bytes: None }
     }
 
     /// A confirm sheet that has been asked for and not yet answered.
@@ -1136,6 +1180,46 @@ mod tests {
         assert!(mine.is_dir());
         // "Remember this folder" makes it the default.
         assert_eq!(e.offers.saved().save_folder, Some(mine));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn confirm_appends_missing_video_extension_and_keeps_window_open_if_then_invalid() {
+        let (offers, seen) = page();
+        let dir = temp("video-offer-ext");
+        let e = Engine::open(&dir.join("store"), dir.join("downloads"), offers.clone()).await;
+        let video = Offer { media: true, format: Some("mp4".into()), name: "clip.mp4".into(), ..offer() };
+        let ask_offer = |item: Offer| {
+            let offers = offers.clone();
+            let seen = seen.clone();
+            async move {
+                let before = seen.lock().unwrap().len();
+                let waiting = tokio::spawn(async move { offers.choose(item).await });
+                while seen.lock().unwrap().len() == before {
+                    tokio::task::yield_now().await;
+                }
+                let id = seen.lock().unwrap()[before]["offer"].as_u64().unwrap();
+                (waiting, id)
+            }
+        };
+
+        let (waiting, id) = ask_offer(video).await;
+        // 118 chars passes without .mp4, but exceeds 120 once .mp4 is added -> refused while keeping offer open.
+        let too_long = "a".repeat(118);
+        let refused = send(&e, &json!({ "id": 1, "cmd": "confirm", "offer": id, "accept": true, "name": too_long }).to_string()).await;
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(!send(&e, r#"{"id":2,"cmd":"offer-current"}"#).await["result"].is_null());
+
+        // `clip.v2` gets `.mp4` appended.
+        let accepted = send(&e, &json!({ "id": 3, "cmd": "confirm", "offer": id, "accept": true, "name": "clip.v2" }).to_string()).await;
+        assert_eq!(accepted["ok"], true, "{accepted}");
+        assert_eq!(waiting.await.unwrap().unwrap().name.as_deref(), Some("clip.v2.mp4"));
+
+        // Existing matching extension (case-insensitive) is kept without doubling.
+        let audio = Offer { media: true, format: Some("mp3".into()), name: "song.mp3".into(), ..offer() };
+        let (waiting2, id2) = ask_offer(audio).await;
+        let accepted2 = send(&e, &json!({ "id": 4, "cmd": "confirm", "offer": id2, "accept": true, "name": "track.MP3" }).to_string()).await;
+        assert_eq!(accepted2["ok"], true, "{accepted2}");
+        assert_eq!(waiting2.await.unwrap().unwrap().name.as_deref(), Some("track.MP3"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1285,17 +1369,213 @@ mod tests {
 
         // Some other file is left to be a download of its own.
         let other = Url::parse(&new.url()).unwrap().join("holiday.zip").unwrap();
-        let fresh = Fresh { link: other, name: "holiday.zip".into(), context: None };
+        let fresh = Fresh { link: other, name: "holiday.zip".into(), context: None, request_id: None, page: None };
         assert_eq!(e.offers.claim(fresh).await, None);
         assert_eq!(send(&e, r#"{"id":6,"cmd":"renew"}"#).await["result"]["state"], "waiting");
 
         let link = Url::parse(&new.url()).unwrap();
-        let fresh = Fresh { name: url_filename(&link), link, context: None };
+        let fresh = Fresh { name: url_filename(&link), link, context: None, request_id: None, page: None };
         assert_eq!(e.offers.claim(fresh).await, Some(id));
         e.coordinator().unwrap().wait_idle(id).await;
         let done = e.coordinator().unwrap().get(id).unwrap();
         assert_eq!((done.state, done.url), (State::Completed, new.url()), "{}", done.message);
         assert_eq!(send(&e, r#"{"id":7,"cmd":"renew"}"#).await["result"], Value::Null);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn leaving_unsure_renewal_keeps_browser_file_under_its_request_id_without_duplicating() {
+        use syphon_coordinator::BrowserRequest;
+        let dir = temp("renew-keep");
+        let mut same_size = Behavior::new(4 * 1024 * 1024);
+        same_size.etag = Some("\"v2\"".into());
+        let new = start(same_size, 0).await;
+        let mut slow_head = Behavior::new(4 * 1024 * 1024);
+        slow_head.status = Some(403);
+        let other_srv = start(slow_head, 0).await;
+
+        let make_task = |store: &syphon_coordinator::Store, name: &str| {
+            let mut task: Task = serde_json::from_value(json!({
+                "Id": Uuid::new_v4(),
+                "Url": other_srv.url(),
+                "Destination": dir.join("downloads").join(name),
+                "PartPath": dir.join("downloads").join(format!(".{name}.part")),
+                "Total": 4 * 1024 * 1024,
+            })).unwrap();
+            task.state = State::Failed;
+            store.save(&task).unwrap();
+            task.id
+        };
+        let (expired_a, expired_b) = {
+            let store = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            (make_task(&store, "old-a.bin"), make_task(&store, "old-b.bin"))
+        };
+
+        let e = Arc::new(Engine::open(&dir.join("store"), dir.join("downloads"), page().0).await);
+        let receiver = e.receiver();
+        let req = |action: &str, id: Uuid, url: Option<String>| BrowserRequest {
+            version: 1,
+            action: action.into(),
+            request_id: id,
+            url,
+            format: None,
+            video_stream: None,
+            audio_stream: None,
+            youtube_format: None,
+            title: None,
+            show_options: false,
+            quality: None,
+            estimated_bytes: None,
+            context: None,
+            quality_height: None,
+            inspection_id: None,
+            suggested_filename: None,
+            source_page: None,
+        };
+        let send_unsure = |target: Uuid, req_id: Uuid, file: &str| {
+            let receiver = &receiver;
+            let engine = &e;
+            let url = format!("http://{}/{file}", new.addr);
+            async move {
+                send(engine, &json!({ "id": 1, "cmd": "renew-open", "task": target }).to_string()).await;
+                let reply = receiver.handle(req("download", req_id, Some(url))).await;
+                assert_eq!(reply.status, "accepted");
+                assert_eq!(send(engine, r#"{"id":2,"cmd":"renew"}"#).await["result"]["state"], "unsure");
+            }
+        };
+
+        // 1. Closing twice quickly from Unsure adds exactly one download and status finds it.
+        let id1 = Uuid::new_v4();
+        send_unsure(expired_a, id1, "other-1.bin").await;
+        let (r1, r2) = tokio::join!(
+            send(&e, r#"{"id":3,"cmd":"renew-close"}"#),
+            send(&e, r#"{"id":4,"cmd":"renew-close"}"#),
+        );
+        assert_eq!((&r1["ok"], &r2["ok"]), (&json!(true), &json!(true)));
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("other-1.bin")).count(), 1);
+        let st1 = receiver.handle(req("status", id1, None)).await;
+        assert_eq!(st1.status, "accepted");
+        let kept1 = e.coordinator().unwrap().get(st1.task_id.unwrap()).unwrap();
+        assert!(kept1.url.contains("other-1.bin"), "{kept1:?}");
+
+        // 2. "Try another link" (renew-wait) keeps the held file as its own download.
+        let id2 = Uuid::new_v4();
+        send_unsure(expired_a, id2, "other-2.bin").await;
+        send(&e, r#"{"id":5,"cmd":"renew-wait"}"#).await;
+        assert_eq!(receiver.handle(req("status", id2, None)).await.status, "accepted");
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("other-2.bin")).count(), 1);
+
+        // 3. Opening another expired download keeps the held file as its own download.
+        let id3 = Uuid::new_v4();
+        send_unsure(expired_a, id3, "other-3.bin").await;
+        send(&e, &json!({ "id": 6, "cmd": "renew-open", "task": expired_b }).to_string()).await;
+        assert_eq!(receiver.handle(req("status", id3, None)).await.status, "accepted");
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("other-3.bin")).count(), 1);
+
+        // 4. "Yes, it's the same" then "Keep for later" adds nothing new.
+        let id4 = Uuid::new_v4();
+        send_unsure(expired_a, id4, "same-4.bin").await;
+        send(&e, r#"{"id":7,"cmd":"renew-same"}"#).await;
+        send(&e, r#"{"id":8,"cmd":"renew-close"}"#).await;
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("same-4.bin")).count(), 0);
+
+        // 5. A pasted link that lands in Unsure is forgotten on close.
+        let mut old_v1 = Behavior::new(4 * 1024 * 1024);
+        old_v1.etag = Some("\"v1\"".into());
+        old_v1.chunk_delay = Some(std::time::Duration::from_millis(20));
+        let v1_srv = start(old_v1, 0).await;
+        let pasted_task = e.coordinator().unwrap().add_link(&v1_srv.url(), &dir.join("downloads"), Some("old-c.bin")).unwrap().id;
+        e.coordinator().unwrap().resume(pasted_task).unwrap();
+        while e.coordinator().unwrap().get(pasted_task).unwrap().committed == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        e.coordinator().unwrap().pause(pasted_task, false).await;
+        send(&e, &json!({ "id": 9, "cmd": "renew-open", "task": pasted_task }).to_string()).await;
+        send(&e, &json!({ "id": 10, "cmd": "renew-paste", "url": format!("http://{}/pasted-5.bin", new.addr) }).to_string()).await;
+        assert_eq!(send(&e, r#"{"id":11,"cmd":"renew"}"#).await["result"]["state"], "unsure");
+        send(&e, r#"{"id":12,"cmd":"renew-close"}"#).await;
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("pasted-5.bin")).count(), 0);
+
+        // 6. Closing while check is running produces at most one download.
+        let silent_server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let id6 = Uuid::new_v4();
+        send(&e, &json!({ "id": 13, "cmd": "renew-open", "task": expired_a }).to_string()).await;
+        let claim_url = format!("http://{}/racing-6.bin", silent_server.local_addr().unwrap());
+        let in_flight = tokio::spawn({
+            let receiver = e.receiver();
+            let req = req("download", id6, Some(claim_url));
+            async move { receiver.handle(req).await }
+        });
+        for _ in 0..100 {
+            if send(&e, r#"{"id":14,"cmd":"renew"}"#).await["result"]["state"] == "checking" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        send(&e, r#"{"id":15,"cmd":"renew-close"}"#).await;
+        let raced = in_flight.await.unwrap();
+        assert_eq!(raced.status, "accepted");
+        assert_eq!(e.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("racing-6.bin")).count(), 1);
+        assert_eq!(receiver.handle(req("status", id6, None)).await.status, "accepted");
+
+        // 7. Quitting Syphon normally while Unsure is open keeps the browser file on disk.
+        let id7 = Uuid::new_v4();
+        send_unsure(expired_a, id7, "quit-7.bin").await;
+        e.close().await;
+        let reopened = Engine::open(&dir.join("store"), dir.join("downloads"), page().0).await;
+        assert_eq!(reopened.coordinator().unwrap().tasks().iter().filter(|t| t.url.contains("quit-7.bin")).count(), 1);
+        assert_eq!(reopened.receiver().handle(req("status", id7, None)).await.status, "accepted");
+        reopened.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_browser_file_held_by_the_renewal_keeps_its_page_and_says_when_it_cannot_be_kept() {
+        let dir = temp("renew-page");
+        let new = start(Behavior::new(4 * 1024 * 1024), 0).await;
+        let mut gone = Behavior::new(4 * 1024 * 1024);
+        gone.status = Some(403);
+        let gone = start(gone, 0).await;
+        let expired = {
+            let store = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            let mut task: Task = serde_json::from_value(json!({
+                "Id": Uuid::new_v4(), "Url": gone.url(), "Destination": dir.join("downloads").join("old.bin"),
+                "PartPath": dir.join("downloads").join(".old.bin.part"), "Total": 4 * 1024 * 1024,
+            })).unwrap();
+            task.state = State::Failed;
+            store.save(&task).unwrap();
+            task.id
+        };
+        let (offers, seen) = page();
+        let e = Engine::open(&dir.join("store"), dir.join("downloads"), offers).await;
+        let receiver = e.receiver();
+        let hold = |file: &str| {
+            let request: syphon_coordinator::BrowserRequest = serde_json::from_value(json!({
+                "version": 1, "action": "download", "requestId": Uuid::new_v4(),
+                "url": format!("http://{}/{file}", new.addr), "sourcePage": "https://example.com/files",
+            })).unwrap();
+            let (e, receiver) = (&e, &receiver);
+            async move {
+                send(e, &json!({ "id": 1, "cmd": "renew-open", "task": expired }).to_string()).await;
+                assert_eq!(receiver.handle(request).await.status, "accepted");
+                assert_eq!(send(e, r#"{"id":2,"cmd":"renew"}"#).await["result"]["state"], "unsure");
+            }
+        };
+        let notices = || seen.lock().unwrap().iter().filter(|m| m["event"] == "notice").map(|m| m["message"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+        hold("kept.bin").await;
+        send(&e, r#"{"id":3,"cmd":"renew-close"}"#).await;
+        let kept = e.coordinator().unwrap().tasks().into_iter().find(|t| t.url.ends_with("/kept.bin")).unwrap();
+        assert_eq!(kept.extra.get("SourcePage"), Some(&json!("https://example.com/files")));
+        assert!(notices().is_empty());
+
+        // A download folder that cannot be used.
+        std::fs::write(dir.join("a-file"), b"x").unwrap();
+        e.set_folder(Some(dir.join("a-file"))).unwrap();
+        hold("lost.bin").await;
+        send(&e, r#"{"id":4,"cmd":"renew-close"}"#).await;
+        assert!(!e.coordinator().unwrap().tasks().iter().any(|t| t.url.ends_with("/lost.bin")));
+        let said = notices();
+        assert!(said.len() == 1 && said[0].starts_with("\"lost.bin\" from your browser could not be added: "), "{said:?}");
+        e.close().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1415,8 +1695,10 @@ mod tests {
         let server = start(behavior, 0).await;
         let e = engine(&temp("closing")).await;
         assert!(!e.downloading());
+        assert_eq!(send(&e, r#"{"id":9,"cmd":"downloading"}"#).await["result"], false);
         let added = send(&e, &json!({"id":1,"cmd":"add","url":server.url()}).to_string()).await;
         assert!(e.downloading());
+        assert_eq!(send(&e, r#"{"id":9,"cmd":"downloading"}"#).await["result"], true);
         send(&e, &json!({"id":2,"cmd":"pause","task":added["result"]["id"]}).to_string()).await;
         assert!(!e.downloading(), "a paused download is already safe");
     }
@@ -1472,6 +1754,34 @@ mod tests {
         let link = send(&e, r#"{"id":1,"cmd":"add","url":"http://127.0.0.1:9/one.bin"}"#).await;
         assert_eq!(link["ok"], true, "{link}");
         assert!(e.coordinator().unwrap().tasks()[0].single_connection);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn oversized_speed_limit_is_refused_without_writing_and_clamped_on_load() {
+        let dir = temp("speed-limit");
+        let e = engine(&dir).await;
+        set(&e, "speed", json!("500")).await;
+        let refused = set(&e, "speed", json!("2000000")).await;
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"], "Choose Unlimited (0), or a speed between 1 KB/s and 1 GB/s.");
+        // Nothing invalid reaches disk; previous setting stays intact.
+        let disk: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(disk["GlobalSpeedLimitKiB"], 500);
+        // Seed one task so we also verify history loads when recovering from an oversized settings.json.
+        let added = send(&e, r#"{"id":1,"cmd":"add","url":"http://127.0.0.1:9/one.bin"}"#).await;
+        assert_eq!(added["ok"], true);
+        e.close().await;
+
+        std::fs::write(dir.join("settings.json"), r#"{"GlobalSpeedLimitKiB":2000000}"#).unwrap();
+        let reopened = engine(&dir).await;
+        let rows = send(&reopened, r#"{"id":1,"cmd":"list"}"#).await;
+        assert_eq!(rows["ok"], true, "{rows}");
+        assert_eq!(rows["result"].as_array().unwrap().len(), 1);
+        let view = send(&reopened, r#"{"id":2,"cmd":"settings"}"#).await["result"].clone();
+        assert_eq!(view["speed"], 1_048_576);
+        let max_ok = set(&reopened, "speed", json!("1048576")).await;
+        assert_eq!(max_ok["ok"], true);
+        reopened.close().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1688,7 +1998,7 @@ mod tests {
     async fn an_offer_is_filled_in_with_what_the_headers_say() {
         let server = start(Behavior::new(5000), 0).await;
         let (offers, seen) = page();
-        let offered = Offer { name: "file.bin".into(), host: "127.0.0.1".into(), link: Url::parse(&server.url()).unwrap(), media: false, quality: None, estimated_bytes: None };
+        let offered = Offer { name: "file.bin".into(), host: "127.0.0.1".into(), link: Url::parse(&server.url()).unwrap(), media: false, format: None, quality: None, estimated_bytes: None };
         let asking = offers.clone();
         let waiting = tokio::spawn(async move { asking.confirm(offered).await });
         for _ in 0..500 {
@@ -1788,6 +2098,25 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_link_added_twice_at_once_is_one_download() {
+        let server = start(Behavior::new(8192), 0).await;
+        for round in 0..20 {
+            let dir = temp("twice");
+            let e = engine(&dir).await;
+            set(&e, "duplicate", json!("existing")).await;
+            let e = Arc::new(e);
+            let add = || {
+                let (e, line) = (e.clone(), json!({ "id": 1, "cmd": "add", "url": server.url(), "paused": round % 2 == 0 }).to_string());
+                tokio::spawn(async move { send(&e, &line).await["result"]["id"].clone() })
+            };
+            let (one, two) = (add(), add());
+            assert_eq!(one.await.unwrap(), two.await.unwrap());
+            assert_eq!(e.rows().as_array().unwrap().len(), 1);
+            e.close().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_pasted_link_that_repeats_a_download_asks_first() {
         let server = start(Behavior::new(8192), 0).await;
         let url = server.url();
@@ -1881,6 +2210,40 @@ mod tests {
             assert_eq!(coordinator.get(ids[1]).unwrap().state, State::Completed, "{command}: {:?}", coordinator.get(ids[1]));
             engine.close().await;
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pausing_a_group_leaves_failed_members_failed_while_pausing_running_ones() {
+        let dir = temp("pause-group");
+        let mut slow = Behavior::new(4 * 1024 * 1024);
+        slow.chunk_delay = Some(std::time::Duration::from_millis(25));
+        let server = start(slow, 0).await;
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "Mix".into(), track_count: 2, unmatched: Vec::new(), source_url: None, positions: None };
+        let (running_id, failed_id) = {
+            let saved = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            let mut running = member(&group, "running", State::Paused);
+            running.media_format = None;
+            running.url = server.url();
+            running.destination = dir.join("downloads").join("running.bin");
+            running.part_path = dir.join("downloads").join(".running.part");
+            let mut failed = member(&group, "failed", State::Failed);
+            failed.message = "Original failure reason.".into();
+            saved.save(&running).unwrap();
+            saved.save(&failed).unwrap();
+            (running.id, failed.id)
+        };
+        let e = engine(&dir).await;
+        e.coordinator().unwrap().resume(running_id).unwrap();
+        while e.coordinator().unwrap().get(running_id).unwrap().state != State::Downloading {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let reply = send(&e, &json!({ "id": 1, "cmd": "pause", "task": group.id }).to_string()).await;
+        assert_eq!(reply["ok"], true);
+        let coordinator = e.coordinator().unwrap();
+        assert_eq!(coordinator.get(running_id).unwrap().state, State::Paused);
+        let kept = coordinator.get(failed_id).unwrap();
+        assert_eq!((kept.state, kept.message.as_str()), (State::Failed, "Original failure reason."));
+        e.close().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -27,6 +27,7 @@ pub struct Offer {
     pub link: Url,
     /// Video or audio, whose details are only known once it downloads.
     pub media: bool,
+    pub format: Option<String>,
     /// The quality the person picked in the browser, and the size it should come to.
     pub quality: Option<String>,
     pub estimated_bytes: Option<i64>,
@@ -68,6 +69,9 @@ pub struct Fresh {
     /// What it would be saved as.
     pub name: String,
     pub context: Option<RequestContext>,
+    pub request_id: Option<Uuid>,
+    /// The page it was found on.
+    pub page: Option<String>,
 }
 
 /// What a request can ask of the app's window.
@@ -222,17 +226,26 @@ impl Receiver {
         self.desktop.download_folder().unwrap_or_else(|| self.downloads.clone())
     }
 
-    /// For a plain file that repeats a download or a file: asks what to do and does it. `None`
-    /// carries on with an ordinary, numbered download.
-    async fn resolve_duplicate(&self, coordinator: &Coordinator, download: &BrowserDownload, link: &Url) -> Option<BrowserReply> {
-        let id = download.request_id;
+    /// What a plain file would be called, and the download or file it repeats.
+    fn repeated(&self, coordinator: &Coordinator, download: &BrowserDownload, link: &Url) -> Option<(String, Duplicate)> {
         let name = download.filename.clone().unwrap_or_else(|| suggested_filename(link, download.title.as_deref()));
-        let destination = self.folder().join(category(&name, None)).join(&name);
-        let mut found = coordinator.find_duplicate(&download.url, &destination)?;
+        let found = coordinator.find_duplicate(&download.url, &self.folder().join(category(&name, None)).join(&name))?;
+        // The same request arriving twice at once is not a second copy.
+        if matches!(coordinator.browser_download_status(download), Ok(Some(_))) {
+            return None;
+        }
         // A fresh sign-in for a waiting job is not a second copy.
         if download.context.is_some() && found.task.as_ref().is_some_and(|t| coordinator.awaits_sign_in(t.id)) {
             return None;
         }
+        Some((name, found))
+    }
+
+    /// For a plain file that repeats a download or a file: asks what to do and does it. `None`
+    /// carries on with an ordinary, numbered download.
+    async fn resolve_duplicate(&self, coordinator: &Coordinator, download: &BrowserDownload, link: &Url, name: String, mut found: Duplicate) -> Option<BrowserReply> {
+        let id = download.request_id;
+        let destination = self.folder().join(category(&name, None)).join(&name);
         let remembered = self.desktop.duplicate_choice().filter(|choice| match choice {
             Resolution::UseExisting | Resolution::SaveNumbered => true,
             Resolution::Replace => found.can_replace,
@@ -250,6 +263,7 @@ impl Receiver {
                 }
             }
         };
+        let _adding = coordinator.adding();
         // Things may have moved on while the person decided.
         found = coordinator.find_duplicate(&download.url, &destination).unwrap_or(found);
         match resolution {
@@ -290,7 +304,25 @@ impl Receiver {
             }
             return reply(id, "ready", "Syphon is ready.");
         }
-        let known = match coordinator.browser_status(id) {
+        let url = request.url.unwrap_or_default();
+        let video_stream = request.video_stream.and_then(|s| i32::try_from(s).ok());
+        let audio_stream = request.audio_stream.and_then(|s| i32::try_from(s).ok());
+        let quality_height = request.quality_height.and_then(|h| i32::try_from(h).ok());
+        let check = BrowserDownload {
+            request_id: id,
+            url: url.clone(),
+            format: request.format.clone(),
+            video_stream,
+            audio_stream,
+            youtube_format: request.youtube_format.clone(),
+            quality_height,
+            ..BrowserDownload::default()
+        };
+        let known = match request.action.as_str() {
+            "download" => coordinator.browser_download_status(&check),
+            _ => coordinator.browser_status(id),
+        };
+        let known = match known {
             Ok(known) => known,
             Err(error) => return refusal(id, error),
         };
@@ -301,7 +333,6 @@ impl Receiver {
             None if request.action == "status" => return reply(id, "not_found", "No download was accepted for this request."),
             _ => {}
         }
-        let url = request.url.unwrap_or_default();
         if request.action == "media-inspect" {
             return media_menu(coordinator, id, &url, request.context.map(sign_in)).await;
         }
@@ -316,12 +347,9 @@ impl Receiver {
         let media = request.format.is_some() || link.as_ref().is_some_and(is_known_video_page);
         // A video is named after its title, never after the page's own file name.
         let filename = request.suggested_filename.as_deref().filter(|_| !media).and_then(leaf_filename);
-        let video_stream = request.video_stream.and_then(|s| i32::try_from(s).ok());
-        let audio_stream = request.audio_stream.and_then(|s| i32::try_from(s).ok());
-        let quality_height = request.quality_height.and_then(|h| i32::try_from(h).ok());
         if let (false, true, Some(link)) = (media, known.is_none(), link.as_ref().filter(|l| matches!(l.scheme(), "http" | "https"))) {
             let name = filename.clone().unwrap_or_else(|| suggested_filename(link, request.title.as_deref()));
-            let fresh = Fresh { link: link.clone(), name, context: request.context.clone().map(sign_in) };
+            let fresh = Fresh { link: link.clone(), name, context: request.context.clone().map(sign_in), request_id: Some(id), page: request.source_page.clone() };
             if let Some(task) = self.desktop.claim(fresh).await {
                 return BrowserReply { task_id: Some(task), task_state: Some("Queued".into()), ..reply(id, "accepted", "Added to Syphon.") };
             }
@@ -329,15 +357,15 @@ impl Receiver {
         let mut choice = Choice::default();
         if request.show_options && known.is_none() {
             let Some(link) = link else { return reply(id, "rejected", "This browser link is not a valid HTTP(S) download URL.") };
+            let format = media.then(|| request.format.as_deref().unwrap_or("mp4").to_string());
             let name = filename.clone().unwrap_or_else(|| {
-                if media {
-                    let format = request.format.as_deref().unwrap_or("mp4");
+                if let Some(format) = format.as_deref() {
                     media_filename(&link, Some(format), request.title.as_deref(), video_stream, request.youtube_format.as_deref())
                 } else {
                     suggested_filename(&link, request.title.as_deref())
                 }
             });
-            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string(), link, media, quality: request.quality.clone(), estimated_bytes: request.estimated_bytes };
+            let offer = Offer { name, host: link.host_str().unwrap_or_default().to_string(), link, media, format, quality: request.quality.clone(), estimated_bytes: request.estimated_bytes };
             match self.desktop.choose(offer).await {
                 Some(made) => choice = made,
                 None => return reply(id, "cancelled", "Download cancelled."),
@@ -361,14 +389,22 @@ impl Receiver {
             categorize: !chosen_folder,
         
         };
+        let accept = |download| match if choice.paused { coordinator.accept_paused(download) } else { coordinator.accept(download) } {
+            Ok(accepted) => receipt(id, accepted),
+            Err(error) => refusal(id, error),
+        };
         if let (false, true, Some(link)) = (media, known.is_none(), Url::parse(&download.url).ok()) {
-            if let Some(reply) = self.resolve_duplicate(coordinator, &download, &link).await {
+            let (name, found) = {
+                let _adding = coordinator.adding();
+                match self.repeated(coordinator, &download, &link) {
+                    Some(repeated) => repeated,
+                    None => return accept(download),
+                }
+            };
+            if let Some(reply) = self.resolve_duplicate(coordinator, &download, &link, name, found).await {
                 return reply;
             }
         }
-        match if choice.paused { coordinator.accept_paused(download) } else { coordinator.accept(download) } {
-            Ok(accepted) => receipt(id, accepted),
-            Err(error) => refusal(id, error),
-        }
+        accept(download)
     }
 }

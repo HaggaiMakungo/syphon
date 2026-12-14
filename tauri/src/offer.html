@@ -44,7 +44,7 @@
   popupFit('offer');
   const MB = 1048576;
   const size = bytes => bytes >= 1024 * MB ? `${(bytes / 1024 / MB).toFixed(2)} GB` : `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
-  const note = (text, bad) => { part('note').textContent = text || 'From your browser'; part('note').classList.toggle('bad', !!bad); };
+  const note = (text, bad) => { part('note').textContent = text || 'From your browser'; part('note').title = text || ''; part('note').classList.toggle('bad', !!bad); };
   let current = null, sorted = false, original = { name: '', folder: '' };
   const pill = offer => {
     // The quality they picked in the browser, then the size: known, estimated, or still being looked up.

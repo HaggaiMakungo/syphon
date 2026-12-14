@@ -582,18 +582,18 @@ async fn a_link_is_saved_under_the_name_the_server_gives() {
         let server = serve_as(total, "attachment; filename=\"report.pdf\"").await;
         let url = format!("http://{}/get?id=1", server.addr);
         let added = c.add_link(&url, &d, None).unwrap();
-        // Its folder is chosen by the link's name and stays when the server renames the file.
+        // Its folder starts under Misc from the bare link leaf, then updates to the server filename's category.
         let sorted = d.join("Misc");
         assert_eq!(added.destination, sorted.join("get"));
         c.resume(added.id).unwrap();
         let first = finish(&c, added.id).await;
-        assert_eq!((first.state, &first.destination), (State::Completed, &sorted.join("report.pdf")), "{first:?}");
+        assert_eq!((first.state, &first.destination), (State::Completed, &d.join("Documents").join("report.pdf")), "{first:?}");
         assert!(!first.resolve_filename_from_response);
         assert_eq!(first.part_path, added.part_path);
         let second = fetch(&c, &url, &d).await;
-        assert_eq!(second.destination, sorted.join("report (2).pdf"), "{second:?}");
+        assert_eq!(second.destination, d.join("Documents").join("report (2).pdf"), "{second:?}");
         assert_eq!(second.sha256, first.sha256);
-        assert_eq!(fs::metadata(sorted.join("report.pdf")).unwrap().len(), total);
+        assert_eq!(fs::metadata(d.join("Documents").join("report.pdf")).unwrap().len(), total);
         c.close().await;
     }
 }
@@ -604,10 +604,10 @@ async fn a_hostile_server_name_stays_in_the_folder() {
     let folder = d.join("in");
     fs::create_dir_all(&folder).unwrap();
     let c = open(&d).await;
-    for (given, expected) in [("..\\..\\evil.exe", "evil.exe"), ("CON", "_CON"), ("C:\\x:y?.txt", "x_y_.txt")] {
+    for (given, category, expected) in [("..\\..\\evil.exe", "Programs", "evil.exe"), ("CON", "Misc", "_CON"), ("C:\\x:y?.txt", "Documents", "x_y_.txt")] {
         let server = serve_as(MB, &format!("attachment; filename=\"{given}\"")).await;
         let t = fetch(&c, &server.url(), &folder).await;
-        assert_eq!((t.state, &t.destination), (State::Completed, &folder.join("Misc").join(expected)), "{t:?}");
+        assert_eq!((t.state, &t.destination), (State::Completed, &folder.join(category).join(expected)), "{t:?}");
     }
 }
 
@@ -682,4 +682,38 @@ async fn new_downloads_use_one_connection_while_that_is_preferred() {
     c.prefer_single_connection(true);
     assert!(c.add_link("http://127.0.0.1:9/b.bin", &d, None).unwrap().single_connection);
     assert!(c.add("http://127.0.0.1:9/c.bin", &d.join("c.bin"), true).unwrap().single_connection);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_leaves_failed_and_cancelled_alone_and_pauses_queued_and_retrying() {
+    let d = temp("pause-failed");
+    let c = Coordinator::open(&d.join("store"), TransferOptions::default()).await.unwrap();
+    let gone = start(Behavior { status: Some(403), ..Behavior::new(1024) }, 0).await;
+    let failed_id = add(&c, &gone, &d.join("gone.bin"));
+    c.resume(failed_id).unwrap();
+    let failed = finish(&c, failed_id).await;
+    assert_eq!(failed.state, State::Failed);
+    let reason = failed.message.clone();
+
+    c.pause(failed_id, false).await;
+    assert_eq!((c.get(failed_id).unwrap().state, c.get(failed_id).unwrap().message), (State::Failed, reason.clone()));
+    c.pause(failed_id, true).await;
+    assert_eq!((c.get(failed_id).unwrap().state, c.get(failed_id).unwrap().message), (State::Failed, reason));
+
+    // Queued -> Cancelled -> Paused (leaves Cancelled alone).
+    let queued_id = add(&c, &gone, &d.join("queued.bin"));
+    c.pause(queued_id, false).await;
+    assert_eq!(c.get(queued_id).unwrap().state, State::Paused);
+    c.pause(queued_id, true).await;
+    let cancelled = c.get(queued_id).unwrap();
+    assert_eq!(cancelled.state, State::Cancelled);
+    c.pause(queued_id, false).await;
+    assert_eq!((c.get(queued_id).unwrap().state, c.get(queued_id).unwrap().message), (State::Cancelled, cancelled.message));
+
+    let retrying_srv = start(Behavior { busy: 5, ..Behavior::new(1024) }, 0).await;
+    let retry_id = add(&c, &retrying_srv, &d.join("retry.bin"));
+    c.resume(retry_id).unwrap();
+    until(&c, retry_id, "RetryWaiting", |t| t.state == State::RetryWaiting).await;
+    c.pause(retry_id, false).await;
+    assert_eq!(c.get(retry_id).unwrap().state, State::Paused);
 }
