@@ -699,6 +699,12 @@ fn minimise(app: tauri::AppHandle) -> tauri::Result<()> {
     }
 }
 
+/// "Keep in tray" on the question asked when closing.
+#[tauri::command]
+fn hide_main(app: tauri::AppHandle) -> tauri::Result<()> {
+    app.get_webview_window("main").map_or(Ok(()), |window| window.hide())
+}
+
 /// The icon in the notification area, with the C# app's menu.
 fn start_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
@@ -1190,7 +1196,7 @@ pub fn run() {
     let wake_event = instance.as_ref().map(|g| g.event).filter(|&h| h != 0);
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, hide_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
         .setup(move |app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -1238,15 +1244,20 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running Syphon")
         .run(|app, event| {
-            // Closing keeps downloads going in the notification area, if that was chosen; otherwise
-            // it asks before interrupting any.
+            // Closing keeps downloads going in the notification area or quits, as chosen; until then it asks.
+            // Quitting asks before interrupting any.
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
                 if let (true, Some(engine)) = (label == "main", app.try_state::<Arc<Engine>>()) {
-                    if engine.to_tray() {
+                    let choice = engine.on_close();
+                    if choice == "tray" {
                         api.prevent_close();
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.hide();
                         }
+                    } else if choice == "ask" {
+                        api.prevent_close();
+                        bring_forward(app);
+                        let _ = app.emit("engine", serde_json::json!({ "event": "close-choice", "downloading": engine.downloading() }).to_string());
                     } else if engine.downloading() {
                         api.prevent_close();
                         // It may have been closed from the taskbar while minimised.
@@ -1346,6 +1357,26 @@ mod tests {
 
         let (custom, _) = instance_names(r"\\.\pipe\test-pipe");
         assert!(!custom.strip_prefix(r"Local\").unwrap().contains('\\'));
+    }
+
+    /// Windows 11 draws its own border, corners and shadow around a window that can be minimised but
+    /// not resized, which shows outside Syphon's rounded shape.
+    #[test]
+    fn no_small_window_gets_a_frame_from_windows() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows = config["app"]["windows"].as_array().unwrap();
+        assert_eq!(windows.len(), 10);
+        for window in windows {
+            let label = window["label"].as_str().unwrap();
+            for (key, wanted) in [("decorations", false), ("transparent", true), ("shadow", false)] {
+                assert_eq!(window[key], wanted, "{label}: {key}");
+            }
+            if label != "main" {
+                for key in ["resizable", "maximizable", "minimizable"] {
+                    assert_eq!(window[key], false, "{label}: {key}");
+                }
+            }
+        }
     }
 
     fn test_target(focus: bool) -> ShowTarget {

@@ -432,7 +432,7 @@ impl Engine {
         let saved = self.offers.saved();
         let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
         let mut view = json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
-            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "completion": saved.completion,
+            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "close": saved.close, "completion": saved.completion,
             "dataFolder": data, "notice": self.notice });
         if let (Some(Value::Object(more)), Some(all)) = (self.system.as_ref().map(|s| s.view()), view.as_object_mut()) {
             all.extend(more);
@@ -453,6 +453,11 @@ impl Engine {
     /// Whether the window goes to the notification area instead of the taskbar.
     pub fn to_tray(&self) -> bool {
         self.offers.saved().tray
+    }
+
+    /// What closing the main window does: `ask`, `tray` or `quit`.
+    pub fn on_close(&self) -> String {
+        self.offers.saved().close
     }
 
     /// Whether quitting now would interrupt a download.
@@ -1422,7 +1427,14 @@ mod tests {
         let e = engine(&dir).await;
         assert_eq!(send(&e, r#"{"id":1,"cmd":"settings"}"#).await["result"]["tray"], false);
         assert!(!e.to_tray());
+        // Closing asks until told otherwise; before it had a choice of its own it followed the tray setting.
+        assert_eq!(e.on_close(), "ask");
         assert_eq!(set(&e, "tray", json!(true)).await["result"]["tray"], true);
+        assert_eq!(e.on_close(), "tray");
+        assert_eq!(set(&e, "close", json!("quit")).await["result"]["close"], "quit");
+        assert_eq!(e.on_close(), "quit");
+        assert_eq!(set(&e, "close", json!("nonsense")).await["result"]["close"], "ask");
+        assert_eq!(e.on_close(), "ask");
         assert!(e.to_tray());
         e.close().await;
         drop(e);

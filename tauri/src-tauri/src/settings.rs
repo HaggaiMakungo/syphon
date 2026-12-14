@@ -6,6 +6,7 @@ use std::time::Duration;
 use syphon_coordinator::TransferOptions;
 
 const BAD_SPEED: &str = "Enter a non-negative whole number in KB/s (0 for unlimited).";
+const CLOSE: [&str; 3] = ["ask", "tray", "quit"];
 
 pub struct Settings {
     /// `None` for the usual downloads folder.
@@ -17,8 +18,10 @@ pub struct Settings {
     pub speed: u64,
     /// `existing`, `numbered`, `replace`, or empty to ask.
     pub duplicate: String,
-    /// Minimising and closing put the window in the notification area.
+    /// Minimising puts the window in the notification area.
     pub tray: bool,
+    /// What closing the main window does: `ask`, `tray` or `quit`.
+    pub close: String,
     /// A window pops up when a download finishes.
     pub completion: bool,
 }
@@ -47,6 +50,9 @@ impl Settings {
             speed: number("GlobalSpeedLimitKiB").unwrap_or(0).clamp(0, 999_999_999) as u64,
             duplicate: all.get("DuplicateAction").and_then(Value::as_str).filter(|d| ["existing", "numbered", "replace"].contains(d)).unwrap_or_default().into(),
             tray: all.get("MinimizeToTray") == Some(&json!(true)),
+            // Before this was a choice of its own, closing followed the tray setting.
+            close: all.get("CloseAction").and_then(Value::as_str).filter(|c| CLOSE.contains(c))
+                .unwrap_or(if all.get("MinimizeToTray") == Some(&json!(true)) { "tray" } else { "ask" }).into(),
             completion: all.get("ShowCompletionDialogs") != Some(&json!(false)),
         }
     }
@@ -71,6 +77,7 @@ pub fn entry(name: &str, value: &Value) -> Result<(&'static str, Value), String>
         "single" => ("PreferSingleConnection", json!(value == &json!(true))),
         "completion" => ("ShowCompletionDialogs", json!(value == &json!(true))),
         "tray" => ("MinimizeToTray", json!(value == &json!(true))),
+        "close" => ("CloseAction", json!(value.as_str().filter(|c| CLOSE.contains(c)).unwrap_or("ask"))),
         "connections" => ("MaximumConnectionsPerFile", json!(whole()?.clamp(1, 16))),
         "concurrent" => ("MaximumConcurrentDownloads", json!(whole()?.clamp(1, 8))),
         "speed" => {

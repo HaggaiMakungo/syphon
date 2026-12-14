@@ -222,6 +222,8 @@ if ($existing.Count -gt 0) {
     $tmpDownloads = Join-Path $tmpRunDir 'downloads'
     $tmpWebView = Join-Path $tmpRunDir 'webview'
     New-Item -ItemType Directory -Force -Path $tmpData, $tmpDownloads, $tmpWebView | Out-Null
+    # Closing asks what to do until that is chosen.
+    [IO.File]::WriteAllText((Join-Path $tmpData 'settings.json'), '{"CloseAction":"quit"}')
 
     $prevEnv = @{
         SYPHON_DATA               = $env:SYPHON_DATA

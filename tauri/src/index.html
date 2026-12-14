@@ -717,14 +717,15 @@ const worlds = LISTS.map(s => {
   function answer(accept) { const id = asking[0]?.offer; if (id === undefined) return; send({ cmd: 'confirm', offer: id, accept }); settle(id); }
 
   // The Confirm dialog: one at a time, the keyboard on Cancel.
-  let sure, before, agreed;
-  function confirmBox({ label, headline, text, yes, danger, check }, done) {
+  let sure, before, agreed, otherwise;
+  // `other` is a second way on, in place of Cancel; the cross and Esc still change nothing.
+  function confirmBox({ label, headline, text, yes, danger, check, other }, done, instead) {
     if (!sure) {
       sure = document.createElement('div');
       sure.className = 'sheet sweep dlg quit'; sure.hidden = true; sure.setAttribute('role', 'alertdialog');
       sure.innerHTML = `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3></h3><button type="button" class="ico close" data-k="stay" aria-label="Close">${svg('clear')}</button></div>
         <div class="kinds"><div class="gcard"><b class="headline"></b><p class="msg"></p><label class="keep"><span></span><input type="checkbox" class="sw" role="switch"></label></div></div>
-        <div class="sweep-dock"><span class="sub2"></span><button type="button" class="btn" data-k="stay">Cancel</button><button type="button" class="btn" data-k="go"></button></div>`;
+        <div class="sweep-dock"><span class="sub2"></span><button type="button" class="btn" data-k="stay" data-second>Cancel</button><button type="button" class="btn" data-k="go"></button></div>`;
       over(sure);
       const away = () => { sure.hidden = true; before?.focus?.(); };
       sure.addEventListener('click', e => {
@@ -733,22 +734,31 @@ const worlds = LISTS.map(s => {
         if (!k) return;
         const ticked = !sure.querySelector('.keep').hidden && sure.querySelector('input').checked;
         away();
-        if (k === 'go') agreed(ticked);
+        if (k === 'go') agreed(ticked); else if (k === 'other') otherwise(ticked);
       });
       sure.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') away(); });
     }
     if (sure.hidden) before = document.activeElement;
-    agreed = done;
+    agreed = done; otherwise = instead;
     const part = name => sure.querySelector(name);
     sure.setAttribute('aria-label', label);
-    part('h3').textContent = label; part('.headline').textContent = headline; part('.msg').textContent = text;
+    part('h3').textContent = label; part('.headline').textContent = headline || ''; part('.headline').hidden = !headline; part('.msg').textContent = text;
     part('.keep').hidden = !check; part('.keep span').textContent = check || ''; part('input').checked = false;
     part('[data-k=go]').textContent = yes; part('[data-k=go]').className = `btn ${danger ? 'danger' : 'pri'}`;
-    sure.hidden = false; part('.sweep-dock [data-k=stay]').focus();
+    const second = part('[data-second]'); second.dataset.k = other ? 'other' : 'stay'; second.textContent = other || 'Cancel';
+    sure.hidden = false; (other ? part('[data-k=go]') : second).focus();
   }
   const askRestart = (f, go) => confirmBox({ label: 'Restart download', headline: `Restart "${f.name}"?`, text: 'Existing partial progress will be discarded and downloaded again from the beginning.', yes: 'Restart' }, go);
-  const closing = () => confirmBox({ label: 'Active downloads', headline: 'Quit Syphon while downloads are running?', text: 'Active downloads will be paused safely and can be resumed the next time you open Syphon.', yes: 'Quit Syphon', danger: true },
-    () => window.__TAURI__.core.invoke('quit'));
+  const closing = remember => confirmBox({ label: 'Active downloads', headline: 'Quit Syphon while downloads are running?', text: 'Active downloads will be paused safely and can be resumed the next time you open Syphon.', yes: 'Quit Syphon', danger: true },
+    () => (remember === true ? request({ cmd: 'settings-set', name: 'close', value: 'quit' }) : Promise.resolve()).then(() => window.__TAURI__.core.invoke('quit'), say));
+  // Asked on closing until the choice is remembered; Settings can change it.
+  const closeChoice = downloading => {
+    const { invoke } = window.__TAURI__.core;
+    const settle = (value, remember) => remember ? request({ cmd: 'settings-set', name: 'close', value }) : Promise.resolve();
+    confirmBox({ label: 'Close Syphon', text: 'Keep Syphon in the system tray to continue downloads and receive browser requests, or quit the app.', check: 'Remember my choice', yes: 'Keep in tray', other: 'Quit Syphon' },
+      remember => settle('tray', remember).then(() => invoke('hide_main'), say),
+      remember => downloading ? closing(remember) : settle('quit', remember).then(() => invoke('quit'), say));
+  };
 
   // The tracks behind a playlist or Spotify link.
   const sheetOf = (cls, label, html) => {
@@ -1132,7 +1142,7 @@ const worlds = LISTS.map(s => {
   tick.status = text => { if (!pick.hidden) status(text); };
   tick.ask = m => { if (!asking.some(o => o.offer === m.offer)) asking.push(m); offer(); };
   tick.dismiss = settle;
-  tick.closing = closing;
+  tick.closing = closing; tick.closeChoice = closeChoice;
   tick.list = openPick;
   tick.preview = m => {
     const waiting = asking.find(o => o.offer === m.offer);
@@ -1190,6 +1200,7 @@ function pages() {
       ${set('Default save folder', '<span data-v="folder"></span>', '<span class="pair"><button type="button" class="btn" data-s="reset" hidden>Use default</button><button type="button" class="btn" data-s="choose">Choose folder\u2026</button></span>')}
       ${set('Show completion dialog', hint('Pop up details and quick drag-out when a download finishes'), '<button type="button" class="sw" role="switch" data-s="completion" aria-label="Show completion dialog" aria-checked="true"></button>')}
       ${set('Minimize to the system tray', hint('Keep downloads running in the background when minimizing Syphon'), '<button type="button" class="sw" role="switch" data-s="tray" aria-label="Minimize to the system tray" aria-checked="false"></button>')}
+      ${set('Close button', hint('What happens when you close the main window'), '<select data-s="close" aria-label="Close button"></select>')}
       ${set('Use a single connection by default', hint('Avoid multi-part splitting for servers with strict connection limits'), '<button type="button" class="sw" role="switch" data-s="single" aria-label="Use a single connection by default" aria-checked="false"></button>')}
       ${set('Duplicate downloads', hint('What happens when a link or filename already exists'), '<select data-s="duplicate" aria-label="Duplicate downloads"></select>')}
     </div>
@@ -1224,14 +1235,17 @@ function pages() {
       <div class="store"><div class="what"><b>Data directory</b><span data-v="data"></span></div><button type="button" class="btn" data-s="data">Open data folder</button></div></div>
     </div><div class="toast" role="status"></div>`;
 
-  const select = settings.querySelector('select');
+  const select = settings.querySelector('[data-s=duplicate]'), closer = settings.querySelector('[data-s=close]');
   const CHOICES = [['', 'Ask every time'], ['existing', 'Use existing download'], ['numbered', 'Save a numbered copy'], ['replace', 'Replace when complete']];
   select.replaceChildren(...CHOICES.map(([id, label]) => new Option(label, id)));
+  closer.replaceChildren(...[['ask', 'Ask every time'], ['tray', 'Keep in tray'], ['quit', 'Quit Syphon']].map(([id, label]) => new Option(label, id)));
   let shown = null, quiet;
   const say = (where, text) => {
     const toast = where.querySelector('.toast'); toast.textContent = text;
     clearTimeout(quiet); quiet = setTimeout(() => toast.textContent = '', 3200);
   };
+  // Putting the options back redraws the list, but loses which was chosen, so that comes last.
+  const choose = (list, value) => { if (list.value !== value) { list.replaceChildren(...list.options); list.value = value; } };
   function fill(v) {
     if (!v) return;
     shown = v;
@@ -1256,7 +1270,8 @@ function pages() {
       const shown = help.querySelector(`[data-global="${i}"]`);
       shown.hidden = !key; shown.querySelector('i').innerHTML = key.split('+').map(k => `<kbd>${k}</kbd>`).join('');
     });
-    if (select.value !== v.duplicate) { select.value = v.duplicate; select.replaceChildren(...select.options); }
+    choose(select, v.duplicate);
+    choose(closer, v.close);
     settings.querySelector('[data-v=status]').textContent = v.notice || 'Browser handoff: ready';
     help.querySelector('[data-v=data]').textContent = v.dataFolder || '';
   }
@@ -1303,6 +1318,7 @@ function pages() {
   };
   const applySpeed = () => change('speed', settings.querySelector('[data-s=speed]').value, v => v.speed ? `Global speed limit set to ${v.speed.toLocaleString('en-US')} KB/s.` : 'Global speed limit removed.');
   settings.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'speed') applySpeed(); });
+  closer.addEventListener('change', () => change('close', closer.value, () => 'Preferences saved.'));
   select.addEventListener('change', () => change('duplicate', select.value, () => 'Duplicate download preference saved.'));
   help.addEventListener('click', e => {
     const guide = e.target.closest('[data-guide]')?.dataset.guide;
@@ -1378,6 +1394,7 @@ if (REAL) {
     else if (m.event === 'confirm' || m.event === 'duplicate') return;
     else if (m.event === 'dismiss') worlds.forEach(t => t.dismiss(m.offer));
     else if (m.event === 'closing') { goTo('downloads'); worlds.forEach(t => t.closing()); }
+    else if (m.event === 'close-choice') { goTo('downloads'); worlds.forEach(t => t.closeChoice(m.downloading)); }
     else if (m.event === 'preview') worlds.forEach(t => t.preview(m));
     else if (m.event === 'notice') worlds.forEach(t => t.say(m.message, true));
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));
