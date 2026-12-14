@@ -1189,6 +1189,8 @@ mod tests {
         offers.on_offer(move |view| log.lock().unwrap().push(view.map(|v| v["offer"].as_u64().unwrap())));
         let e = Engine::open(&temp("queue").join("store"), temp("queue-files"), offers.clone()).await;
         let (first, a) = asked(&offers, &seen).await;
+        // The page hears of an offer just before the window does.
+        while shown.lock().unwrap().is_empty() { tokio::task::yield_now().await; }
         let (second, b) = asked(&offers, &seen).await;
         // The second waits; the window stays on the first.
         assert_eq!(*shown.lock().unwrap(), [Some(a)]);

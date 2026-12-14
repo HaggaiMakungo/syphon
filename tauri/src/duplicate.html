@@ -87,6 +87,6 @@
   document.addEventListener('click', e => { const go = e.target.closest('button')?.dataset.go; if (go) answer(go); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') answer('cancel'); });
   popupFit('duplicate', '.kinds');
-  window.__TAURI__.event.listen('popup-open', e => render(e.payload));
+  window.syphonPopupReady(render, { fit: true });
   poll();
 </script>

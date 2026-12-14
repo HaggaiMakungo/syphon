@@ -79,36 +79,423 @@ fn put_away(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 /// The floating window's size, and the height of its collapsed strip.
 const FLOAT: (f64, f64, f64) = (470.0, 300.0, 120.0);
 
-/// Shows the floating window, or puts it away.
-#[tauri::command]
-fn float_toggle(app: tauri::AppHandle) -> tauri::Result<()> {
-    match app.get_webview_window("float") {
-        Some(float) if is_up(&float) => put_away(&float),
-        _ => show_float(&app),
+/// The windows that open on request, each with what to show: the link for Add download, the group for Review.
+const POPUPS: [&str; 7] = ["add", "connect", "review", "offer", "renew", "pick", "duplicate"];
+
+#[derive(Debug, Clone, PartialEq)]
+struct ShowTarget {
+    center: bool,
+    focus: bool,
+    restore_focus: bool,
+    always_on_top: Option<bool>,
+    only_if_hidden: bool,
+    is_float: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct ShowTicket {
+    gen: u64,
+    target: ShowTarget,
+}
+
+#[derive(Debug, Clone, Default)]
+struct WindowSlot {
+    built: bool,
+    building: bool,
+    ready: bool,
+    painted: bool,
+    pending_content: Option<serde_json::Value>,
+    pending_show: Option<ShowTicket>,
+    gen: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum OpenPlan {
+    Build { gen: u64 },
+    Wait { gen: u64, schedule_timeout: bool },
+    EmitAndWait { gen: u64, schedule_timeout: bool, emit_content: serde_json::Value },
+    ShowReady { emit_content: Option<serde_json::Value>, ticket: ShowTicket },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+struct ReadyReply {
+    pending: bool,
+    payload: serde_json::Value,
+}
+
+/// Coordinates lazy building, single-flight creation, buffered content, and pre-show readiness for the 9 small windows.
+#[derive(Default)]
+struct SmallWindows {
+    slots: std::sync::Mutex<std::collections::HashMap<String, WindowSlot>>,
+}
+
+impl SmallWindows {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, WindowSlot>> {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Requests a small window to be opened (and built if missing). Never holds the lock across `.build()`.
+    fn request_open(&self, label: &str, target: ShowTarget, content: Option<serde_json::Value>) -> OpenPlan {
+        let mut map = self.lock();
+        let slot = map.entry(label.to_string()).or_default();
+        if slot.built && slot.ready && slot.painted {
+            slot.gen += 1;
+            slot.pending_show = None;
+            slot.pending_content = None;
+            return OpenPlan::ShowReady { emit_content: content, ticket: ShowTicket { gen: slot.gen, target } };
+        }
+        // A repeat keeps its place: the engine's loop asks every 400 ms, and starting the wait again
+        // each time would mean the fallback never shows the window.
+        let waiting = slot.pending_show.is_some();
+        if !waiting {
+            slot.gen += 1;
+        }
+        let gen = slot.gen;
+        let schedule_timeout = slot.built && !waiting;
+        slot.pending_show = Some(ShowTicket { gen, target });
+        if let Some(payload) = content {
+            if slot.ready {
+                // Page already attached `popup-open`; deliver directly while still waiting for first paint.
+                return OpenPlan::EmitAndWait { gen, schedule_timeout, emit_content: payload };
+            }
+            slot.pending_content = Some(payload);
+        }
+        if !slot.built && !slot.building {
+            slot.building = true;
+            return OpenPlan::Build { gen };
+        }
+        OpenPlan::Wait { gen, schedule_timeout }
+    }
+
+    /// Records the outcome of `.build()`. Returns `Some(gen)` if a show is still wanted and needs a timeout fallback.
+    fn finish_build(&self, label: &str, ok: bool) -> Option<u64> {
+        let mut map = self.lock();
+        let slot = map.entry(label.to_string()).or_default();
+        slot.building = false;
+        slot.built = ok;
+        if !ok {
+            slot.pending_show = None;
+            slot.pending_content = None;
+            return None;
+        }
+        slot.pending_show.as_ref().map(|t| t.gen)
+    }
+
+    /// Marks the page's event listeners as ready and hands back the latest queued content, if any.
+    fn mark_ready(&self, label: &str) -> ReadyReply {
+        let mut map = self.lock();
+        let slot = map.entry(label.to_string()).or_default();
+        slot.ready = true;
+        match slot.pending_content.take() {
+            Some(payload) => ReadyReply { pending: true, payload },
+            None => ReadyReply { pending: false, payload: serde_json::Value::Null },
+        }
+    }
+
+    /// Marks the page's first paint complete and consumes any pending show request (if not withdrawn).
+    fn mark_painted(&self, label: &str) -> Option<ShowTicket> {
+        let mut map = self.lock();
+        let slot = map.entry(label.to_string()).or_default();
+        slot.ready = true;
+        slot.painted = true;
+        slot.pending_show.take()
+    }
+
+    /// Fallback after 3s: returns the show target and any undelivered content if `gen` is still current.
+    fn take_timeout_show(&self, label: &str, gen: u64) -> Option<(ShowTicket, Option<serde_json::Value>)> {
+        let mut map = self.lock();
+        let slot = map.get_mut(label)?;
+        if !slot.built || slot.pending_show.as_ref().is_none_or(|t| t.gen != gen) {
+            return None;
+        }
+        let ticket = slot.pending_show.take()?;
+        let content = slot.pending_content.take();
+        Some((ticket, content))
+    }
+
+    /// Cancels a pending open/build/show (e.g. offer withdrawn before its window finished building).
+    fn withdraw(&self, label: &str) {
+        let mut map = self.lock();
+        let slot = map.entry(label.to_string()).or_default();
+        slot.gen += 1;
+        slot.pending_show = None;
+        slot.pending_content = None;
+    }
+
+    /// Whether nothing has replaced or withdrawn this showing since it was decided.
+    fn is_current(&self, label: &str, gen: u64) -> bool {
+        self.lock().get(label).is_some_and(|s| s.gen == gen)
+    }
+
+    fn is_pending(&self, label: &str) -> bool {
+        self.lock().get(label).is_some_and(|s| s.building || s.pending_show.is_some())
     }
 }
 
-/// Puts the floating window in the main window's lower right corner and brings it forward.
-fn show_float(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let (Some(main), Some(float)) = (app.get_webview_window("main"), app.get_webview_window("float")) else { return Ok(()) };
-    if is_up(&float) {
-        bring_up(&float)?;
-        return float.set_focus();
+static SMALL_WINDOWS: std::sync::OnceLock<SmallWindows> = std::sync::OnceLock::new();
+
+fn small_windows() -> &'static SmallWindows {
+    SMALL_WINDOWS.get_or_init(SmallWindows::default)
+}
+
+fn is_small_label(label: &str) -> bool {
+    label == "float" || label == "done" || POPUPS.contains(&label)
+}
+
+/// Applies `ShowTarget` (position, focus/restore-focus, alwaysOnTop, fade-in) on the main thread.
+fn show_window_now(app: &tauri::AppHandle, label: &str, ticket: ShowTicket) {
+    let Some(window) = app.get_webview_window(label) else { return };
+    let app_handle = app.clone();
+    let label_owned = label.to_string();
+    let _ = window.clone().run_on_main_thread(move || {
+        // Checked here, where windows are shown and hidden, so one withdrawn meanwhile stays away.
+        if !small_windows().is_current(&label_owned, ticket.gen) {
+            return;
+        }
+        let target = ticket.target;
+        let Some(window) = app_handle.get_webview_window(&label_owned) else { return };
+        if target.only_if_hidden && is_up(&window) {
+            return;
+        }
+        if target.is_float {
+            let positioned = if target.focus {
+                position_float_by_main(&app_handle, &window)
+            } else {
+                place_float(&window)
+            };
+            let _ = positioned;
+        } else if target.center && !is_up(&window) {
+            let _ = window.center();
+        }
+        if let Some(top) = target.always_on_top {
+            let _ = window.set_always_on_top(top);
+        }
+        if target.restore_focus {
+            #[cfg(windows)]
+            let (before, hwnd) = unsafe {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+                };
+                let before = GetForegroundWindow();
+                let hwnd = window.hwnd().ok().map(|h| HWND(h.0));
+                if let Some(h) = hwnd {
+                    let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | (WS_EX_NOACTIVATE.0 as isize));
+                }
+                (before, hwnd)
+            };
+            let _ = bring_up(&window);
+            #[cfg(windows)]
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetForegroundWindow, GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+                };
+                if GetForegroundWindow() != before && !before.0.is_null() {
+                    let _ = SetForegroundWindow(before);
+                }
+                if let Some(h) = hwnd {
+                    let deferred_win = window.clone();
+                    let raw_h = h.0 as isize;
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(250));
+                        let _ = deferred_win.run_on_main_thread(move || {
+                            let h = windows::Win32::Foundation::HWND(raw_h as *mut _);
+                            // Only this flag: anything else may have changed since.
+                            let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_NOACTIVATE.0 as isize));
+                        });
+                    });
+                }
+            }
+        } else {
+            #[cfg(windows)]
+            if target.focus && target.is_float {
+                if let Ok(h) = window.hwnd() {
+                    unsafe {
+                        use windows::Win32::Foundation::HWND;
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+                        };
+                        let h = HWND(h.0);
+                        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+                        if (ex & (WS_EX_NOACTIVATE.0 as isize)) != 0 {
+                            let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !(WS_EX_NOACTIVATE.0 as isize));
+                        }
+                    }
+                }
+            }
+            let _ = bring_up(&window);
+            if target.focus {
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
+
+fn arm_show_timeout(app: &tauri::AppHandle, label: &str, gen: u64) {
+    let app = app.clone();
+    let label = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if let Some((ticket, content)) = small_windows().take_timeout_show(&label, gen) {
+            if let Some(payload) = content {
+                let _ = app.emit_to(&label, "popup-open", payload);
+            }
+            show_window_now(&app, &label, ticket);
+        }
+    });
+}
+
+/// Builds a small window off the main thread when missing, and opens it cleanly once ready (or after 3s).
+fn build_small_window(app: &tauri::AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
+    if let Some(existing) = app.get_webview_window(label) {
+        return Ok(existing);
     }
-    // A minimised or hidden window has no place on screen to measure from.
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .ok_or_else(|| tauri::Error::AssetNotFound(label.into()))?
+        .clone();
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    if label == "float" {
+        builder = builder.focused(false);
+    }
+    let window = builder.build()?;
+    if POPUPS.contains(&label) || label == "done" {
+        let _ = window.center();
+    }
+    Ok(window)
+}
+
+/// One way in for opening any of the nine small windows (`float`, `done`, and `POPUPS`). Says whether
+/// the window must still be built. Decided at once, not in a task, so that requests and withdrawals
+/// count in the order they were made.
+fn request_small_window(app: &tauri::AppHandle, label: &str, target: ShowTarget, content: Option<serde_json::Value>) -> Result<bool, String> {
+    if !is_small_label(label) {
+        return Err("No such window.".into());
+    }
+    match small_windows().request_open(label, target, content) {
+        OpenPlan::Build { .. } => return Ok(true),
+        OpenPlan::Wait { gen, schedule_timeout } => {
+            if schedule_timeout {
+                arm_show_timeout(app, label, gen);
+            }
+        }
+        OpenPlan::EmitAndWait { gen, schedule_timeout, emit_content } => {
+            if schedule_timeout {
+                arm_show_timeout(app, label, gen);
+            }
+            app.emit_to(label, "popup-open", emit_content).map_err(|e| e.to_string())?;
+        }
+        OpenPlan::ShowReady { emit_content, ticket } => {
+            if let Some(payload) = emit_content {
+                app.emit_to(label, "popup-open", payload).map_err(|e| e.to_string())?;
+            }
+            show_window_now(app, label, ticket);
+        }
+    }
+    Ok(false)
+}
+
+async fn finish_small_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    let (builder, name) = (app.clone(), label.clone());
+    let built = tokio::task::spawn_blocking(move || build_small_window(&builder, &name).map(|_| ()))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|built| built.map_err(|e| e.to_string()));
+    if let Some(gen) = small_windows().finish_build(&label, built.is_ok()) {
+        arm_show_timeout(&app, &label, gen);
+    }
+    built
+}
+
+async fn open_small_window_async(app: tauri::AppHandle, label: String, target: ShowTarget, content: Option<serde_json::Value>) -> Result<(), String> {
+    if request_small_window(&app, &label, target, content)? {
+        finish_small_window(app, label).await?;
+    }
+    Ok(())
+}
+
+fn open_small_window(app: &tauri::AppHandle, label: &str, target: ShowTarget, content: Option<serde_json::Value>) {
+    if let Ok(true) = request_small_window(app, label, target, content) {
+        tauri::async_runtime::spawn(finish_small_window(app.clone(), label.to_string()));
+    }
+}
+
+fn withdraw_small_window(app: &tauri::AppHandle, label: &str) {
+    small_windows().withdraw(label);
+    if let Some(window) = app.get_webview_window(label) {
+        if label == "offer" {
+            let _ = window.set_always_on_top(false);
+        }
+        let _ = put_away(&window);
+    }
+}
+
+/// Signals from a small window page that its event listeners are attached; delivers any queued payload.
+#[tauri::command]
+fn popup_ready(label: String) -> ReadyReply {
+    if !is_small_label(&label) {
+        return ReadyReply { pending: false, payload: serde_json::Value::Null };
+    }
+    small_windows().mark_ready(&label)
+}
+
+/// Signals from a small window page that its initial DOM content has been rendered and laid out.
+#[tauri::command]
+fn popup_painted(label: String, app: tauri::AppHandle) {
+    if !is_small_label(&label) {
+        return;
+    }
+    if let Some(ticket) = small_windows().mark_painted(&label) {
+        show_window_now(&app, &label, ticket);
+    }
+}
+
+/// Shows the floating window, or puts it away.
+#[tauri::command]
+async fn float_toggle(app: tauri::AppHandle) -> Result<(), String> {
+    match app.get_webview_window("float") {
+        Some(float) if is_up(&float) => {
+            withdraw_small_window(&app, "float");
+            Ok(())
+        }
+        _ => show_float(&app).await,
+    }
+}
+
+/// Places `float` in the lower-right corner of `main` (if visible and not minimised) or the primary monitor work area.
+fn position_float_by_main(app: &tauri::AppHandle, float: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let Some(main) = app.get_webview_window("main") else { return place_float(float) };
     if main.is_minimized()? || !main.is_visible()? {
-        place_float(&float)?;
-        bring_up(&float)?;
-        return float.set_focus();
+        return place_float(float);
     }
     FLOAT_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);
     let (at, size, scale) = (main.outer_position()?, main.outer_size()?, main.scale_factor()?);
     let (height, px) = (f64::from(float.inner_size()?.height), |v: f64| v * scale);
     let x = f64::from(at.x) + f64::from(size.width) - px(FLOAT.0 + 16.0);
     let y = f64::from(at.y) + f64::from(size.height) - px(32.0) - height;
-    float.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))?;
-    bring_up(&float)?;
-    float.set_focus()
+    float.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))
+}
+
+/// Puts the floating window in the main window's lower right corner and brings it forward.
+async fn show_float(app: &tauri::AppHandle) -> Result<(), String> {
+    open_small_window_async(
+        app.clone(),
+        "float".into(),
+        ShowTarget {
+            center: false,
+            focus: true,
+            restore_focus: false,
+            always_on_top: None,
+            only_if_hidden: false,
+            is_float: true,
+        },
+        None,
+    )
+    .await
 }
 
 /// Once it has a place, it comes back where it was left.
@@ -132,30 +519,29 @@ fn place_float(float: &tauri::WebviewWindow) -> tauri::Result<()> {
 
 /// A download started: the window appears, but the keyboard stays with whatever has it.
 fn float_appear(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let Some(float) = app.get_webview_window("float") else { return Ok(()) };
-    if is_up(&float) {
+    if app.get_webview_window("float").is_some_and(|w| is_up(&w)) {
         return Ok(());
     }
-    place_float(&float)?;
-    let window = float.clone();
-    // On the window's own thread, so that nothing comes between showing it and giving the keyboard back.
-    float.run_on_main_thread(move || {
-        #[cfg(windows)]
-        let before = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-        let _ = bring_up(&window);
-        #[cfg(windows)]
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
-            if GetForegroundWindow() != before {
-                let _ = SetForegroundWindow(before);
-            }
-        }
-    })
+    open_small_window(
+        app,
+        "float",
+        ShowTarget {
+            center: false,
+            focus: false,
+            restore_focus: true,
+            always_on_top: None,
+            only_if_hidden: true,
+            is_float: true,
+        },
+        None,
+    );
+    Ok(())
 }
 
 #[tauri::command]
 fn float_hide(app: tauri::AppHandle) -> tauri::Result<()> {
-    app.get_webview_window("float").map_or(Ok(()), |float| put_away(&float))
+    withdraw_small_window(&app, "float");
+    Ok(())
 }
 
 /// Collapses to the strip or back, keeping the footer where it is so the button stays under the pointer.
@@ -179,33 +565,35 @@ fn quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-/// The windows that open on request, each with what to show: the link for Add download, the group for Review.
-const POPUPS: [&str; 7] = ["add", "connect", "review", "offer", "renew", "pick", "duplicate"];
-
 #[tauri::command]
-fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
-    let label = POPUPS.iter().find(|l| **l == label).ok_or("No such window.")?;
-    let window = app.get_webview_window(label).ok_or("The window is not available.")?;
-    // A browser offer is sent again as its details arrive; that must not take the keyboard back.
-    let was_open = is_up(&window);
-    if !was_open {
-        let _ = window.center();
+async fn popup_open(label: String, payload: Option<serde_json::Value>, app: tauri::AppHandle) -> Result<(), String> {
+    if !POPUPS.contains(&label.as_str()) {
+        return Err("No such window.".into());
     }
-    // What to show goes first, so the window never appears with what it showed last time.
-    app.emit_to(*label, "popup-open", payload.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())?;
-    bring_up(&window).map_err(|e| e.to_string())?;
-    if !was_open || *label != "offer" {
-        let _ = window.set_focus();
-    }
-    Ok(())
+    let was_open = app.get_webview_window(&label).is_some_and(|w| is_up(&w));
+    let focus = !was_open || label != "offer";
+    open_small_window_async(
+        app,
+        label,
+        ShowTarget {
+            center: true,
+            focus,
+            restore_focus: false,
+            always_on_top: None,
+            only_if_hidden: false,
+            is_float: false,
+        },
+        Some(payload.unwrap_or(serde_json::Value::Null)),
+    )
+    .await
 }
 
 #[tauri::command]
 fn popup_hide(label: String, app: tauri::AppHandle) -> tauri::Result<()> {
-    match POPUPS.contains(&label.as_str()).then(|| app.get_webview_window(&label)).flatten() {
-        Some(window) => put_away(&window),
-        None => Ok(()),
+    if POPUPS.contains(&label.as_str()) {
+        withdraw_small_window(&app, &label);
     }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,7 +660,8 @@ fn popup_fit(label: String, height: f64, app: tauri::AppHandle) -> tauri::Result
 
 #[tauri::command]
 fn done_hide(app: tauri::AppHandle) -> tauri::Result<()> {
-    app.get_webview_window("done").map_or(Ok(()), |done| put_away(&done))
+    withdraw_small_window(&app, "done");
+    Ok(())
 }
 
 /// Hands the finished file to whatever it is dropped on. Called while the button is still down.
@@ -327,7 +716,10 @@ fn start_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         match event.id.as_ref() {
             "show" => bring_forward(app),
             "float" => {
-                let _ = show_float(app);
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = show_float(&app).await;
+                });
             }
             "pause" => {
                 if let Some(engine) = engine {
@@ -503,50 +895,45 @@ fn listen_for_setup(app: &tauri::AppHandle) {
 /// The options window for a browser download: shown by the app itself, so it needs neither the main
 /// window nor its page, and a main window hidden in the tray stays hidden.
 fn show_offer(app: &tauri::AppHandle, view: Option<serde_json::Value>) {
-    let Some(window) = app.get_webview_window("offer") else {
-        // The browser's request can arrive before the windows are built, when it is what started the app.
-        let (app, view) = (app.clone(), view);
-        std::thread::spawn(move || {
-            for _ in 0..100 {
-                std::thread::sleep(Duration::from_millis(100));
-                if app.get_webview_window("offer").is_some() {
-                    return show_offer(&app, view);
-                }
-            }
-        });
-        return;
-    };
     let Some(view) = view else {
-        let _ = window.set_always_on_top(false);
-        let _ = put_away(&window);
+        withdraw_small_window(app, "offer");
         return;
     };
-    let was_open = is_up(&window);
-    if !was_open {
-        let _ = window.center();
-    }
-    // Its details first, so it never appears with those of the download before it.
-    let _ = app.emit_to("offer", "popup-open", view);
-    let _ = bring_up(&window);
-    if !was_open {
-        // Over the browser it was asked from, which has the keyboard.
-        let _ = window.set_always_on_top(true);
-        let _ = window.set_focus();
-    }
+    let was_open = app.get_webview_window("offer").is_some_and(|w| is_up(&w));
+    open_small_window(
+        app,
+        "offer",
+        ShowTarget {
+            center: true,
+            // Over the browser it was asked from when first opening, without re-stealing focus on metadata updates.
+            focus: !was_open,
+            restore_focus: false,
+            always_on_top: Some(true),
+            only_if_hidden: false,
+            is_float: false,
+        },
+        Some(view),
+    );
 }
 
-/// Shows a window the app decided to open, its content first. `again` shows one that is already up.
-fn show_prompt(window: &tauri::WebviewWindow, content: serde_json::Value, again: bool) {
-    let up = is_up(window);
-    if up && !again {
+/// Shows a popup window the app decided to open (`pick`, `duplicate`), its content first. `again` shows one that is already up.
+fn show_prompt(app: &tauri::AppHandle, label: &str, content: serde_json::Value, again: bool) {
+    if !again && app.get_webview_window(label).is_some_and(|w| is_up(&w)) {
         return;
     }
-    if !up {
-        let _ = window.center();
-    }
-    let _ = window.emit_to(window.label(), "popup-open", content);
-    let _ = bring_up(window);
-    let _ = window.set_focus();
+    open_small_window(
+        app,
+        label,
+        ShowTarget {
+            center: true,
+            focus: true,
+            restore_focus: false,
+            always_on_top: None,
+            only_if_hidden: !again,
+            is_float: false,
+        },
+        Some(content),
+    );
 }
 
 /// The global shortcuts and the sign-in entry, kept in step with `settings.json`.
@@ -632,25 +1019,27 @@ fn hotkeys_pause(on: bool, app: tauri::AppHandle) {
 #[cfg(windows)]
 fn shortcut(app: &tauri::AppHandle, which: usize) {
     let app = app.clone();
-    let handle = app.clone();
-    let _ = handle.run_on_main_thread(move || {
+    tauri::async_runtime::spawn(async move {
         if which == 0 {
-            match app.get_webview_window("add") {
-                // What is already being typed stays.
-                Some(add) if is_up(&add) => {
-                    let _ = add.set_focus();
-                }
-                _ => {
-                    let link = system::copied_link().map(serde_json::Value::String);
-                    let _ = popup_open("add".into(), link, app.clone());
+            if let Some(add) = app.get_webview_window("add") {
+                if is_up(&add) {
+                    let focus_win = add.clone();
+                    let _ = add.run_on_main_thread(move || {
+                        let _ = focus_win.set_focus();
+                    });
+                    return;
                 }
             }
+            let link = system::copied_link().map(serde_json::Value::String);
+            let _ = popup_open("add".into(), link, app).await;
         } else if let Some(float) = app.get_webview_window("float") {
             if is_up(&float) {
-                let _ = put_away(&float);
+                let _ = float_hide(app);
             } else {
-                let _ = place_float(&float).and_then(|_| bring_up(&float)).and_then(|_| float.set_focus());
+                let _ = show_float(&app).await;
             }
+        } else {
+            let _ = show_float(&app).await;
         }
     });
 }
@@ -719,40 +1108,60 @@ fn start_engine(app: &tauri::AppHandle) -> tauri::Result<()> {
                     let _ = float_appear(&handle);
                 }
                 Some(float::Cue::Hide) => {
-                    let _ = handle.get_webview_window("float").map(|float| put_away(&float));
+                    withdraw_small_window(&handle, "float");
                 }
                 None => {}
             }
             if announcing {
-                if let Some(done) = handle.get_webview_window("done") {
-                    if !is_up(&done) {
-                        let _ = done.center();
-                        let _ = bring_up(&done);
-                        let _ = done.set_focus();
-                    }
+                if !handle.get_webview_window("done").is_some_and(|done| is_up(&done)) {
+                    open_small_window(
+                        &handle,
+                        "done",
+                        ShowTarget {
+                            center: true,
+                            focus: true,
+                            restore_focus: false,
+                            always_on_top: None,
+                            only_if_hidden: true,
+                            is_float: false,
+                        },
+                        None,
+                    );
                 }
             }
             // A refused link asks for a new one where the person is, not in the main window.
             if engine.renewal_waiting() {
-                if let Some(renew) = handle.get_webview_window("renew") {
-                    if !is_up(&renew) {
-                        let _ = renew.center();
-                    }
-                    let _ = bring_up(&renew);
-                    let _ = renew.set_focus();
+                if let Some(renew) = handle.get_webview_window("renew").filter(|w| is_up(w)) {
+                    let show_renew = renew.clone();
+                    let _ = renew.run_on_main_thread(move || {
+                        let _ = bring_up(&show_renew);
+                        let _ = show_renew.set_focus();
+                    });
+                } else {
+                    open_small_window(
+                        &handle,
+                        "renew",
+                        ShowTarget {
+                            center: true,
+                            focus: true,
+                            restore_focus: false,
+                            always_on_top: None,
+                            only_if_hidden: false,
+                            is_float: false,
+                        },
+                        None,
+                    );
                 }
             }
             // What the browser sent that needs choosing, and repeats of what is already here.
-            if let Some(pick) = handle.get_webview_window("pick") {
-                if let Some(url) = engine.sheet_waiting() {
-                    show_prompt(&pick, serde_json::Value::String(url), true);
-                }
+            if let Some(url) = engine.sheet_waiting() {
+                show_prompt(&handle, "pick", serde_json::Value::String(url), true);
             }
-            if let Some(duplicate) = handle.get_webview_window("duplicate") {
-                let found = engine.duplicate_current();
-                if !found.is_null() && !is_up(&duplicate) {
-                    show_prompt(&duplicate, found, false);
-                }
+            let found = engine.duplicate_current();
+            if !found.is_null() {
+                show_prompt(&handle, "duplicate", found, false);
+            } else if small_windows().is_pending("duplicate") {
+                withdraw_small_window(&handle, "duplicate");
             }
             if rows != last {
                 last = rows;
@@ -781,7 +1190,7 @@ pub fn run() {
     let wake_event = instance.as_ref().map(|g| g.event).filter(|&h| h != 0);
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, hotkeys_pause])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, minimise, done_hide, drag_file, quit, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
         .setup(move |app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -803,13 +1212,8 @@ pub fn run() {
                 builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
             }
             let window = builder.build()?;
-            // Hidden until asked for, so that it has followed the downloads since the app started.
+            // Only `main` is built at startup; `float`, `done`, and `POPUPS` are built lazily on first open.
             if !demo {
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[1])?.build()?;
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[2])?.build()?;
-                for window in &app.config().app.windows[3..] {
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
-                }
                 start_tray(app.handle())?;
                 #[cfg(windows)]
                 listen_for_setup(app.handle());
@@ -942,5 +1346,123 @@ mod tests {
 
         let (custom, _) = instance_names(r"\\.\pipe\test-pipe");
         assert!(!custom.strip_prefix(r"Local\").unwrap().contains('\\'));
+    }
+
+    fn test_target(focus: bool) -> ShowTarget {
+        ShowTarget {
+            center: true,
+            focus,
+            restore_focus: !focus,
+            always_on_top: None,
+            only_if_hidden: false,
+            is_float: false,
+        }
+    }
+
+    #[test]
+    fn small_window_is_built_once_across_concurrent_requests() {
+        let windows = SmallWindows::default();
+        assert_eq!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://a"))),
+            OpenPlan::Build { gen: 1 }
+        );
+        // Second concurrent open for the same label must not build again.
+        assert_eq!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://b"))),
+            OpenPlan::Wait { gen: 1, schedule_timeout: false }
+        );
+        // Another label still builds independently.
+        assert_eq!(
+            windows.request_open("float", test_target(false), None),
+            OpenPlan::Build { gen: 1 }
+        );
+    }
+
+    #[test]
+    fn queued_content_keeps_newest_value_until_page_is_ready() {
+        let windows = SmallWindows::default();
+        assert!(matches!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://first"))),
+            OpenPlan::Build { .. }
+        ));
+        assert!(matches!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://second"))),
+            OpenPlan::Wait { .. }
+        ));
+        let gen = windows.finish_build("add", true).expect("show should still be pending");
+        assert!(matches!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://third"))),
+            OpenPlan::Wait { .. }
+        ));
+        assert_eq!(
+            windows.mark_ready("add"),
+            ReadyReply { pending: true, payload: serde_json::json!("https://third") }
+        );
+        // If another update arrives between popup_ready and first paint, deliver immediately while waiting for paint.
+        assert_eq!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://between"))),
+            OpenPlan::EmitAndWait { gen, schedule_timeout: false, emit_content: serde_json::json!("https://between") }
+        );
+        assert_eq!(windows.mark_painted("add"), Some(ShowTicket { gen, target: test_target(true) }));
+        // Once painted, subsequent opens deliver and show right away.
+        assert_eq!(
+            windows.request_open("add", test_target(true), Some(serde_json::json!("https://fourth"))),
+            OpenPlan::ShowReady {
+                emit_content: Some(serde_json::json!("https://fourth")),
+                ticket: ShowTicket { gen: gen + 1, target: test_target(true) },
+            }
+        );
+    }
+
+    #[test]
+    fn asking_again_and_again_does_not_put_off_the_fallback() {
+        let windows = SmallWindows::default();
+        windows.request_open("done", test_target(true), None);
+        let gen = windows.finish_build("done", true).expect("show pending");
+        // The engine's loop asks every 400 ms while the page has still said nothing.
+        for _ in 0..7 {
+            assert_eq!(windows.request_open("done", test_target(true), None), OpenPlan::Wait { gen, schedule_timeout: false });
+        }
+        assert!(windows.take_timeout_show("done", gen).is_some());
+    }
+
+    #[test]
+    fn a_window_withdrawn_just_before_it_is_shown_stays_away() {
+        let windows = SmallWindows::default();
+        windows.request_open("offer", test_target(true), None);
+        windows.finish_build("offer", true);
+        let ticket = windows.mark_painted("offer").expect("show pending");
+        assert!(windows.is_current("offer", ticket.gen));
+        windows.withdraw("offer");
+        assert!(!windows.is_current("offer", ticket.gen));
+        // Asked for again before its page finished loading, it needs a fallback of its own.
+        let again = SmallWindows::default();
+        again.request_open("offer", test_target(true), None);
+        again.finish_build("offer", true);
+        again.withdraw("offer");
+        assert!(matches!(again.request_open("offer", test_target(true), None), OpenPlan::Wait { schedule_timeout: true, .. }));
+    }
+
+    #[test]
+    fn withdrawn_offer_never_appears_during_build_or_after_timeout() {
+        let during_build = SmallWindows::default();
+        let OpenPlan::Build { gen: g1 } = during_build.request_open("offer", test_target(true), Some(serde_json::json!({"offer": 1}))) else {
+            panic!("expected Build");
+        };
+        during_build.withdraw("offer");
+        assert_eq!(during_build.finish_build("offer", true), None);
+        assert_eq!(during_build.mark_painted("offer"), None);
+        assert_eq!(during_build.take_timeout_show("offer", g1), None);
+
+        // Withdrawn after build while page is still loading: neither paint nor 3s fallback shows it.
+        let while_loading = SmallWindows::default();
+        let OpenPlan::Build { .. } = while_loading.request_open("offer", test_target(true), Some(serde_json::json!({"offer": 2}))) else {
+            panic!("expected Build");
+        };
+        let g2 = while_loading.finish_build("offer", true).expect("show pending");
+        while_loading.withdraw("offer");
+        assert_eq!(while_loading.mark_ready("offer"), ReadyReply { pending: false, payload: serde_json::Value::Null });
+        assert_eq!(while_loading.mark_painted("offer"), None);
+        assert_eq!(while_loading.take_timeout_show("offer", g2), None);
     }
 }

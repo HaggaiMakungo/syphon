@@ -47,11 +47,12 @@
   const copy = (text, done) => navigator.clipboard.writeText(text).then(() => note(done), e => note(String(e), true));
   function open() {
     note('');
-    call('extension').then(r => {
+    const p = call('extension').then(r => {
       part('folder').value = r.folder || 'Extension folder not found next to Syphon.';
       part('open').disabled = part('copy-folder').disabled = !r.folder;
     });
     part('close').focus();
+    return p;
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('button'), k = b?.dataset.c;
@@ -66,6 +67,5 @@
     if (k === 'close') away();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') away(); });
-  window.__TAURI__.event.listen('popup-open', open);
-  open();
+  window.syphonPopupReady(open, { fit: true, onEmpty: open });
 </script>

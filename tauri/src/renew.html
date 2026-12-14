@@ -119,6 +119,7 @@
     part('body').innerHTML = body + (note ? `<div class="note" style="margin-top:10px">${esc(note)}</div>` : '');
     part('dock').innerHTML = dock;
     if (part('url')) { part('url').value = typed; part('url').focus(); }
+    window.syphonWindowPainted?.(true);
   }
 
   let asking = false;

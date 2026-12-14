@@ -91,7 +91,5 @@
     else if (e.key === 'Enter' && e.target.matches('input[type=text]')) { e.preventDefault(); finish(false); }
   });
   window.__TAURI__.window.getCurrentWindow().onCloseRequested(() => cancel());
-  listen('popup-open', e => show(e.payload));
-  // It may have loaded after the offer was made.
-  call('offer-current').then(show, () => {});
+  window.syphonPopupReady(show, { fit: true, onEmpty: () => call('offer-current').then(show, () => {}) });
 </script>

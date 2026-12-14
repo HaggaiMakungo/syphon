@@ -81,6 +81,7 @@
     field('path').textContent = info.path; field('path').title = info.path;
     field('error').textContent = '';
     $('[data-copy] span').textContent = 'Copy file path';
+    window.syphonWindowPainted?.();
   }
 
   const poll = () => call('completion').then(render).catch(fail).finally(() => setTimeout(poll, 400));

@@ -102,6 +102,6 @@
       }, error => { if (mine === turn) part('vstatus').textContent = String(error); }).finally(() => { b.disabled = false; b.textContent = 'Inspect qualities'; });
     }
   });
-  window.__TAURI__.event.listen('popup-open', e => open(e.payload));
   open('');
+  window.syphonPopupReady(open, { fit: true });
 </script>

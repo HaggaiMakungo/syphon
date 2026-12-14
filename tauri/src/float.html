@@ -307,6 +307,7 @@ async function refresh() {
     totals.push(view.rows.reduce((a, r) => a + (r.kind === 'active' ? r.history.at(-1) : 0), 0));
     if (totals.length > SAMPLES) totals.shift();
     draw();
+    window.syphonWindowPainted?.();
     const done = view.newlyFinished.at(-1);
     if (done) toast(`Finished ${done.name}`, 'Open', () => tell('open', { task: done.id, what: 'file' }));
   } catch { /* The engine is starting or closing; the next tick asks again. */ }

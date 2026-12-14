@@ -136,7 +136,5 @@
     let m; try { m = JSON.parse(e.payload); } catch { return; }
     if (m.event === 'sheet-status') status(m.text);
   });
-  window.__TAURI__.event.listen('popup-open', e => open(e.payload));
-  // The browser may have asked for this before the window had loaded.
-  call('sheet-current').then(open).catch(() => {});
+  window.syphonPopupReady(open, { onEmpty: () => call('sheet-current').then(open).catch(() => {}) });
 </script>

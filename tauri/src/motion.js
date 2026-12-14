@@ -51,4 +51,29 @@
   for (const kind of ['focus', 'pointermove', 'keydown']) addEventListener(kind, () => {
     if (root.classList.contains('gone') && performance.now() - left > 600) go(false);
   });
+
+  // Signals the backend once listeners are attached (receiving any queued payload) and once painted.
+  let painted = false;
+  window.syphonWindowPainted = (fitAfter = false) => {
+    if (painted) return;
+    painted = true;
+    const send = () => requestAnimationFrame(() => requestAnimationFrame(() =>
+      window.__TAURI__.core.invoke('popup_painted', { label: win.label }).catch(() => {})));
+    if (fitAfter && typeof window.__syphonAfterFit === 'function') {
+      Promise.race([window.__syphonAfterFit(), new Promise(done => setTimeout(done, 250))]).then(send, send);
+    } else {
+      send();
+    }
+  };
+  window.syphonPopupReady = (onOpen, options = {}) => {
+    const { invoke } = window.__TAURI__.core;
+    const sendPaint = () => window.syphonWindowPainted(!!options.fit);
+    window.__TAURI__.event.listen('popup-open', e => onOpen(e.payload)).then(() =>
+      invoke('popup_ready', { label: win.label }).then(async res => {
+        if (res?.pending) await onOpen(res.payload);
+        else if (options.onEmpty) await options.onEmpty();
+        sendPaint();
+      }).catch(() => sendPaint())
+    );
+  };
 })();

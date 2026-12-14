@@ -4,7 +4,7 @@ window.popupFit = (label, selector = '.scroll') => {
   const { invoke } = window.__TAURI__.core;
   const box = document.querySelector('.box');
   const scroller = box.querySelector(selector);
-  let queued = 0, last = 0;
+  let queued = 0, last = 0, fitWaiters = [];
 
   const measure = () => {
     if (!scroller) return Math.ceil(box.getBoundingClientRect().height);
@@ -20,17 +20,19 @@ window.popupFit = (label, selector = '.scroll') => {
     return Math.ceil(around + gaps + well + inner);
   };
 
+  const settle = () => { const list = fitWaiters; fitWaiters = []; list.forEach(done => done()); };
   const run = force => {
     const height = measure();
-    if (!force && height === last) return;
+    if (!force && height === last) return settle();
     last = height;
-    invoke('popup_fit', { label, height }).catch(() => {});
+    invoke('popup_fit', { label, height }).catch(() => {}).finally(settle);
   };
 
   const ask = force => {
     cancelAnimationFrame(queued);
     queued = requestAnimationFrame(() => run(force));
   };
+  window.__syphonAfterFit = () => new Promise(done => { fitWaiters.push(done); ask(true); });
 
   const ro = new ResizeObserver(() => ask(false));
   ro.observe(box);
