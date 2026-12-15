@@ -92,3 +92,5 @@ ul.small { list-style: none; margin: 0; padding: 0; display: grid; grid-template
 ul.small b { display: block; font: 600 17px Zalando, sans-serif; margin-bottom: 4px; }
 ul.small span { color: var(--muted); font-size: 15px; }
 @media (max-width: 860px) { .changes, ul.small { grid-template-columns: 1fr; } }
+
+.app.float { aspect-ratio: 470 / 300; width: min(100%, 560px); justify-self: center; border-radius: 26px; overflow: visible; box-shadow: none; filter: drop-shadow(0 30px 50px #000b); }
