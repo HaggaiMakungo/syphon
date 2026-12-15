@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-coordinator"
-version = "0.2.0-beta.1"
+version = "0.2.0-beta.2"
 dependencies = [
  "chrono",
  "fs4",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-engine"
-version = "0.2.0-beta.1"
+version = "0.2.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-host"
-version = "0.2.0-beta.1"
+version = "0.2.0-beta.2"
 dependencies = [
  "hex",
  "serde",

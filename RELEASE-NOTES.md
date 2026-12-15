@@ -1,16 +1,58 @@
-# Next release (0.2.0-beta.2, not released yet)
+# Syphon 0.2.0-beta.2
 
-Draft notes for the next Tauri release. Move them to the release page when it is published.
+Pre-release for Windows x64. Draft: fill in COMMIT once the cloud build has run, then copy this to the release page.
+
+This version adds updates inside Syphon. After you install it, you won't need to download the next version by hand.
 
 ## What changed
 
-- **Updates inside Syphon.** Syphon checks for a newer version at startup and every 12 hours. When it finds one, it asks first. **Update now** downloads the installer in the background, checks its size, checksum and signature, then closes Syphon, installs the new version and opens it again. **Skip this version** and **Remind me later** work as they did in Beta 20, and Settings has **Check for updates now** and a switch to turn the check off.
-- If downloads are running, Syphon asks before installing. They are paused and can be resumed after the update.
+- **Syphon checks for updates.** It looks for a newer version 20 seconds after it starts, then every 12 hours. When it finds one, it asks first.
+- **Update now** downloads the installer in the background. Syphon installs it only if its size, checksum and signature all match what we published. Then Syphon closes, installs the new version in the same folder and opens again.
+- **Skip this version** stops Syphon offering that version again. **Remind me later** hides it until the next check.
+- **If downloads are running,** Syphon asks before installing. They are paused and can be resumed when Syphon opens again.
+- **Settings has an Updates group** with **Check for updates now** and a switch to turn the check off. It uses the same setting as Beta 20.
+
+## Install
+
+1. Download `Syphon-Setup-0.2.0-beta.2-win-x64.exe` from this release.
+2. Run it. A normal install needs no administrator approval. It installs over 0.2.0-beta.1 and keeps your downloads and settings.
+3. If Beta 20 is installed, leave **Uninstall the older version afterwards** ticked to remove it. Your downloads and settings are kept either way.
+
+0.2.0-beta.1 can't update itself, so install this version by hand. Beta 20 may offer it as an update. We haven't tested that route yet, so downloading the installer yourself is safer.
+
+Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If it is missing, setup downloads it, so you need an internet connection.
+
+## Browser extension
+
+The extension hasn't changed since 0.2.0-beta.1. If you loaded it then, you don't need to do anything.
+
+If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. Setup can open that folder for you at the end. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.2.zip`. It is not in the browser stores yet.
 
 ## Known limits
 
-- **0.2.0-beta.1 needs one manual update.** It has no update check, so install this version yourself. Updates work from this version on.
-- **Untested route.** The update has been tested in automated tests. A full update from one installed version to the next hasn't been tried yet.
+- **Updating hasn't been tried end to end.** The update check, download and checks passed automated tests. No installed copy has updated itself yet, because this is the first version that can. The first real update will be from this version to the next.
+- **Self-signed installer.** GitHub Actions built it from commit `COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, at display scaling above 100%, on a PC without WebView2, or as an update started from Beta 20.
+- **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
+
+## Files in this release
+
+| File | What it is |
+|---|---|
+| `Syphon-Setup-0.2.0-beta.2-win-x64.exe` | The installer. This is the only file you need. |
+| `Syphon-Setup-0.2.0-beta.2-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
+| `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
+| `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
+| `Syphon-0.2.0-beta.2-source.zip` | Syphon's source code at commit `COMMIT`. |
+| `Syphon-Extension-for-0.2.0-beta.2.zip` | The browser extension, for loading by hand. |
+| `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
+| `Syphon-yt-dlp-2026.11.23-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
+| `THIRD-PARTY-NOTICES.md`, `LICENSE.txt` | Licences. |
+| `SHA256SUMS.txt` | SHA-256 checksums of every other file. |
+
+The native source behind yt-dlp's Python runtime (CPython, PyInstaller's bootloader, curl and the other compiled packages) hasn't changed since Beta 20. It is published with that release as [`Syphon-native-source-and-build-materials.zip`](https://github.com/HaggaiMakungo/syphon/releases/download/v0.1.0-beta.20/Syphon-native-source-and-build-materials.zip), SHA-256 `86e3a2e4835c215b8bffe5cf9f291a63b7adb9c9e65b55458e5f6ba84ab77415`.
+
+You only need the source files to rebuild Syphon or its tools. Syphon's own code is MIT licensed. The bundled tools keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
 
 ---
 
