@@ -1,4 +1,5 @@
 !define SYPHON_EXTENSION_ID "laaoobnmccepjhohelgolfeknepaeieb"
+!define SYPHON_ALLOWED_ORIGINS '"chrome-extension://laaoobnmccepjhohelgolfeknepaeieb/"'
 
 ; Writes UTF-8 (no BOM) text from $1 to file path $2.
 !macro SYPHON_WRITE_UTF8
@@ -40,11 +41,11 @@
   CreateDirectory "$INSTDIR\host"
   ${WordReplace} "$INSTDIR" "\" "\\" "+" $0
 
-  StrCpy $1 '{"desktopPath":"$0\\${MAINBINARYNAME}.exe","allowedOrigins":["chrome-extension://${SYPHON_EXTENSION_ID}/"]}'
+  StrCpy $1 '{"desktopPath":"$0\\${MAINBINARYNAME}.exe","allowedOrigins":[${SYPHON_ALLOWED_ORIGINS}]}'
   StrCpy $2 "$INSTDIR\host\host-settings.json"
   !insertmacro SYPHON_WRITE_UTF8
 
-  StrCpy $1 '{"name":"com.syphon.downloads","description":"Syphon browser connection","path":"$0\\host\\syphon-host.exe","type":"stdio","allowed_origins":["chrome-extension://${SYPHON_EXTENSION_ID}/"]}'
+  StrCpy $1 '{"name":"com.syphon.downloads","description":"Syphon browser connection","path":"$0\\host\\syphon-host.exe","type":"stdio","allowed_origins":[${SYPHON_ALLOWED_ORIGINS}]}'
   StrCpy $2 "$INSTDIR\host\com.syphon.downloads.json"
   !insertmacro SYPHON_WRITE_UTF8
 

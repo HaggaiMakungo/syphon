@@ -16,7 +16,7 @@ async function popup(initial = {}, nativeReply, options = {}) {
   const dom = new JSDOM(await code("popup.html"), { url: "https://extension.test/", runScripts: "outside-only" });
   const { window } = dom, state = structuredClone(initial), native = [], permissions = [], badges = [];
   const api = {
-    runtime: { id: "fixture", sendMessage: async () => ({ ok: !options.failSettings }), sendNativeMessage: async (_, request) => {
+    runtime: { id: "fixture", getManifest: () => ({ version: options.version ?? "0.9.0" }), sendMessage: async () => ({ ok: !options.failSettings }), sendNativeMessage: async (_, request) => {
       native.push(request);
       return nativeReply ? nativeReply(request, state) : { version: 1, requestId: request.requestId, status: "accepted", message: "Added to Syphon." };
     } },
@@ -33,6 +33,17 @@ async function popup(initial = {}, nativeReply, options = {}) {
   return { dom, window, state, native, permissions, badges, $: id => window.document.getElementById(id) };
 }
 const saved = (status = "accepted", message = "Added to Syphon.") => ({ request: { version: 1, action: "status", requestId: "saved-id" }, response: { status, message } });
+
+test("The popup shows the version from the manifest and how to connect the app", async () => {
+  const p = await popup({}, undefined, { version: "7.4.1" });
+  try {
+    assert.equal(p.$("extension-version").closest("p").textContent, "Version 7.4.1");
+    const help = [...p.window.document.querySelectorAll("#connection-details details")].find(d => d.querySelector("summary").textContent === "Connect or reconnect the app");
+    assert.equal(help.querySelector("p").textContent, "Install Syphon from haggaimakungo.github.io/syphon, with Browser integration turned on in Syphon Setup. Then choose Check connection.");
+  } finally {
+    p.dom.window.close();
+  }
+});
 
 test("Find media lists embedded players and routes player actions through the active tab", async () => {
   const p = await popup({detectVideos: true});

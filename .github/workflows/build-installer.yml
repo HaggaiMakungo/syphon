@@ -243,6 +243,10 @@ jobs:
           }
           if ($failed) { throw "Tests failed in: $($failed -join ', ')" }
 
+      - name: Check which browser extensions the installer lets in
+        shell: pwsh
+        run: ./packaging/test-extension-origins.ps1
+
       - name: Build unsigned NSIS installer
         shell: pwsh
         run: |

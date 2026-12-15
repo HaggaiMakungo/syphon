@@ -374,7 +374,7 @@ test("popup requests optional permissions on selection and persists feature swit
   let granted = true;
   window.SIGNIN_PERMISSION = { permissions: ["cookies"], origins: ["http://*/*", "https://*/*"] };
   window.VIDEO_PERMISSION = { permissions: ["scripting"], origins: ["http://*/*", "https://*/*"] };
-  window.chrome = { runtime: { id: "fixture", sendMessage: async () => ({ ok: true }) },
+  window.chrome = { runtime: { id: "fixture", getManifest: () => ({ version: "0.9.0" }), sendMessage: async () => ({ ok: true }) },
     storage: { local: { get: async () => state, set: async values => Object.assign(state, values) } },
     permissions: { contains: async () => true, request: async permission => { requests.push(permission); return granted; } } };
   try {

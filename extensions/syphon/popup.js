@@ -17,6 +17,7 @@ const connectionDescription = document.getElementById("connection-description");
 const connectionMeter = document.getElementById("connection-meter");
 const connectionResult = document.getElementById("connection-result");
 document.getElementById("extension-id").textContent = `Extension ID: ${chrome.runtime.id}`;
+document.getElementById("extension-version").textContent = chrome.runtime.getManifest().version;
 const probeButton = document.getElementById('check-connection');
 const tabButtons = [...document.querySelectorAll('.tabs [role=tab]')];
 function selectTab(tab) {

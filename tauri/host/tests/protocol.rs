@@ -121,3 +121,14 @@ fn browser_context_rules() {
     let parent = ok.replace(r#""domain":"files.example.com""#, r#""domain":".example.com","hostOnly":false"#);
     validate(&req(&parent)).unwrap();
 }
+
+#[test]
+fn every_listed_extension_may_connect_and_no_other() {
+    let allowed = vec!["chrome-extension://laaoobnmccepjhohelgolfeknepaeieb/".to_string(), "chrome-extension://abcdefghijklmnopabcdefghijklmnop/".to_string()];
+    assert!(origin_allowed(&allowed, Some("chrome-extension://laaoobnmccepjhohelgolfeknepaeieb/")));
+    assert!(origin_allowed(&allowed, Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop/")));
+    assert!(!origin_allowed(&allowed, Some("chrome-extension://pppppppppppppppppppppppppppppppp/")));
+    assert!(!origin_allowed(&allowed, Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop")));
+    assert!(!origin_allowed(&allowed, None));
+    assert!(!origin_allowed(&[], Some("chrome-extension://laaoobnmccepjhohelgolfeknepaeieb/")));
+}

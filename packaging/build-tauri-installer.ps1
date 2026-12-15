@@ -32,18 +32,15 @@ if (-not $InstalledFilesJson) {
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
-# Compute extension ID from extensions/syphon/manifest.json key and write NSIS define.
-$manifest = Get-Content -LiteralPath (Join-Path $repoRoot 'extensions\syphon\manifest.json') -Raw | ConvertFrom-Json
-$sha = [System.Security.Cryptography.SHA256]::Create()
-try {
-    $hash = $sha.ComputeHash([Convert]::FromBase64String($manifest.key))
-} finally {
-    $sha.Dispose()
-}
-$extId = -join ($hash[0..15] | ForEach-Object { [char](97 + ($_ -shr 4)); [char](97 + ($_ -band 15)) })
+# Work out which extensions may connect (the unpacked one, plus any store copies in
+# extensions/store-ids.json) and write the NSIS defines.
+. (Join-Path $PSScriptRoot 'extension-origins.ps1')
+$extId = Get-SyphonUnpackedExtensionId $repoRoot
+$allowedOrigins = Get-SyphonAllowedOrigins $repoRoot
 $hooksPath = Join-Path $srcTauri 'windows\hooks.nsh'
 $hooksText = [IO.File]::ReadAllText($hooksPath)
 $updatedHooks = [regex]::Replace($hooksText, '!define SYPHON_EXTENSION_ID "[^"]+"', "!define SYPHON_EXTENSION_ID `"$extId`"")
+$updatedHooks = [regex]::Replace($updatedHooks, "!define SYPHON_ALLOWED_ORIGINS '[^']+'", { param($m) "!define SYPHON_ALLOWED_ORIGINS '$allowedOrigins'" })
 if ($updatedHooks -ne $hooksText) {
     [IO.File]::WriteAllText($hooksPath, $updatedHooks, (New-Object System.Text.UTF8Encoding($false)))
 }

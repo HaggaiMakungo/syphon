@@ -62,7 +62,7 @@ fn handoff(request_id: &mut Option<Uuid>) -> Result<Option<BrowserReply>, Failur
     let settings_text = std::fs::read_to_string(exe_dir.join("host-settings.json")).map_err(|_| Failure::Invalid("Syphon browser connection is not configured.".into()))?;
     let settings: HostSettings = serde_json::from_str(&settings_text).map_err(|_| Failure::Other("JsonException:80131500".into()))?;
     let origin = std::env::args().nth(1);
-    if !origin.as_ref().is_some_and(|o| settings.allowed_origins.iter().any(|a| a == o)) {
+    if !origin_allowed(&settings.allowed_origins, origin.as_deref()) {
         return Err(Failure::Invalid("This browser extension is not allowed to connect to Syphon.".into()));
     }
 

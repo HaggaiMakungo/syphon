@@ -10,6 +10,11 @@ use uuid::Uuid;
 pub const HOST_NAME: &str = "com.syphon.downloads";
 pub const MAXIMUM_FRAME_BYTES: usize = 16384;
 
+/// The browser names the calling extension; only the ones Setup listed may connect.
+pub fn origin_allowed(allowed: &[String], origin: Option<&str>) -> bool {
+    origin.is_some_and(|o| allowed.iter().any(|a| a == o))
+}
+
 /// A request the extension is not allowed to make. The message is safe to show.
 #[derive(Debug)]
 pub struct InvalidData(pub String);

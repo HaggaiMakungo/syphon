@@ -1,6 +1,6 @@
 (() => {
   if (chrome.extension?.inIncognitoContext) return;
-  const controllerVersion='0.8.5';
+  const controllerVersion='0.9.0';
   if(globalThis.syphonVideoController?.version===controllerVersion)return;
   try{globalThis.syphonVideoController?.stop?.();}catch{}
   for(const host of document.querySelectorAll('[data-syphon-video-button],[data-syphon-page-videos]'))host.remove();
