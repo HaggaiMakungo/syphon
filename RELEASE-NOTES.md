@@ -1,6 +1,6 @@
 # Syphon 0.2.0-beta.2
 
-Pre-release for Windows x64. Draft: fill in COMMIT once the cloud build has run, then copy this to the release page.
+Pre-release for Windows x64.
 
 This version adds updates inside Syphon. After you install it, you won't need to download the next version by hand.
 
@@ -31,7 +31,7 @@ If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`,
 ## Known limits
 
 - **Updating hasn't been tried end to end.** The update check, download and checks passed automated tests. No installed copy has updated itself yet, because this is the first version that can. The first real update will be from this version to the next.
-- **Self-signed installer.** GitHub Actions built it from commit `COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Self-signed installer.** GitHub Actions built it from commit `2efd04c`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
 - **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, at display scaling above 100%, on a PC without WebView2, or as an update started from Beta 20.
 - **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
 
@@ -43,7 +43,7 @@ If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`,
 | `Syphon-Setup-0.2.0-beta.2-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
 | `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
 | `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
-| `Syphon-0.2.0-beta.2-source.zip` | Syphon's source code at commit `COMMIT`. |
+| `Syphon-0.2.0-beta.2-source.zip` | Syphon's source code at commit `2efd04c`. |
 | `Syphon-Extension-for-0.2.0-beta.2.zip` | The browser extension, for loading by hand. |
 | `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
 | `Syphon-yt-dlp-2026.11.23-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |

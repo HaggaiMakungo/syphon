@@ -32,7 +32,8 @@ if (-not $publicKey) { throw 'tauri/src-tauri/updater.pub is empty, so no copy o
 $password = if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD } else { '' }
 Push-Location (Join-Path $repoRoot 'tauri')
 try {
-    & npx tauri signer sign -f $KeyPath -p $password $file.FullName | Out-Null
+    # One argument, so an empty password survives Windows PowerShell 5.1, which drops empty arguments.
+    & npx tauri signer sign -f $KeyPath "--password=$password" --app-version $version $file.FullName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Signing the installer failed.' }
 } finally {
     Pop-Location
@@ -45,7 +46,7 @@ $keyId = {
     $line = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) -split "`n")[1].Trim()
     [BitConverter]::ToString([Convert]::FromBase64String($line), 2, 8)
 }
-if ((& $keyId $signature) -ne (& $keyId $publicKey)) { throw 'This key is not the one in updater.pub. Installed copies would refuse the update.' }
+if ((& $keyId $signature) -ne (& $keyId $publicKey)) { Remove-Item -LiteralPath "$($file.FullName).sig"; throw 'This key is not the one in updater.pub. Installed copies would refuse the update.' }
 
 $feed = [ordered]@{
     version   = $version
