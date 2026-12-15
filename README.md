@@ -6,7 +6,7 @@
 
 Paste a link, or send it from Chrome or Edge. Syphon downloads it, sorts it into the right folder and keeps going if your connection drops.
 
-**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.1](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.1) · Windows 10 and 11, x64
+**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.2](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.2) · Windows 10 and 11, x64
 
 The current version is a pre-release. It has been tested on the developer's PC but not yet on a clean Windows install. Beta 20, the last version of the older C# app, stays on its [release page](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20).
 
@@ -47,7 +47,7 @@ The installer includes FFmpeg, FFprobe and yt-dlp, so you don't need to install 
 
 - **Resuming depends on the site.** A download continues where it stopped only if the server supports it. Otherwise Syphon has to start it again.
 - **Some videos can't be downloaded.** Syphon doesn't get around DRM, and it can't save private or members-only videos or record live streams. Supported sites vary.
-- **Updates start with the next version.** 0.2.0-beta.1 doesn't look for newer versions, so install the next one yourself from the [releases page](https://github.com/HaggaiMakungo/syphon/releases). After that, Syphon checks for updates at startup and every 12 hours, and installs one only when you choose **Update now**. You can turn the check off in Settings.
+- **0.2.0-beta.1 can't update itself.** If you have it, install 0.2.0-beta.2 yourself from the [releases page](https://github.com/HaggaiMakungo/syphon/releases). From 0.2.0-beta.2 on, Syphon checks for updates at startup and every 12 hours, and installs one only when you choose **Update now**. You can turn the check off in Settings.
 - **Your list is stored on your PC.** Download links and history live in `%LOCALAPPDATA%\Syphon\tasks.db`. Links can contain access tokens, so treat that file as private.
 - **A checksum shows what you downloaded.** It proves the file came from the publisher only if you compare it with a checksum you trust.
 
