@@ -94,3 +94,13 @@ ul.small span { color: var(--muted); font-size: 15px; }
 @media (max-width: 860px) { .changes, ul.small { grid-template-columns: 1fr; } }
 
 .app.float { aspect-ratio: 470 / 300; width: min(100%, 560px); justify-self: center; border-radius: 26px; overflow: visible; box-shadow: none; filter: drop-shadow(0 30px 50px #000b); }
+
+/* The floating window, live. */
+.showcase { margin: 0; justify-self: center; width: min(100%, 560px); display: grid; gap: 16px; }
+.showcase .app.float { width: 100%; }
+.app.float iframe.live { position: absolute; left: 0; top: 0; width: 470px; height: 300px; border: 0; color-scheme: dark; background: transparent;
+  transform-origin: 0 0; scale: var(--k, 1); opacity: 0; transition: opacity .45s ease; }
+.app.float.running iframe.live:not(.out) { opacity: 1; }
+.app.float.running img { visibility: hidden; }
+.app.float.compact iframe.live { height: 120px; translate: 0 calc(180px * var(--k, 1)); }
+.showcase figcaption { color: var(--muted); font-size: 13px; text-align: center; }

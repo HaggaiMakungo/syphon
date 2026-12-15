@@ -29,8 +29,39 @@
       </div>
       <p class="meta">Version 0.2.0-beta.1 · 76 MB · Windows 10 and 11</p>
     </div>
-    <div class="app float"><img src="assets/syphon-floating.png" width="470" height="300" alt="Syphon's floating window: four downloads on the left, and the speed graph for the selected one, 8.1 MB/s, on the right."></div>
+    <figure class="showcase">
+      <div class="app float"><img src="assets/syphon-floating.png" width="470" height="300" alt="Syphon's floating window: four downloads on the left, and the speed graph for the selected one, 8.1 MB/s, on the right."></div>
+      <figcaption hidden>The floating window, running with sample downloads. Select a download to see its buttons.</figcaption>
+    </figure>
   </section>
+<script>
+// The floating window itself, fed with made-up downloads. The still picture stays for reduced motion and without scripts.
+(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.querySelector('.app.float'), cap = document.querySelector('.showcase figcaption');
+  const frame = document.createElement('iframe');
+  frame.title = "Syphon's floating window with sample downloads";
+  frame.tabIndex = -1;
+  frame.src = 'assets/demo/float.html';
+  frame.className = 'live';
+  let busy = false;
+  frame.addEventListener('load', () => { box.classList.add('running'); frame.classList.remove('out'); busy = false; });
+  box.append(frame);
+  cap.hidden = false;
+  const fit = () => box.style.setProperty('--k', box.clientWidth / 470);
+  new ResizeObserver(fit).observe(box); fit();
+  addEventListener('message', e => {
+    if (e.source !== frame.contentWindow || !e.data?.syphon) return;
+    const m = e.data;
+    if (m.syphon === 'compact') box.classList.toggle('compact', m.compact);
+    if ((m.syphon === 'restart' || m.syphon === 'close') && !busy) {
+      busy = true;
+      frame.classList.add('out');
+      setTimeout(() => { box.classList.remove('compact'); frame.contentWindow.location.reload(); }, m.syphon === 'close' ? 1400 : 450);
+    }
+  });
+})();
+</script>
 
   <section class="changes" id="features" aria-label="Features">
     <article class="raised"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M7.5 9.5c3-1 6.5-.7 9 .8M8 13c2.5-.7 5.3-.4 7.4.7M8.6 16.2c2-.5 4-.3 5.6.5"/></svg></span><h2>Spotify playlists, saved as MP3s</h2><p>Paste a Spotify track or playlist. Syphon finds each song on YouTube, shows you the matches to check, and saves MP3s with the cover art and tags filled in.</p></article>
