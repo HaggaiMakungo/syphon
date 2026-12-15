@@ -52,6 +52,29 @@ pwsh -File packaging/self-sign-installer.ps1 `
   -OutputDirectory artifacts/tauri-installer-0.2.0-beta.1-signed
 ```
 
+### Update signing (`0.2.0-beta.2+`)
+
+From 0.2.0-beta.2, Syphon checks `https://haggaimakungo.github.io/syphon/updates/latest.json` at startup and every 12 hours. It installs an update only if the installer's size, SHA-256 and update signature all match that file, and only if the installer comes from this repository's releases.
+
+The update key is separate from the Authenticode certificate. Its public half is `tauri/src-tauri/updater.pub`; while that file is empty, Syphon never offers an update. The maintainer creates the key once and keeps the private half and its password out of the repository, with a backup. Without that key, installed copies can't be updated any more.
+
+```powershell
+cd tauri
+npx tauri signer generate -w "$env:USERPROFILE\.syphon\updater.key"
+```
+
+Put the printed public key in `tauri/src-tauri/updater.pub` before building the release.
+
+Sign the installer exactly as it will be published, so after self-signing, because that changes the file:
+
+```powershell
+./packaging/sign-update.ps1 -Installer artifacts/<signed-folder>/Syphon-Setup-<version>-win-x64.exe -KeyPath "$env:USERPROFILE\.syphon\updater.key"
+```
+
+It refuses an installer whose version differs from `tauri.conf.json`, and a key that doesn't match `updater.pub`. It writes `<installer>.sig` and `latest.json` next to the installer. After the release and its installer are public, put `latest.json` at `updates/latest.json` on the `gh-pages` branch. Publishing it earlier would offer a file that can't be downloaded yet.
+
+During an update, Syphon starts the downloaded installer with `/S /UPDATE /NS /R /ARGS --open|--background /CurrentUser|/AllUsers /D=<install folder>` and quits. Setup waits up to 30 seconds for Syphon to close, installs over the same folder without new shortcuts, and opens Syphon again.
+
 ### Cloud build workflow (`build-installer.yml`)
 
 To build the unsigned installer cleanly on GitHub-hosted `windows-2025` runners, trigger **Build unsigned installer** (`.github/workflows/build-installer.yml`) manually via **Actions → Run workflow** on the target commit.

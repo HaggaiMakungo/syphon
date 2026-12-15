@@ -1,3 +1,19 @@
+# Next release (0.2.0-beta.2, not released yet)
+
+Draft notes for the next Tauri release. Move them to the release page when it is published.
+
+## What changed
+
+- **Updates inside Syphon.** Syphon checks for a newer version at startup and every 12 hours. When it finds one, it asks first. **Update now** downloads the installer in the background, checks its size, checksum and signature, then closes Syphon, installs the new version and opens it again. **Skip this version** and **Remind me later** work as they did in Beta 20, and Settings has **Check for updates now** and a switch to turn the check off.
+- If downloads are running, Syphon asks before installing. They are paused and can be resumed after the update.
+
+## Known limits
+
+- **0.2.0-beta.1 needs one manual update.** It has no update check, so install this version yourself. Updates work from this version on.
+- **Untested route.** The update has been tested in automated tests. A full update from one installed version to the next hasn't been tried yet.
+
+---
+
 # Syphon 0.1.0-beta.20 — your loading program
 
 Released 28 October 2026 · Windows x64.

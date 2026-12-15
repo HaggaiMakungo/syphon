@@ -25,6 +25,10 @@ pub struct Settings {
     pub close: String,
     /// A window pops up when a download finishes.
     pub completion: bool,
+    /// Looks for a newer Syphon at startup and every 12 hours.
+    pub updates: bool,
+    /// The version the person chose not to be offered again.
+    pub skipped: Option<String>,
 }
 
 fn read(path: &Path) -> Map<String, Value> {
@@ -60,6 +64,8 @@ impl Settings {
             close: all.get("CloseAction").and_then(Value::as_str).filter(|c| CLOSE.contains(c))
                 .unwrap_or(if all.get("MinimizeToTray") == Some(&json!(true)) { "tray" } else { "ask" }).into(),
             completion: all.get("ShowCompletionDialogs") != Some(&json!(false)),
+            updates: all.get("CheckForUpdates") != Some(&json!(false)),
+            skipped: all.get("SkippedRelease").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(String::from),
         }
     }
 
@@ -88,6 +94,7 @@ pub fn entry(name: &str, value: &Value) -> Result<(&'static str, Value), String>
         "single" => ("PreferSingleConnection", json!(value == &json!(true))),
         "completion" => ("ShowCompletionDialogs", json!(value == &json!(true))),
         "tray" => ("MinimizeToTray", json!(value == &json!(true))),
+        "updates" => ("CheckForUpdates", json!(value == &json!(true))),
         "close" => ("CloseAction", json!(value.as_str().filter(|c| CLOSE.contains(c)).unwrap_or("ask"))),
         "connections" => ("MaximumConnectionsPerFile", json!(whole()?.clamp(1, 16))),
         "concurrent" => ("MaximumConcurrentDownloads", json!(whole()?.clamp(1, 8))),

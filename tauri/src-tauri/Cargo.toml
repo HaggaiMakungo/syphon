@@ -17,13 +17,17 @@ tauri = { version = "2", features = ["tray-icon"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 syphon-coordinator = { path = "../core" }
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "macros"] }
 tokio-util = "0.7"
 base64 = "0.22"
 rfd = "0.17"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4.38", default-features = false, features = ["clock"] }
+minisign-verify = "0.3.2"
+semver = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Input_KeyboardAndMouse"] }

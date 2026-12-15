@@ -271,6 +271,11 @@ pub fn run() {
 
     // Asked to be silent, or with nothing to draw the screens with: the stock installer does it all.
     if let Some(payload) = payload.as_ref().filter(|_| flag("/S") || tauri::webview_version().is_err()) {
+        // Syphon started this update and is quitting: the installer would refuse to replace it while it runs.
+        if flag("/S") && flag("/UPDATE") && process::wait_for_syphon(30).is_err() {
+            let _ = std::fs::remove_dir_all(&temp);
+            std::process::exit(3);
+        }
         let installer = temp.join("Syphon-installer.exe");
         let code = payload.extract(&installer).map_err(|e| e.to_string()).and_then(|held| {
             let args = if flag("/S") { silent_args(&raw_args(), &places()) } else { raw_args() };

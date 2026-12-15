@@ -447,7 +447,7 @@ impl Engine {
         let saved = self.offers.saved();
         let data = self.offers.settings().and_then(|file| file.parent().map(|dir| dir.to_string_lossy().into_owned()));
         let mut view = json!({ "folder": self.folder().to_string_lossy(), "customFolder": saved.save_folder.is_some(), "single": saved.single,
-            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "close": saved.close, "completion": saved.completion,
+            "connections": saved.connections, "concurrent": saved.concurrent, "speed": saved.speed, "duplicate": saved.duplicate, "tray": saved.tray, "close": saved.close, "completion": saved.completion, "updates": saved.updates,
             "dataFolder": data, "notice": self.notice });
         if let (Some(Value::Object(more)), Some(all)) = (self.system.as_ref().map(|s| s.view()), view.as_object_mut()) {
             all.extend(more);
@@ -475,6 +475,18 @@ impl Engine {
     /// What closing the main window does: `ask`, `tray` or `quit`.
     pub fn on_close(&self) -> String {
         self.offers.saved().close
+    }
+
+    /// Whether to look for updates by itself, and the version the person skipped.
+    pub fn update_choices(&self) -> (bool, Option<String>) {
+        let saved = self.offers.saved();
+        (saved.updates, saved.skipped)
+    }
+
+    /// Not offered again; a later version is.
+    pub fn skip_release(&self, version: &str) -> Result<(), String> {
+        let file = self.offers.settings().ok_or("Settings are not available yet.")?;
+        crate::settings::write(&file, "SkippedRelease", json!(version))
     }
 
     /// Whether quitting now would interrupt a download.
@@ -1021,6 +1033,14 @@ fn target(tasks: &[Task], id: Uuid, what: &str) -> Result<Show, String> {
         return Ok(Show::Select(file.clone()));
     }
     file.parent().filter(|folder| folder.is_dir()).map(|folder| Show::Folder(folder.into())).ok_or_else(|| "The download folder could not be found.".into())
+}
+
+/// A release page, in the person's browser. Only the project's own release pages.
+pub fn show_release(address: &str) -> Result<(), String> {
+    if !address.starts_with("https://github.com/HaggaiMakungo/syphon/releases/") || address.contains(['"', ' ']) {
+        return Err("Not a Syphon release page.".into());
+    }
+    show(Show::Page(address.into()))
 }
 
 fn show(what: Show) -> Result<(), String> {

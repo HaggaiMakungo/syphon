@@ -130,6 +130,17 @@ pub fn close_syphon() -> Result<(), String> {
     Err("Syphon is still closing. Wait a moment, then try again.".into())
 }
 
+/// For an update Syphon started: it is quitting already, so wait for that, and only then ask it to.
+pub fn wait_for_syphon(seconds: u32) -> Result<(), String> {
+    for _ in 0..seconds * 4 {
+        if !syphon_running() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    close_syphon()
+}
+
 /// Free bytes on the drive a folder is, or will be, on.
 pub fn free(path: &Path) -> Option<u64> {
     let existing: PathBuf = path.ancestors().find(|p| p.exists())?.into();

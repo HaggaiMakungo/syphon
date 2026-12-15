@@ -9,6 +9,7 @@ mod settings;
 mod sheets;
 #[cfg(windows)]
 mod system;
+mod update;
 
 use bridge::{Engine, Offers};
 use std::sync::Arc;
@@ -563,6 +564,66 @@ fn float_pin(on: bool, app: tauri::AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 fn quit(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+/// Looks for a newer Syphon soon after starting, then every 12 hours, unless that is switched off.
+fn start_updates(app: &tauri::AppHandle) {
+    let emitter = app.clone();
+    let updates = update::Updates::new(update::FEED, update::PUBLIC_KEY, Some(update::GITHUB), std::env::temp_dir().join("Syphon-update"), move |view| {
+        let _ = emitter.emit("update", view);
+    });
+    app.manage(updates.clone());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        loop {
+            if let Some(engine) = app.try_state::<Arc<Engine>>() {
+                let (wanted, skipped) = engine.update_choices();
+                if wanted {
+                    tauri::async_runtime::block_on(updates.check(skipped, false));
+                }
+            }
+            std::thread::sleep(update::EVERY);
+        }
+    });
+}
+
+/// Everything the windows do with updates: `state`, `check`, `download`, `cancel`, `page`, `later`, `skip`, `install`.
+/// `install` refuses with `downloading` while downloads would be interrupted, unless `force`.
+#[tauri::command]
+async fn update_call(app: tauri::AppHandle, action: String, force: Option<bool>) -> Result<serde_json::Value, String> {
+    let updates = app.try_state::<Arc<update::Updates>>().ok_or("Updates are not available.")?.inner().clone();
+    let engine = app.try_state::<Arc<Engine>>().map(|e| e.inner().clone());
+    match action.as_str() {
+        "state" => {}
+        "check" => return Ok(updates.check(engine.and_then(|e| e.update_choices().1), true).await),
+        "download" => {
+            let running = updates.clone();
+            tauri::async_runtime::spawn(async move { running.download().await });
+        }
+        "cancel" => updates.cancel(),
+        "page" => bridge::show_release(updates.view()["page"].as_str().ok_or("No release to show.")?)?,
+        "later" => updates.later(),
+        "skip" => {
+            if let (Some(engine), Some(version)) = (engine, updates.view()["version"].as_str()) {
+                engine.skip_release(version)?;
+            }
+            updates.forget();
+        }
+        "install" => {
+            if engine.as_ref().is_some_and(|e| e.downloading()) && force != Some(true) {
+                return Err("downloading".into());
+            }
+            let program = std::env::current_exe().map_err(|e| e.to_string())?;
+            let root = program.parent().ok_or("Syphon's folder is unknown.")?;
+            let open = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
+            updates.install(root, open)?;
+            // Setup waits for Syphon to finish quitting, then installs and opens the new version.
+            app.exit(0);
+        }
+        _ => return Err("Unknown update action.".into()),
+    }
+    Ok(updates.view())
 }
 
 #[tauri::command]
@@ -1228,7 +1289,7 @@ pub fn run() {
     let wake_event = instance.as_ref().map(|g| g.event).filter(|&h| h != 0);
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, hide_main, minimise, done_hide, drag_file, quit, close_heard, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_call, float_toggle, float_hide, float_compact, float_pin, show_main, hide_main, minimise, done_hide, drag_file, quit, close_heard, popup_open, popup_hide, popup_fit, popup_ready, popup_painted, hotkeys_pause, update_call])
         .setup(move |app| {
             // Demo mode (screenshots, CI): mock data and no engine. The window is built here, not from
             // config, so the flag can be injected before the page script runs.
@@ -1255,6 +1316,7 @@ pub fn run() {
                 start_tray(app.handle())?;
                 #[cfg(windows)]
                 listen_for_setup(app.handle());
+                start_updates(app.handle());
             }
             // How the native host or Windows startup launches the app: out of the way until something needs an answer.
             if open || (!demo && WANTED.load(std::sync::atomic::Ordering::SeqCst)) {

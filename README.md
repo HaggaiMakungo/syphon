@@ -47,7 +47,7 @@ The installer includes FFmpeg, FFprobe and yt-dlp, so you don't need to install 
 
 - **Resuming depends on the site.** A download continues where it stopped only if the server supports it. Otherwise Syphon has to start it again.
 - **Some videos can't be downloaded.** Syphon doesn't get around DRM, and it can't save private or members-only videos or record live streams. Supported sites vary.
-- **No update check yet.** This version doesn't look for newer versions. Watch the [releases page](https://github.com/HaggaiMakungo/syphon/releases).
+- **Updates start with the next version.** 0.2.0-beta.1 doesn't look for newer versions, so install the next one yourself from the [releases page](https://github.com/HaggaiMakungo/syphon/releases). After that, Syphon checks for updates at startup and every 12 hours, and installs one only when you choose **Update now**. You can turn the check off in Settings.
 - **Your list is stored on your PC.** Download links and history live in `%LOCALAPPDATA%\Syphon\tasks.db`. Links can contain access tokens, so treat that file as private.
 - **A checksum shows what you downloaded.** It proves the file came from the publisher only if you compare it with a checksum you trust.
 

@@ -263,6 +263,17 @@
   /* groups, the track sheet and the review sheet */
   .e4 .item.group { grid-template-columns: 34px minmax(0,1fr) auto; }
   .e4 .item.group > .acts { visibility: visible; align-items: center; gap: 4px; }
+  .update .up-meter { height: 6px; border-radius: 99px; background: #0b0b0d; overflow: hidden; box-shadow: inset 0 1px 2px #000c; }
+  .update .up-meter[hidden] { display: none; }
+  .update .up-meter i { display: block; height: 100%; background: var(--weave), var(--lavender); transition: width calc(.3s * var(--t)); }
+  .update .up-line { display: flex; gap: 10px; align-items: center; }
+  .update .up-line .sub2 { flex: 1; min-width: 0; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+  .update .up-line .sub2.bad { color: #ffb8c2; }
+  .update .up-link { flex: none; padding: 0; border: 0; background: none; color: #b9b1f7; font: inherit; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .update .up-link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .update .sweep-dock .sub2 { flex: 1; }
+  .update .up-acts { display: flex; gap: 6px; }
+  .sheet.sweep.dlg.update { width: min(500px, calc(100% - 24px)); }
   .sheet.pick, .sheet.review { max-height: calc(100% - 24px); display: flex; flex-direction: column; }
   .sheet.review { top: 12px; }
   .sheet.pick[hidden], .sheet.review[hidden] { display: none; }
@@ -855,6 +866,67 @@ const worlds = LISTS.map(s => {
       remember => request({ cmd: 'downloading' }).then(busy => busy ? openClosing(remember) : settleChoice('quit', remember).then(() => invoke('quit'))).catch(say));
   });
 
+  // A newer Syphon, in the dialog approved for it. The words are the C# app's.
+  let upd, quietPhase = '', autoInstall = '';
+  const updCall = (action, force) => window.__TAURI__.core.invoke('update_call', { action, force });
+  const mb = n => (n / 1048576).toFixed(1);
+  const install = force => updCall('install', force).catch(e => {
+    if (e !== 'downloading') return say(String(e));
+    confirmBox({ label: 'Active downloads', headline: 'Install the update while downloads are running?', text: 'Active downloads will be paused safely and can be resumed the next time you open Syphon.', yes: 'Update now' }, () => install(true));
+  });
+  const updAct = k => {
+    // Closing hides it until something changes; an offer is put off until the next check.
+    if (k === 'later' || k === 'close') {
+      quietPhase = upd.dataset.phase; closeModal(upd);
+      if (upd.dataset.phase === 'available') updCall('later').catch(say);
+      return;
+    }
+    if (k === 'install') return install(false);
+    updCall(k).then(v => k === 'skip' && updateBox(v)).catch(e => say(String(e)));
+  };
+  function updateBox(v) {
+    if (!v) return;
+    // A check starting leaves the dialog as it is, and lets one put off until now come back.
+    if (v.phase === 'checking') { quietPhase = ''; return; }
+    if (v.phase !== quietPhase) quietPhase = '';
+    const show = !quietPhase && (['downloading', 'failed', 'ready', 'installing'].includes(v.phase) || (v.phase === 'available' && v.message));
+    if (!show) { if (upd && !upd.hidden) closeModal(upd); return; }
+    if (!upd) {
+      upd = document.createElement('div');
+      upd.className = 'sheet sweep dlg update'; upd.hidden = true; upd.setAttribute('role', 'dialog'); upd.setAttribute('aria-label', 'Syphon update');
+      upd.innerHTML = `<div class="crown"><img class="logo" src="brand/ribbon.png" alt=""><h3>Syphon update</h3><button type="button" class="ico close" data-u="close" aria-label="Close">${svg('clear')}</button></div>
+        <div class="kinds"><div class="gcard"><b class="headline"></b><p class="msg">Syphon downloads and verifies the installer in the background. Installing closes Syphon and Windows may ask for administrator approval.</p>
+          <div class="up-meter"><i></i></div><div class="up-line"><span class="sub2" role="status"></span><button type="button" class="up-link" data-u="page">Open release page</button></div></div></div>
+        <div class="sweep-dock"><span class="sub2"></span><span class="up-acts"></span></div>`;
+      over(upd);
+      upd.addEventListener('click', e => { e.stopPropagation(); const k = e.target.closest('button')?.dataset.u; if (k) updAct(k); });
+    }
+    const part = name => upd.querySelector(name), cancelled = v.message.startsWith('Update download cancelled');
+    upd.dataset.phase = v.phase;
+    part('.headline').textContent = `Syphon ${v.tag} is available`;
+    const pct = v.total ? Math.min(100, Math.floor(v.received * 100 / v.total)) : 0;
+    part('.up-meter').hidden = !['downloading', 'ready', 'installing'].includes(v.phase);
+    part('.up-meter i').style.width = (v.phase === 'downloading' ? pct : 100) + '%';
+    const line = part('.up-line .sub2');
+    line.textContent = v.phase === 'available' ? 'Ready to download the update.'
+      : v.phase === 'downloading' ? (v.total && v.received ? `Downloading update · ${mb(v.received)} of ${mb(v.total)} MB · ${pct}%` : 'Downloading update…') : v.message;
+    line.classList.toggle('bad', v.phase === 'failed' && !cancelled);
+    const BUTTONS = { available: [['skip', 'Skip this version'], ['later', 'Remind me later'], ['download', 'Update now', 'pri']],
+      downloading: [['cancel', 'Cancel download']],
+      failed: [['close', 'Remind me later'], ['download', cancelled ? 'Retry download' : 'Retry update', 'pri']],
+      ready: [['close', 'Remind me later'], ['install', 'Update now', 'pri']], installing: [] };
+    const set = v.phase + (cancelled ? '-cancelled' : '');
+    const changed = upd.dataset.set !== set;
+    if (changed) {
+      upd.dataset.set = set;
+      part('.up-acts').innerHTML = BUTTONS[v.phase].map(([k, label, cls = '']) => `<button type="button" class="btn ${cls}" data-u="${k}">${label}</button>`).join('');
+    }
+    const wasHidden = upd.hidden;
+    openModal(upd, wasHidden || changed ? part('.up-acts .pri') || part('.up-acts button') || part('.close') : null, () => updAct('close'));
+    // Checked and ready: installing starts by itself, once per download.
+    if (v.phase === 'ready' && autoInstall !== v.version) { autoInstall = v.version; install(false); }
+  }
+
   // The tracks behind a playlist or Spotify link.
   const sheetOf = (cls, label, html) => {
     const el = document.createElement('div');
@@ -1298,6 +1370,7 @@ const worlds = LISTS.map(s => {
     if (r?.message) say(r.message);
   };
   tick.refresh = build;
+  tick.update = (v, asked) => { if (asked) quietPhase = ''; updateBox(v); };
   return tick;
 });
 
@@ -1331,6 +1404,10 @@ function pages() {
       ${set('Connections per file', hint('Splits large files across parallel streams'), seg('connections', 'Connections per file', [1, 2, 4, 8, 12, 16]))}
       ${set('Concurrent downloads', hint('Most transfers running at the same time'), seg('concurrent', 'Concurrent downloads', [1, 2, 3, 4, 6, 8]))}
       ${set('Global speed limit (KB/s)', hint('Set 0 for unlimited bandwidth'), '<div class="field speed"><input type="text" inputmode="numeric" data-s="speed" aria-label="Global speed limit in KB/s" spellcheck="false"><button type="button" class="btn" data-s="apply">Apply</button></div>')}
+    </div>
+    <div class="sec">Updates</div><div class="card-s">
+      ${set('Check for updates at startup and every 12 hours', hint('Checks GitHub releases. Installation stays under your control.'), '<button type="button" class="sw" role="switch" data-s="updates" aria-label="Check for updates at startup and every 12 hours" aria-checked="true"></button>')}
+      ${set('<span data-v="version">Version</span>', '<span data-v="update"></span>', '<button type="button" class="btn" data-s="check">Check for updates now</button>')}
     </div>
     <div class="sec">Browser integration</div><div class="card-s">
       <div class="set"><div class="what"><b>Browser integration</b><span>The Syphon extension for Chrome or Edge captures downloads and video links.</span><span class="status" data-v="status"></span></div></div>
@@ -1373,6 +1450,7 @@ function pages() {
     settings.querySelector('[data-s=single]').setAttribute('aria-checked', v.single);
     settings.querySelector('[data-s=tray]').setAttribute('aria-checked', v.tray);
     settings.querySelector('[data-s=completion]').setAttribute('aria-checked', v.completion);
+    settings.querySelector('[data-s=updates]').setAttribute('aria-checked', v.updates !== false);
     // A number saved elsewhere that is not offered shows as the nearest that is.
     for (const name of ['connections', 'concurrent']) {
       const buttons = [...settings.querySelectorAll(`[data-seg=${name}]`)];
@@ -1406,6 +1484,8 @@ function pages() {
     if (b.dataset.s === 'completion') return change('completion', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'tray') return change('tray', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.s === 'single') return change('single', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'updates') return change('updates', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
+    if (b.dataset.s === 'check') return checkNow(b);
     if (b.dataset.s === 'startup') return change('startup', b.getAttribute('aria-checked') !== 'true', () => 'Preferences saved.');
     if (b.dataset.key) return record(b);
     if (b.dataset.s === 'apply') return applySpeed();
@@ -1434,6 +1514,16 @@ function pages() {
       stop().then(() => change(button.dataset.name, value, () => value ? `Shortcut set to ${spelled(value)}.` : 'Shortcut turned off.'));
     };
     hold(true); addEventListener('keydown', typed, true); button.addEventListener('blur', stop);
+  };
+  // The version line, and asking GitHub now; a newer one opens the update dialog by itself.
+  const showVersion = v => { if (v?.current) settings.querySelector('[data-v=version]').textContent = `Version ${v.current}`; };
+  const checkNow = b => {
+    if (!REAL) return say(settings, 'No newer compatible release was found.');
+    b.disabled = true; settings.querySelector('[data-v=update]').textContent = 'Checking\u2026';
+    window.__TAURI__.core.invoke('update_call', { action: 'check' })
+      .then(v => { showVersion(v); worlds.forEach(t => t.update(v, true)); settings.querySelector('[data-v=update]').textContent = v.phase === 'available' ? `Syphon ${v.tag} is available` : v.message; })
+      .catch(e => settings.querySelector('[data-v=update]').textContent = String(e))
+      .finally(() => b.disabled = false);
   };
   const applySpeed = () => change('speed', settings.querySelector('[data-s=speed]').value, v => v.speed ? `Global speed limit set to ${v.speed.toLocaleString('en-US')} KB/s.` : 'Global speed limit removed.');
   settings.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'speed') applySpeed(); });
@@ -1465,6 +1555,7 @@ function pages() {
     downloads.forEach(el => el.classList.toggle('away', name !== 'downloads'));
     settings.hidden = name !== 'settings'; help.hidden = name !== 'help'; follow();
     if (name !== 'downloads') ask(name === 'help' ? help : settings, { cmd: 'settings' });
+    if (name === 'settings' && REAL) window.__TAURI__.core.invoke('update_call', { action: 'state' }).then(showVersion, () => {});
   }
   nav.addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b) go(b.dataset.page); });
   document.addEventListener('keydown', e => {
@@ -1521,6 +1612,8 @@ if (REAL) {
     else if (m.ok === false) worlds.forEach(t => t.say(m.error));
     else if (Array.isArray(m.result)) worlds.forEach(t => t.apply(m.result));
   }).then(() => send({ cmd: 'list' })); // the first list may have gone out before this listener
+  window.__TAURI__.event.listen('update', e => worlds.forEach(t => t.update(e.payload)))
+    .then(() => invoke('update_call', { action: 'state' })).then(v => worlds.forEach(t => t.update(v)), () => {});
 }
 </script>
 </body>
