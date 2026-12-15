@@ -16,15 +16,15 @@ It is also very purple. Someone was allowed to discover gradients without a resp
 
 ## Where things stand
 
-**Current public beta: 0.1.0-beta.20 · Windows x64.**
+**Current pre-release: 0.2.0-beta.1 · Windows x64.**
 
-**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Beta 20 release](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20)
+**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [0.2.0-beta.1 release notes](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.1)
 
-Beta 20 brings the new desktop and browser companion, floating transfer controls, Images and Compressed folders, and a smooth activity icon that keeps moving while downloads run. The app starts in the tray; New Download can open on its own. This release also fixes a tray-menu close race that could terminate the app when opening it after Windows startup.
+This version rebuilds Syphon in Rust and Tauri with the same windows. The installer is 76 MB, installs for your account without an administrator prompt, and copies your Beta 20 downloads and settings the first time it starts. Load the included browser extension by hand in Chrome or Edge; it is not in the browser stores yet.
 
-The installer includes the Windows runtime and private media tools. Browser-store listings are not available yet: load the included extension manually in Chrome, Edge or Vivaldi. Setup preserves your downloads, history and preferences.
+The installer is self-signed, so Windows may warn before it runs. Automated tests passed on GitHub and on the development PC, and the installer was tested on that PC. It has not been tried on a clean Windows install. Beta 20 stays available on its [release page](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20).
 
-The installer is locally self-signed, not publicly trusted or timestamped. Windows warnings may remain. Exact application source and both dependency source companions are provided with the release. Automated tests ran on the development PC; clean-machine certification is not claimed. See [release notes](RELEASE-NOTES.md).
+The rest of this README still describes the Beta 20 desktop app. The new app's code is in [`tauri/`](tauri/).
 
 ## What it does
 
