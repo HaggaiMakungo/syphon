@@ -493,6 +493,11 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_key_can_check_signatures() {
+        assert!(can_verify(PUBLIC_KEY), "updater.pub must hold the public key from `tauri signer generate`");
+    }
+
+    #[test]
     fn newer_versions_are_offered_and_others_are_not() {
         assert_eq!(offer().version, v("0.2.0-beta.2"));
         assert_eq!(offer().page(), "https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.2");
