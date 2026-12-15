@@ -1,161 +1,89 @@
-<p align="center"><img src="src/Syphon.Desktop/Assets/Brand/syphon_emblem_transparent.png" width="88" alt="Syphon"></p>
+<p align="center"><img src="brand/charcoal-lavender-ribbon-64.png" width="64" alt="Syphon"></p>
 
 # Syphon
 
-**A download manager for people whose Downloads folder has developed its own government.**
+**A free download manager for Windows.** Get the file, the video or the whole playlist.
 
-You went online for one PDF. One. A perfectly respectable little document about something you were briefly convinced would improve your life.
+Paste a link, or send it from Chrome or Edge. Syphon downloads it, sorts it into the right folder and keeps going if your connection drops.
 
-Forty minutes later, your Downloads folder contains three videos, an album, `final_final_ACTUALLY_FINAL.zip`, and a driver for a printer you have never owned. The PDF is missing. The printer driver has been elected treasurer. There are rumours of a border dispute with Documents.
+**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.1](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.1) · Windows 10 and 11, x64
 
-I would intervene, but frankly the driver has a stronger economic policy than I do.
+The current version is a pre-release. It has been tested on the developer's PC but not yet on a clean Windows install. Beta 20, the last version of the older C# app, stays on its [release page](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20).
 
-**Syphon is a Windows desktop download manager for files, videos and audio.** It gives you a persistent queue, readable history, supported pause/resume, browser integration and a floating transfer window. You can see what is happening and find the finished file without commissioning a bloody excavation.
-
-It is also very purple. Someone was allowed to discover gradients without a responsible adult in the room, and now the progress graph looks like it has a residency at a nightclub. We have decided to call this a visual identity.
-
-## Where things stand
-
-**Current pre-release: 0.2.0-beta.1 · Windows x64.**
-
-**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [0.2.0-beta.1 release notes](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.1)
-
-This version rebuilds Syphon in Rust and Tauri with the same windows. The installer is 76 MB, installs for your account without an administrator prompt, and copies your Beta 20 downloads and settings the first time it starts. Load the included browser extension by hand in Chrome or Edge; it is not in the browser stores yet.
-
-The installer is self-signed, so Windows may warn before it runs. Automated tests passed on GitHub and on the development PC, and the installer was tested on that PC. It has not been tried on a clean Windows install. Beta 20 stays available on its [release page](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20).
-
-The rest of this README still describes the Beta 20 desktop app. The new app's code is in [`tauri/`](tauri/).
+<p align="center"><img src="https://haggaimakungo.github.io/syphon/assets/syphon-floating.png" width="470" alt="Syphon's floating window: four downloads on the left, and the speed graph for the selected one on the right."></p>
 
 ## What it does
 
-### The queue gets some adult supervision
+**Spotify playlists, saved as MP3s.** Paste a Spotify track or playlist. Syphon finds each song on YouTube, shows you the matches to check, and saves MP3s with the cover art and tags filled in.
 
-Add a link, choose where it goes, and start it now or leave it queued. Pause and resume supported file transfers, set priorities and speed limits, and keep an eye on activity without giving the main window permanent custody of your screen.
+**A playlist is one download.** A 40-video course shows up as one item with its own progress, saved in order. Open it to see each video.
 
-Eligible large files can use multiple connections. Temporary network failures retry with a delay. Closing Syphon saves the queue; reopening restores it and waits for you to Resume.
+**Expired links can be refreshed.** Some links stop working partway through. Get a new one from the same page and Syphon carries on from where it stopped, if the site allows it.
 
-This means you can stop staring at a progress bar as though sustained eye contact will frighten the remaining megabytes down the cable. I have tried that. I leaned closer. I made a little encouraging noise. The router continued blinking with the emotional availability of a filing cabinet.
+**Free, with nothing attached.** No trial, licence key or account. The code is public, and Syphon only goes online to download what you asked for.
 
-Appearance settings can make Close or Minimize hide Syphon to the system tray while transfers continue. Close to tray is enabled by default in Beta17; Minimize remains optional. Existing explicit saved choices are preserved. The tray menu can open Syphon, pause or resume everything, and Exit; launching Syphon again restores the existing window.
+It also checks before it saves:
 
-The floating window is there for a quick look instead. You may still make the noise. That part is between you and your furniture.
+- If a site sends a login page instead of your video, Syphon tells you and doesn't save an HTML file called `video.mp4`.
+- The same link twice is one download. Syphon asks what you want, or follows the choice you saved.
+- Quitting while something is downloading asks first. The X button can keep Syphon in the tray instead, and downloads carry on.
+- Paste the SHA-256 from a website and **Check file** compares it with the finished file.
+- With **Use browser sign-in** switched on, Syphon uses your browser session for sites that need you signed in. It is off until you turn it on.
+- The floating window stays on screen while the main one is closed.
 
-### Your browser is invited, subject to basic manners
+Finished files go into Videos, Music, Images, Documents, Programs, Compressed or Misc, or a folder you choose. Two downloads run at once by default, and large files can use up to four connections.
 
-The **Syphon this** companion connects Chrome or Edge to the desktop app. Send a supported link manually, or enable optional download capture and video detection. Quality and caption choices appear where the source supports them.
+## Installing
 
-Capture waits for Syphon's saved-task acknowledgment before cancelling an eligible browser transfer. Optional sign-in sharing can pass scoped context for supported file and media downloads. Permissions are requested when you enable the relevant feature.
+Windows may show a SmartScreen warning, because the installer is self-signed for now. Choose **More info**, then **Run anyway**.
 
-There is a practical reason for the acknowledgment: snatching a download out of the browser before the desktop app has accepted it would be the software equivalent of throwing a parcel out of a moving van and shouting “DELIVERY” at a hedge. The hedge has not signed for anything. The hedge does not even live here.
+1. **Run the installer.** It installs for your account, so you don't need administrator approval. If Beta 20 is installed, Syphon copies its downloads list and settings the first time it starts, and setup can remove the old version.
+2. **Add the browser extension.** Open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions` folder in Syphon's install folder. Setup can open that folder for you at the end.
+3. **Send it something.** Click **Syphon this** on a page with a video or a file, or paste a link into Syphon.
 
-### The album art can come out of witness protection
+The installer includes FFmpeg, FFprobe and yt-dlp, so you don't need to install them. If WebView2 is missing, setup downloads it, so it needs an internet connection.
 
-Supported YouTube downloads can become MP4 video or MP3 audio. MP3 downloads embed available source artwork or the video thumbnail, without leaving a separate image beside the track. Missing artwork still lets the audio finish.
+## Limits
 
-Because at some point a music library full of identical blank squares stops looking minimalist and starts looking like a police briefing. Every artist has apparently been anonymised. The bass player knows something. Nobody is talking.
-
-The picture lives inside the MP3, so it can travel with the file. You get the artwork without adopting a loose JPEG that will spend the next six months being called `hqdefault (7).jpg` and quietly ruining your afternoon.
-
-Unprotected on-demand HLS/DASH media is supported too. Website compatibility varies; media jobs restart from the beginning on Resume.
-
-### Seven folders and a small containment problem
-
-Default category folders are **Videos, Music, Images, Documents, Programs, Compressed and Misc**. You can still choose a custom destination. History provides search, filters, explicit outcomes, file details and checksum tools.
-
-Misc is for the files that arrive wearing a false moustache and refuse to state their business. We considered calling it “Evidence”, but that gives a completely unreasonable impression of the project and would require me to explain several USB sticks.
-
-**Open folder now opens the containing folder directly through Windows.** That was a real bug fix. The button previously had the confidence to say Open folder while contributing absolutely fuck all to the opening of folders. A tiny management consultant in a rounded rectangle. It has since been given a more useful job description.
-
-## Installing the packaged beta
-
-The installation process is considerably calmer than the person writing this README.
-
-The Windows installer includes the app runtime, native browser host, FFmpeg, FFprobe, yt-dlp, Node and the browser companion. You do not need to collect those dependencies yourself. WebView2 setup may need an internet connection if that runtime is absent.
-
-The default app location is Program Files\Syphon. Download storage is separate. Setup supports upgrade, repair and uninstall; downloaded files and local history are preserved by default.
-
-The installer uses a **local self-signed certificate**, without a timestamp. It is not publicly trusted, and Windows publisher or SmartScreen warnings may remain. The preparation process does not import a certificate into Windows trust stores.
-
-### Connecting Chrome or Edge
-
-Your browser still needs a one-time introduction to the companion. Please select the actual extension folder here; the browser has very little patience for interpretive dance.
-
-1. Enable **Browser integration** in Syphon setup.
-2. At the end, choose **Browser extension setup → Open extension folder**.
-3. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, and choose **Load unpacked**.
-4. Select the folder containing `manifest.json`. Open **Syphon this** from the browser's Extensions menu and select **Check connection**.
-
-Refresh existing video tabs afterwards. The installer registers the native host; the browser still needs you to load its extension. The prepared package includes full setup and troubleshooting instructions, and [the contributor guide](CONTRIBUTING.md) covers development installs.
-
-## The important limits
-
-The sensible paragraph has arrived. Please allow it to finish before I start accusing another peripheral of tax fraud.
-
-Resume depends on the server supporting the required validators and range requests. A changed source, missing partial data or incompatible server can require **Restart fresh**. Existing destination files are preserved.
-
-Syphon does not bypass DRM. Browser sign-in sharing is optional and uses only cookies matching the requested source. Source compatibility and account requirements vary. A recorded SHA-256 shows the downloaded file's digest; verifying its origin requires a trusted reference. Server-provided checksums detect transfer mismatches but are not independent proof of publisher identity.
-
-Download URLs and history are stored locally in `%LOCALAPPDATA%\Syphon\tasks.db`. URLs can contain access tokens, so treat that database as private. Browser sign-in context is not saved in the task database. Authenticated media tools receive cookies through a restricted temporary cookie file, removed after the tool exits, including cancellation and failure. An abrupt system crash may leave a temporary file behind. Removing a task erases its resume history; unfinished file deletion is a separate choice. Completed files are preserved.
-
-Successful tests on the owner's PC are not clean-machine or power-loss certification. FFmpeg's engineering source-material review has passed; other component obligations and browser-store distribution remain separate release work.
+- **Resuming depends on the site.** A download continues where it stopped only if the server supports it. Otherwise Syphon has to start it again.
+- **Some videos can't be downloaded.** Syphon doesn't get around DRM, and it can't save private or members-only videos or record live streams. Supported sites vary.
+- **No update check yet.** This version doesn't look for newer versions. Watch the [releases page](https://github.com/HaggaiMakungo/syphon/releases).
+- **Your list is stored on your PC.** Download links and history live in `%LOCALAPPDATA%\Syphon\tasks.db`. Links can contain access tokens, so treat that file as private.
+- **A checksum shows what you downloaded.** It proves the file came from the publisher only if you compare it with a checksum you trust.
 
 ## Build it yourself
 
-For anyone who sees a working application and immediately thinks “lovely, but I should be inside its organs”, the source is here too. Pull up a chair. Put the screwdriver down until you have read the commands.
-
-Use Windows x64 and the .NET SDK pinned in `global.json`. Run `./bootstrap.ps1` if that SDK is missing; it verifies Microsoft's archive and puts the SDK in this checkout's `.tools` folder without changing the system installation or PATH.
+The current app is in [`tauri/`](tauri/): Rust for the engine and the app, with the windows in plain HTML. You need Windows x64, Rust 1.99.1 and Node with npm.
 
 ```powershell
-./bootstrap.ps1
-./build.ps1 -Test
-./run.ps1
+# Run each test suite.
+foreach ($crate in 'engine', 'core', 'host', 'setup', 'src-tauri') {
+  cargo test --locked --manifest-path "tauri\$crate\Cargo.toml"
+}
+
+# Start the app in development.
+cd tauri
+npm ci
+npm run dev
 ```
 
-After building, `Syphon.cmd` also launches the app. For a development browser connection, use `./connect-browser.ps1 -NoBuild`, then load `extensions\syphon` as an unpacked extension. Installer users should use setup's connection flow instead.
+Downloading videos and music needs FFmpeg, FFprobe and yt-dlp. The installer is built on GitHub Actions by [`build-installer.yml`](.github/workflows/build-installer.yml), which builds those tools from pinned sources and then runs [`packaging/build-tauri-installer.ps1`](packaging/build-tauri-installer.ps1).
 
-Development media checks require FFmpeg/FFprobe and the appropriate local extractor/runtime tools. [Packaging instructions](packaging/README.md) and [the pinned runtime build](packaging/MEDIA-RUNTIME.md) explain those inputs. The packaged installer already includes its reviewed versions.
-
-<details>
-<summary>Transfer internals and developer checks</summary>
-
-By default, two downloads run at once. Eligible files of at least 16 MiB can use up to four connections, with four requests per site across tasks. Temporary connection failures and selected HTTP errors retry up to five times. Settings can change the supported limits.
-
-Resume validates a strong ETag, a known size, the final URL and matching range responses. Checkpoint blocks are verified when reopening. The database schema is currently version 9; older builds cannot reopen an upgraded store. Media conversion restarts on Resume, and browser receipts provide duplicate protection after reopening or removing a task.
-
-```powershell
-# Include a transfer larger than 4 GiB; allow about 4.1 GiB temporary space.
-./build.ps1 -Large
-
-# Opt-in public HTTPS checks.
-./build.ps1 -Test -Internet
-
-# Media checks with the development tools available.
-./build.ps1 -Test -Media
-
-# Start the local-only deterministic HTTP fixture.
-./.tools/dotnet/dotnet.exe run --project tests/Syphon.TestServer -c Release --no-build
-```
-
-The fixture includes segmented transfers, changed validators, ignored ranges, redirects, stalls, truncation and unknown lengths. Test projects return nonzero on failure. Desktop fixtures use test-owned stores and off-screen windows; transfer recovery tests include terminating worker processes around durability boundaries. Those checks do not establish power-loss safety.
-
-Core extension tests require Node 20 or later; the optional DOM suite uses jsdom 30.1.3 and a compatible runtime. Browser connection scripts support Windows PowerShell 5.1 and PowerShell 7.
-
-</details>
+The older C# app is still in `src/`, and [CONTRIBUTING.md](CONTRIBUTING.md) still describes building it.
 
 ## Around the repository
 
 | Path | What lives there |
 |---|---|
-| `src/Syphon.Engine` | HTTP transfers, queueing, persistence, recovery and media processing |
-| `src/Syphon.Desktop` | Windows host, desktop UI, floating window and dialogs |
-| `src/Syphon.Setup` | Installation, maintenance and removal |
-| `src/Syphon.Core` | Shared transfer models and states |
-| `src/Syphon.BrowserBridge`, `src/Syphon.NativeHost` | Browser-to-desktop connection |
-| `extensions/syphon` | Chrome/Edge companion |
-| `packaging` | Pinned inputs, installer assembly and local release preparation |
-| `tests` | Transfer, desktop, browser, packaging and release checks |
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and verification, and [packaging/README.md](packaging/README.md) for installer builds.
+| `tauri/engine` | HTTP transfers, connections, checkpoints and speed limits |
+| `tauri/core` | The queue, saved history, recovery, video and music handling |
+| `tauri/src-tauri` | The desktop app: windows, tray and browser connection |
+| `tauri/src` | The app's windows, in HTML |
+| `tauri/host` | The native host that connects the browser extension |
+| `tauri/setup` | The installer and uninstaller |
+| `extensions/syphon` | The Chrome and Edge extension |
+| `packaging` | Pinned build inputs and installer assembly |
+| `src`, `tests` | The older C# app (Beta 20) and its tests |
 
 ## Code signing policy
 
