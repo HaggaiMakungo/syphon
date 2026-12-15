@@ -1,0 +1,47 @@
+name: Attach build artifact to release
+
+# Copies a stored build artifact, unchanged, onto a release as an asset.
+# For large files that are already on GitHub, so they need not be uploaded again.
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Artifact ID (from the build run)
+        required: true
+      asset_name:
+        description: File name for the release asset
+        required: true
+      sha256:
+        description: Expected SHA-256 of the artifact ZIP
+        required: true
+      tag:
+        description: Release tag
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download, check and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ASSET_NAME: ${{ inputs.asset_name }}
+          EXPECTED: ${{ inputs.sha256 }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]] || { echo "Artifact ID must be a number"; exit 1; }
+          [[ "$ASSET_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Asset name has unexpected characters"; exit 1; }
+          mkdir out
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > "out/$ASSET_NAME"
+          actual=$(sha256sum "out/$ASSET_NAME" | cut -d' ' -f1)
+          echo "size $(stat -c %s "out/$ASSET_NAME") sha256 $actual"
+          [ "$actual" = "$EXPECTED" ] || { echo "Checksum does not match; nothing attached"; exit 1; }
+          gh release upload "$TAG" "out/$ASSET_NAME" --repo "$REPO" --clobber
