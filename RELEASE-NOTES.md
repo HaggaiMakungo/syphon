@@ -1,3 +1,56 @@
+# Syphon 0.2.0-beta.3
+
+Pre-release for Windows x64.
+
+This version gets Syphon ready for the browser extension from the Microsoft Edge Add-ons store. It is also the first version that 0.2.0-beta.2 can install by itself.
+
+## What changed
+
+- **Syphon accepts the extension from the Edge Add-ons store** as well as the one you load by hand. The store gives its copy a different ID, and earlier versions only let in the hand-loaded one. The store listing isn't live yet.
+- **Browser extension 0.9.0.** The popup shows its version as "Version 0.9.0" instead of "Beta 20 · 0.8.5". Its help for connecting the app now points to the Syphon website instead of Developer mode.
+
+## Install
+
+- **From 0.2.0-beta.2:** Syphon offers this version by itself, 20 seconds after it starts or at the next 12-hour check. Choose **Update now**. You can also choose **Check for updates now** in Settings.
+- **From 0.2.0-beta.1 or Beta 20:** download `Syphon-Setup-0.2.0-beta.3-win-x64.exe` from this release and run it. A normal install needs no administrator approval, and it keeps your downloads and settings. If Beta 20 is installed, leave **Uninstall the older version afterwards** ticked to remove it.
+
+Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If it is missing, setup downloads it, so you need an internet connection.
+
+## Browser extension
+
+If you loaded the extension by hand, setup replaces its files in Syphon's install folder. Open `edge://extensions` or `chrome://extensions` and choose **Reload** on Syphon this, or restart the browser. It should then show "Version 0.9.0".
+
+If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.3.zip`. Once the Edge Add-ons listing is live, you can install it from there instead.
+
+## Known limits
+
+- **This is the first update from inside Syphon.** The update check, download and checks passed automated tests, but no installed copy has updated itself before. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
+- **Self-signed installer.** GitHub Actions built it from commit `@@COMMIT@@`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, at display scaling above 100%, on a PC without WebView2, or as an update started from Beta 20.
+- **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
+
+## Files in this release
+
+
+| File | What it is |
+|---|---|
+| `Syphon-Setup-0.2.0-beta.3-win-x64.exe` | The installer. This is the only file you need. |
+| `Syphon-Setup-0.2.0-beta.3-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
+| `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
+| `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
+| `Syphon-0.2.0-beta.3-source.zip` | Syphon's source code at commit `@@COMMIT@@`. |
+| `Syphon-Extension-for-0.2.0-beta.3.zip` | The browser extension, for loading by hand. |
+| `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
+| `Syphon-yt-dlp-2026.11.23-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
+| `THIRD-PARTY-NOTICES.md`, `LICENSE.txt` | Licences. |
+| `SHA256SUMS.txt` | SHA-256 checksums of every other file. |
+
+The native source behind yt-dlp's Python runtime (CPython, PyInstaller's bootloader, curl and the other compiled packages) hasn't changed since Beta 20. It is published with that release as [`Syphon-native-source-and-build-materials.zip`](https://github.com/HaggaiMakungo/syphon/releases/download/v0.1.0-beta.20/Syphon-native-source-and-build-materials.zip), SHA-256 `86e3a2e4835c215b8bffe5cf9f291a63b7adb9c9e65b55458e5f6ba84ab77415`.
+
+You only need the source files to rebuild Syphon or its tools. Syphon's own code is MIT licensed. The bundled tools keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
+
+---
+
 # Syphon 0.2.0-beta.2
 
 Pre-release for Windows x64.

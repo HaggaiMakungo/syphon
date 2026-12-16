@@ -98,6 +98,10 @@ This program will not transfer any information to other networked systems unless
 
 Two browser extension features are off until you turn them on. With "Show Syphon beside videos" on, Syphon asks a video's site which qualities it offers when the video plays. With "Use browser sign-in" on, Syphon sends that site's own cookies with its requests to the site.
 
+Syphon checks for updates by reading a small file from haggaimakungo.github.io, 20 seconds after it starts and then every 12 hours. GitHub, which hosts that site, sees your IP address, as it would for any visit. You can turn the check off in Settings.
+
+The browser extension, Syphon this, sends nothing to us or to any other server. When you use it, it passes the link or page you chose to the Syphon app on your PC, through the browser's native messaging. It keeps its settings and your last handoff in the browser's own storage for extensions. Neither Syphon nor the extension has analytics, tracking or an account.
+
 ## License
 
 Syphon's original code is [MIT licensed](LICENSE). Bundled dependencies retain their [own licenses and notices](THIRD-PARTY-NOTICES.md). Source-material collection and the remaining distribution work are tracked separately; the project license does not replace those obligations.

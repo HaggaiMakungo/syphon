@@ -32,9 +32,9 @@ try {
     $ids = Join-Path $scratch 'store-ids.json'
     $hooks = [IO.File]::ReadAllText((Join-Path $repoRoot 'tauri\src-tauri\windows\hooks.nsh'))
 
-    # The tracked file starts empty.
+    # The tracked file holds no ID or a valid one.
     $tracked = [IO.File]::ReadAllText((Join-Path $repoRoot 'extensions\store-ids.json')) | ConvertFrom-Json
-    Check 'store-ids.json has an empty edge ID' ($tracked.edge -eq '')
+    Check 'store-ids.json has no edge ID or a valid one' ($tracked.edge -cmatch '^([a-p]{32})?$')
 
     # Empty: the files come out exactly as the installer wrote them before.
     [IO.File]::WriteAllText($ids, '{ "edge": "" }')

@@ -3509,7 +3509,7 @@ dependencies = [
 
 [[package]]
 name = "syphon"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-coordinator"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "chrono",
  "fs4",
@@ -3556,7 +3556,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-engine"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3573,7 +3573,7 @@ dependencies = [
 
 [[package]]
 name = "syphon-host"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "hex",
  "serde",
