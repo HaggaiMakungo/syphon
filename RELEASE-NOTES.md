@@ -25,7 +25,7 @@ If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`,
 ## Known limits
 
 - **This is the first update from inside Syphon.** The update check, download and checks passed automated tests, but no installed copy has updated itself before. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
-- **Self-signed installer.** GitHub Actions built it from commit `@@COMMIT@@`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Self-signed installer.** GitHub Actions built it from commit `a3dab23`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
 - **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, at display scaling above 100%, on a PC without WebView2, or as an update started from Beta 20.
 - **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
 
@@ -38,7 +38,7 @@ If you haven't loaded it yet, open `chrome://extensions` or `edge://extensions`,
 | `Syphon-Setup-0.2.0-beta.3-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
 | `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
 | `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
-| `Syphon-0.2.0-beta.3-source.zip` | Syphon's source code at commit `@@COMMIT@@`. |
+| `Syphon-0.2.0-beta.3-source.zip` | Syphon's source code at commit `a3dab23`. |
 | `Syphon-Extension-for-0.2.0-beta.3.zip` | The browser extension, for loading by hand. |
 | `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
 | `Syphon-yt-dlp-2026.11.23-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |

@@ -6,7 +6,7 @@
 
 Paste a link, or send it from Chrome or Edge. Syphon downloads it, sorts it into the right folder and keeps going if your connection drops.
 
-**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.2](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.2) · Windows 10 and 11, x64
+**[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.3](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.3) · Windows 10 and 11, x64
 
 The current version is a pre-release. It has been tested on the developer's PC but not yet on a clean Windows install. Beta 20, the last version of the older C# app, stays on its [release page](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.1.0-beta.20).
 
