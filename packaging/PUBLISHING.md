@@ -16,6 +16,17 @@ Create a draft marked as a prerelease. Upload all selected assets. Compare GitHu
 
 Publish only after uploads and release notes are checked. Explain self-signing, optional source downloads, manual browser-extension setup and remaining acceptance limits. Keep historical build-time receipts unchanged and describe later publication in a separate release record.
 
+### Release notes layout (`0.2.0-beta.3+`)
+
+GitHub lists the release files after the notes, so the notes must put the download first. Each version in `RELEASE-NOTES.md` has, in this order:
+
+1. One or two sentences on what the version is for.
+2. `## Download`: a bold link to the installer, its size and the supported Windows versions, then one line for people already on the previous version (it arrives as an update) and the SmartScreen note.
+3. `## What changed`: a short list.
+4. `Install`, `Browser extension`, `Known limits` and `Files in this release`, each folded in `<details>` with a bold `<summary>`. Leave a blank line after `<summary>` and before `</details>`, or GitHub shows the markdown inside as plain text.
+
+The release body is that version's section without its `#` title, because GitHub shows the release title above it.
+
 ## Build the Pages site
 
 `prepare_public_page.py` requires a published matching prerelease record from GitHub. It validates release-asset identities, replaces local download links with their actual GitHub URLs, removes preview labels and adds the application source link. The site's `release.json` records the published URLs.

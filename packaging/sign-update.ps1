@@ -7,8 +7,9 @@ Run it on the installer exactly as it will be published: after any Windows code 
 changes the file. It writes <installer>.sig and latest.json next to the installer. latest.json goes to
 updates/latest.json on the gh-pages branch, and only once the release and its installer are public.
 
-The private key stays with the maintainer. Pass its path, or set TAURI_SIGNING_PRIVATE_KEY_PATH; set
-TAURI_SIGNING_PRIVATE_KEY_PASSWORD if it has a password. Its public half is tauri/src-tauri/updater.pub.
+The private key stays with the maintainer. Pass its path, or set TAURI_SIGNING_PRIVATE_KEY_PATH. The
+script asks for the key's password without showing it, unless TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set.
+Its public half is tauri/src-tauri/updater.pub.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
@@ -29,13 +30,21 @@ if (-not $KeyPath -or -not (Test-Path -LiteralPath $KeyPath)) { throw 'Give -Key
 $publicKey = (Get-Content -LiteralPath (Join-Path $repoRoot 'tauri\src-tauri\updater.pub') -Raw).Trim()
 if (-not $publicKey) { throw 'tauri/src-tauri/updater.pub is empty, so no copy of Syphon could check this signature.' }
 
-$password = if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD } else { '' }
+$password = if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+} else {
+    # Asked for here, without echo, so it never sits in the console history. Press Enter for a key with no password.
+    $secure = Read-Host 'Update key password' -AsSecureString
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
 Push-Location (Join-Path $repoRoot 'tauri')
 try {
     # One argument, so an empty password survives Windows PowerShell 5.1, which drops empty arguments.
     & npx tauri signer sign -f $KeyPath "--password=$password" --app-version $version $file.FullName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Signing the installer failed.' }
 } finally {
+    $password = $null
     Pop-Location
 }
 $signature = (Get-Content -LiteralPath "$($file.FullName).sig" -Raw).Trim()
