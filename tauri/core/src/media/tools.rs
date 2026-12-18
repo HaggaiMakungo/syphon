@@ -164,17 +164,20 @@ impl Classifier {
         if has(&["video unavailable", "video has been removed", "not available in your country", "copyright"]) {
             set("unavailable", "This video is unavailable or restricted at the source. Check its availability on the original site.", 8);
         }
-        if has(&["sign in", "sign-in", "login required", "private video", "members-only", "premium-only", "confirm your age", "not a bot"]) {
+        if has(&["sign in", "sign-in", "login required", "private video", "members-only", "premium-only", "confirm your age"]) {
             set("account-required", "The source requires sign-in, account access or browser verification. Open it in your browser, check access, then send it again with browser sign-in enabled in the Syphon extension.", 9);
         }
+        if has(&["not a bot"]) {
+            set("bot-check", "The source requires sign-in, account access or browser verification. Open it in your browser, check access, then send it again with browser sign-in enabled in the Syphon extension.", 10);
+        }
         if has(&["drm protected", "drm-protected", "protected by drm"]) {
-            set("protected-media", "This media uses protected playback, which Syphon does not support.", 10);
+            set("protected-media", "This media uses protected playback, which Syphon does not support.", 11);
         }
         if has(&["permission denied", "access is denied", "read-only file system"]) {
-            set("file-permission", "The media tool cannot write its output. Check the destination folder's permissions and available access.", 11);
+            set("file-permission", "The media tool cannot write its output. Check the destination folder's permissions and available access.", 12);
         }
         if has(&["no space left on device", "not enough space on the disk", "disk full"]) {
-            set("disk-full", "The destination disk is full. Free space before resuming the download.", 12);
+            set("disk-full", "The destination disk is full. Free space before resuming the download.", 13);
         }
     }
 

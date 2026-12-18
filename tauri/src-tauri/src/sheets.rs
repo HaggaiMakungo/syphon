@@ -378,11 +378,15 @@ fn group_row(id: Uuid, kind: Kind<'_>, members: &[&Task]) -> Value {
     let (saved, failed, cancelled) = (count(Completed), count(Failed), count(Cancelled));
     let expected = usize::try_from(expected).unwrap_or(0).max(members.len());
     let pausable = any(&[Queued, Starting, Downloading, RetryWaiting, Assembling]);
+    let active = pausable || any(&[Publishing, Pausing]);
+    let blocked = collection && !active && members.iter().any(|t| t.state == Paused && t.failure_code.as_deref() == Some("bot-check"));
     let review = if collection { failed + cancelled + unmatched } else { 0 };
     let state = if any(&[Publishing]) {
         Publishing
     } else if pausable {
         Downloading
+    } else if blocked {
+        Paused
     } else if saved == expected && unmatched == 0 {
         Completed
     } else if cancelled > 0 && saved + cancelled == members.len() && unmatched == 0 {
@@ -396,6 +400,8 @@ fn group_row(id: Uuid, kind: Kind<'_>, members: &[&Task]) -> Value {
         "Pause".to_string()
     } else if state == Completed {
         "Open folder".into()
+    } else if blocked {
+        "Try again".into()
     } else if review > 0 {
         format!("Review ({review})")
     } else if state == Failed && members.iter().any(|t| t.restart_required) {
@@ -407,6 +413,9 @@ fn group_row(id: Uuid, kind: Kind<'_>, members: &[&Task]) -> Value {
     let mut parts = vec![format!("{saved} of {expected} {noun} saved")];
     if speed > 0.0 {
         parts.push(format!("{}/s", bytes(speed)));
+    }
+    if blocked {
+        parts.push("YouTube is limiting downloads".into());
     }
     if review > 0 {
         parts.push(format!("{review} need review"));

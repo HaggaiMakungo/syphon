@@ -310,43 +310,66 @@ async fn extract(
 ) -> Result<(), DownloadError> {
     let format = task.media_format.as_deref().unwrap_or_default();
     let page = canonical_url(url).map_err(failed)?;
-    let info = match prepared {
-        Some(info) if context.is_none() => info,
-        _ => inspect_page(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?,
-    };
-    // The upload may have changed since it was matched; one the person chose stays chosen.
-    if let Some(track) = task.spotify_track.as_ref().filter(|_| !task.approved_spotify_version) {
-        let expected = f64::from(track.duration_ms) / 1000.0;
-        if info.duration.is_none_or(|seconds| (seconds - expected).abs() > DURATION_TOLERANCE_SECONDS) {
-            return Err(failed("The matched video's duration changed. Find the Spotify track match again."));
-        }
-    }
     let quality = task.youtube_format.as_deref();
-    let offered = |id: &str| info.available_video_formats.iter().flatten().any(|f| f == id) || info.qualities.iter().any(|q| q.youtube_format.as_deref() == Some(id));
-    if quality.is_some_and(|id| id != PLAYLIST_1080 && !offered(id)) {
-        return Err(failed("That video quality is no longer available. Refresh the video menu and choose again."));
-    }
+    let (duration_range, sleep_interval) = if let Some(track) = task.spotify_track.as_ref() {
+        let seconds = f64::from(track.duration_ms) / 1000.0;
+        job.duration(Some(seconds));
+        job.estimate(estimate_audio_bytes(format, Some(seconds), true), "Duration and target audio bitrate.");
+        let range = (!task.approved_spotify_version).then(|| {
+            let min = ((seconds - DURATION_TOLERANCE_SECONDS).max(0.0) * 1000.0).round() / 1000.0;
+            let max = ((seconds + DURATION_TOLERANCE_SECONDS) * 1000.0).round() / 1000.0;
+            (min, max)
+        });
+        let sleep = task.spotify_collection.is_some().then_some((2, 5));
+        (range, sleep)
+    } else {
+        let info = match prepared {
+            Some(info) if context.is_none() => info,
+            _ => inspect_page(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?,
+        };
+        let offered = |id: &str| info.available_video_formats.iter().flatten().any(|f| f == id) || info.qualities.iter().any(|q| q.youtube_format.as_deref() == Some(id));
+        if quality.is_some_and(|id| id != PLAYLIST_1080 && !offered(id)) {
+            return Err(failed("That video quality is no longer available. Refresh the video menu and choose again."));
+        }
+        if cancel.is_cancelled() {
+            return Err(cancelled());
+        }
+        let size = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id))).and_then(|q| q.estimated_bytes);
+        if let Some(size) = size.and_then(|s| u64::try_from(s).ok()).filter(|_| protect) {
+            ensure_space(&task.part_path, size.saturating_mul(3))?;
+        }
+        *tags = info.tags.clone();
+        job.name_after(info.title.as_deref(), &page)?;
+        job.duration(info.duration);
+        if format != "mp4" {
+            job.estimate(estimate_audio_bytes(format, info.duration, true), "Duration and target audio bitrate.");
+        } else {
+            job.estimate(size, "Selected video and audio metadata; final container size may differ.");
+        }
+        (None, None)
+    };
     if cancel.is_cancelled() {
         return Err(cancelled());
     }
-    let size = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id))).and_then(|q| q.estimated_bytes);
-    if let Some(size) = size.and_then(|s| u64::try_from(s).ok()).filter(|_| protect) {
-        ensure_space(&task.part_path, size.saturating_mul(3))?;
-    }
-    *tags = info.tags.clone();
-    job.name_after(info.title.as_deref(), &page)?;
-    job.duration(info.duration);
-    if format != "mp4" {
-        job.estimate(estimate_audio_bytes(format, info.duration, true), "Duration and target audio bitrate.");
-    } else {
-        job.estimate(size, "Selected video and audio metadata; final container size may differ.");
-    }
 
+    let program = lookup.find(Tool::YtDlp).map_err(failed)?;
     let node = lookup.find(Tool::Node).map_err(failed)?;
     let ffmpeg = lookup.find(Tool::Ffmpeg).map_err(failed)?;
-    let program = lookup.find(Tool::YtDlp).map_err(failed)?;
     let jar = context.map(CookieFile::new).transpose().map_err(|_| failed("The browser sign-in could not be prepared."))?;
-    let args = download_args(&PageDownload { url: &page, format, quality, part: &task.part_path, node: &node, ffmpeg: &ffmpeg, context, cookies: jar.as_ref().map(CookieFile::path), cover: task.spotify_track.is_none() }).map_err(failed)?;
+    let args = download_args(&PageDownload {
+        url: &page,
+        format,
+        quality,
+        part: &task.part_path,
+        node: &node,
+        ffmpeg: &ffmpeg,
+        context,
+        cookies: jar.as_ref().map(CookieFile::path),
+        cover: task.spotify_track.is_none(),
+        duration_range,
+        sleep_interval,
+    })
+    .map_err(failed)?;
     // A failed or stopped run keeps its partial files, for yt-dlp to carry on with.
     watch(job, &program, Tool::YtDlp, &args, cancel).await.map_err(|e| e.into_download_error())?;
     drop(jar);
@@ -355,6 +378,9 @@ async fn extract(
     }
     let output = download_output(&task.part_path, format);
     if !output.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+        if task.spotify_track.is_some() && !task.approved_spotify_version {
+            return Err(failed("The matched video's duration changed. Find the Spotify track match again."));
+        }
         return Err(failed("Video processing did not produce the requested output."));
     }
     std::fs::rename(&output, &task.part_path)?;

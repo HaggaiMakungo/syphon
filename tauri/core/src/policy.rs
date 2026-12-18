@@ -51,7 +51,8 @@ const RETRIED: &str = "The connection is still unavailable after retrying. Resum
 pub(crate) fn needs_new_link(task: &Task) -> Option<&'static str> {
     let code = task.failure_code.clone().or_else(|| task.diagnostic.as_ref()?.strip_prefix("HTTP ").map(|n| format!("http-{n}")))?;
     match code.as_str() {
-        "http-401" | "http-403" | "account-required" => Some(
+        "bot-check" if task.spotify_track.is_some() => None,
+        "http-401" | "http-403" | "account-required" | "bot-check" => Some(
             "The source needs permission or the saved link has expired. Open the original page, sign in if needed, then send a fresh link with Syphon This. Enable browser sign-in in the extension when the site requires it.",
         ),
         "http-404" | "http-410" | "unavailable" => {

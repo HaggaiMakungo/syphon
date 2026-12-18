@@ -77,13 +77,68 @@ pub fn upload_preference(title: &str) -> i32 {
     }
 }
 
+fn is_remaster_tag(tag: &str) -> bool {
+    let words: Vec<String> = normalize(tag).split_whitespace().map(String::from).collect();
+    let has_master = words.iter().any(|w| matches!(w.as_str(), "remaster" | "remastered" | "master"));
+    has_master
+        && words.iter().all(|w| {
+            matches!(w.as_str(), "remaster" | "remastered" | "master" | "mix" | "version" | "digital")
+                || (w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+/// `raw` without one remaster ending. Only one: in "Band - Master (2011 Remaster)", "Master" is the song.
+fn strip_remaster_ending(raw: &str) -> &str {
+    let raw = raw.trim_end();
+    let bracketed = |open: char, close: char| raw.strip_suffix(close)?.rsplit_once(open);
+    [bracketed('(', ')'), bracketed('[', ']'), raw.rsplit_once(" - ")]
+        .into_iter()
+        .flatten()
+        .find(|(before, ending)| !before.trim().is_empty() && is_remaster_tag(ending))
+        .map_or(raw, |(before, _)| before.trim_end())
+}
+
+fn strip_featured(words: &[String], track_artists: &[Vec<String>]) -> Vec<String> {
+    let mut out = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        if matches!(words[i].as_str(), "feat" | "ft" | "featuring") {
+            let mut j = i + 1;
+            let mut matched = false;
+            loop {
+                let start = if matched && words.get(j).is_some_and(|w| matches!(w.as_str(), "and" | "x")) {
+                    j + 1
+                } else {
+                    j
+                };
+                if let Some(artist) = track_artists.iter().find(|a| words.get(start..start + a.len()).is_some_and(|slice| slice == a.as_slice())) {
+                    j = start + artist.len();
+                    matched = true;
+                } else {
+                    break;
+                }
+            }
+            if matched {
+                i = j;
+                continue;
+            }
+        }
+        out.push(words[i].clone());
+        i += 1;
+    }
+    out
+}
+
 /// Entries of about the right length that are this song by this artist.
 fn candidates(track: &SpotifyTrack, entries: &[Value], window: f64) -> Vec<MusicMatch> {
     // Longest first, so that one ending never hides a longer one.
     const ENDINGS: [&str; 9] = [" official music video", " official video", " official audio", " music video", " lyric video", " lyrics", " audio", " hd", " 4k"];
-    let title = song_words(&track.title).join(" ");
+    let mut track_artists: Vec<Vec<String>> = track.artist.split(',').map(song_words).filter(|w| !w.is_empty()).collect();
+    track_artists.sort_by(|a, b| b.len().cmp(&a.len()));
+    let title = strip_featured(&song_words(strip_remaster_ending(&track.title)), &track_artists).join(" ");
     let artist = normalize(track.primary_artist.as_ref().unwrap_or(&track.artist));
     let expected = f64::from(track.duration_ms) / 1000.0;
+    let eq = |a: &str, b: &str| a == b || a.replace(' ', "") == b.replace(' ', "");
     entries
         .iter()
         .filter_map(|entry| {
@@ -93,17 +148,21 @@ fn candidates(track: &SpotifyTrack, entries: &[Value], window: f64) -> Vec<Music
             if !is_video_id(id) {
                 return None;
             }
-            let words = song_words(text("title")).join(" ");
+            let raw_title = text("title");
+            let words = song_words(raw_title).join(" ");
             let channel = normalize(&format!("{} {}", text("channel"), text("uploader")));
-            let mut clean = words.as_str();
-            while let Some(shorter) = ENDINGS.iter().find_map(|ending| clean.strip_suffix(ending)) {
-                clean = shorter;
-            }
-            let same_song = clean == title || clean == format!("{artist} {title}") || clean == format!("{title} {artist}");
+            let stripped = strip_featured(&song_words(strip_remaster_ending(raw_title)), &track_artists).join(" ");
+            // As written too: "Band - Master" is a song, not a song's remaster.
+            let same_song = [stripped.as_str(), words.as_str()].into_iter().any(|mut clean| {
+                while let Some(shorter) = ENDINGS.iter().find_map(|ending| clean.strip_suffix(ending)) {
+                    clean = shorter;
+                }
+                eq(clean, &title) || eq(clean, &format!("{artist} {title}")) || eq(clean, &format!("{title} {artist}"))
+            });
             if !same_song || !format!(" {words} {channel} ").contains(&format!(" {artist} ")) {
                 return None;
             }
-            Some(MusicMatch { track: track.clone(), video: watch(id)?, video_title: text("title").into(), video_seconds: seconds })
+            Some(MusicMatch { track: track.clone(), video: watch(id)?, video_title: raw_title.into(), video_seconds: seconds })
         })
         .collect()
 }
@@ -211,6 +270,9 @@ pub async fn match_music(lookup: &Lookup, track: &SpotifyTrack, cancel: &Cancell
         if cancel.is_cancelled() {
             return Err("Cancelled.".into());
         }
+        if inspected.as_ref().is_err_and(|error| error.category == "bot-check") {
+            break;
+        }
         let expected = f64::from(track.duration_ms) / 1000.0;
         if let Some(seconds) = inspected.ok().and_then(|info| info.duration).filter(|s| (s - expected).abs() <= DURATION_TOLERANCE_SECONDS) {
             return Ok(Some(MusicMatch { video_seconds: seconds, ..candidate }));
@@ -256,13 +318,12 @@ pub async fn find_album_track(spotify: &Spotify, lookup: &Lookup, album: &Album,
     match_within(lookup, &track, cancel).await
 }
 
-/// `InspectReviewedVersionAsync` for a title of an album or playlist.
-pub async fn inspect_reviewed(spotify: &Spotify, lookup: &Lookup, album: &Album, title: &str, video: &str, cancel: &CancellationToken) -> Result<MusicMatch, String> {
+pub(crate) async fn resolve_reviewed_track(spotify: &Spotify, album: &Album, title: &str, cancel: &CancellationToken) -> Result<SpotifyTrack, String> {
     let mut seen = HashSet::new();
     let rows: Vec<_> = album.tracks.iter().filter(|t| t.title == title && seen.insert(t.url.as_str())).collect();
     let [row] = rows.as_slice() else { return Err("The collection must contain one track with that title.".into()) };
-    let track = match (album.kind.as_str(), &album.artwork) {
-        ("album", Some(artwork)) => SpotifyTrack {
+    match (album.kind.as_str(), &album.artwork) {
+        ("album", Some(artwork)) => Ok(SpotifyTrack {
             title: row.title.clone(),
             artist: row.artist.clone(),
             duration_ms: row.duration_ms,
@@ -275,9 +336,14 @@ pub async fn inspect_reviewed(spotify: &Spotify, lookup: &Lookup, album: &Album,
             spotify_url: Some(row.url.clone()),
             primary_artist: None,
             explicit: row.explicit,
-        },
-        _ => spotify.read_track(&row.url, cancel).await?,
-    };
+        }),
+        _ => spotify.read_track(&row.url, cancel).await,
+    }
+}
+
+/// `InspectReviewedVersionAsync` for a title of an album or playlist.
+pub async fn inspect_reviewed(spotify: &Spotify, lookup: &Lookup, album: &Album, title: &str, video: &str, cancel: &CancellationToken) -> Result<MusicMatch, String> {
+    let track = resolve_reviewed_track(spotify, album, title, cancel).await?;
     inspect_reviewed_track(lookup, &track, video, cancel).await
 }
 

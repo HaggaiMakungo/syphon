@@ -195,3 +195,84 @@ async fn an_album_track_is_matched_with_the_albums_details() {
     assert_eq!(inspect_reviewed_track(&lookup, &chosen.track, "http://youtu.be/ccccccccccc", &cancel).await.unwrap_err(), "Paste an individual YouTube video link.");
     assert_eq!(inspect_reviewed_track(&lookup, &chosen.track, "https://youtu.be/bbbbbbbbbbb", &cancel).await.unwrap_err(), "This video does not expose audio and a duration.");
 }
+
+#[tokio::test]
+async fn match_music_stops_checking_near_misses_on_bot_check() {
+    let c_id = "ccccccccccc";
+    let d_id = "ddddddddddd";
+    let fake = Fake::new(&[
+        (
+            "ytsearch",
+            found(&[
+                entry(A, "The Band - Song A (Official Video)", 201.0),
+                entry(B, "The Band - Song A (Audio)", 207.0),
+                entry(c_id, "The Band - Song A", 207.0),
+                entry(d_id, "The Band - Song A (Official Audio)", 207.0),
+            ]),
+        ),
+        ("watch?v=bbbbbbbbbbb", json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 })),
+        ("watch?v=ccccccccccc", video(201.0, true)),
+        ("watch?v=ddddddddddd", video(201.0, true)),
+    ]);
+
+    let best = matched(&fake).await.unwrap();
+    assert!(best.video.as_str().ends_with(A), "should keep the Official Video match: {best:?}");
+    let asked = fake.asked();
+    let inspected: Vec<&String> = asked.iter().filter(|arg| arg.contains("watch?v=")).collect();
+    assert_eq!(inspected.len(), 1, "should stop inspecting near misses after bot-check: {inspected:?}");
+    assert!(inspected[0].ends_with(B), "{inspected:?}");
+}
+
+#[test]
+fn titles_with_spacing_remaster_endings_and_featured_track_artists_match_or_refuse() {
+    let make_track = |title: &str, artist: &str, primary: &str, duration_ms: i32| -> SpotifyTrack {
+        serde_json::from_value(json!({
+            "Title": title,
+            "Artist": artist,
+            "PrimaryArtist": primary,
+            "DurationMs": duration_ms,
+            "Artwork": ART
+        }))
+        .unwrap()
+    };
+
+    // 1. Spacing: "2 Wicky" vs "2Wicky", plus (Official Video) wrong length, (Live), (Cover)
+    let wicky = make_track("2 Wicky", "Hooverphonic", "Hooverphonic", 284_000);
+    assert!(pick(&wicky, &[entry(A, "Hooverphonic  - 2Wicky", 285.0)]).is_some());
+    assert!(pick(&wicky, &[entry(A, "Hooverphonic - 2 Wicky (Official Video)", 199.0)]).is_none());
+    assert!(pick(&wicky, &[entry(A, "Hooverphonic - 2 Wicky (Live)", 285.0)]).is_none());
+    assert!(pick(&wicky, &[entry(A, "Hooverphonic - 2 Wicky (Cover)", 285.0)]).is_none());
+
+    // 2. Remaster endings: "Safe From Harm - 2012 Mix/Master"
+    let harm = make_track("Safe From Harm - 2012 Mix/Master", "Massive Attack,\u{a0}Shara Nelson", "Massive Attack", 319_000);
+    assert!(pick(&harm, &[entry(A, "MASSIVE ATTACK  - SAFE FROM HARM", 320.0)]).is_some());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm (Remastered 2009)", 320.0)]).is_some());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm [2011 Remaster]", 320.0)]).is_some());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm 432hz", 320.0)]).is_none());
+    assert!(pick(&harm, &[entry(A, "Dangerous Driving: Massive Attack - Safe From Harm (2012 Mix) (Wishlist Developers Soundtrack)", 319.0)]).is_none());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm (Radio Edit)", 320.0)]).is_none());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm (Single Version)", 320.0)]).is_none());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm (2012 Mix)", 320.0)]).is_none());
+    assert!(pick(&harm, &[entry(A, "Massive Attack - Safe From Harm (Tim Simenon 12\" Remix)", 320.0)]).is_none());
+
+    // 3. Featured artists: non-breaking spaces after commas
+    let thinking = make_track(
+        "I've Been Thinking",
+        "Handsome Boy Modeling School,\u{a0}Dan The Automator,\u{a0}Prince Paul,\u{a0}Cat Power",
+        "Handsome Boy Modeling School",
+        324_066,
+    );
+    assert!(pick(&thinking, &[entry(A, "Handsome Boy Modeling School - I've Been Thinking (feat. Cat Power)", 325.0)]).is_some());
+    assert!(pick(&thinking, &[entry(A, "Handsome Boy Modeling School Ft Cat Power - I've Been Thinking", 326.0)]).is_some());
+    assert!(pick(&thinking, &[entry(A, "Handsome Boy Modeling School - I've Been Thinking (feat. Someone Else)", 325.0)]).is_none());
+}
+
+#[test]
+fn a_song_named_like_a_remaster_ending_still_matches() {
+    for title in ["Master", "Digital Master"] {
+        let mut track = track();
+        track.title = title.into();
+        assert!(pick(&track, &[entry(A, &format!("The Band - {title}"), 201.0)]).is_some(), "{title}");
+        assert!(pick(&track, &[entry(A, &format!("The Band - {title} (2011 Remaster)"), 201.0)]).is_some(), "{title}");
+    }
+}

@@ -3,7 +3,7 @@
 use super::{playlist_order, BrowserDownload, Coordinator, CLOSING, GONE};
 use crate::media::{inspect_page, youtube_video_id, Playlist, PlaylistVideo, PLAYLIST_1080};
 use crate::model::{State, Task};
-use crate::music::{inspect_reviewed, Album, MusicMatch, SpotifyCollection, SpotifyTrack, YoutubePlaylistDownload};
+use crate::music::{resolve_reviewed_track, Album, MusicMatch, SpotifyCollection, SpotifyTrack, YoutubePlaylistDownload};
 use crate::names::leaf_filename;
 use reqwest::Url;
 use std::collections::HashSet;
@@ -186,8 +186,22 @@ impl Coordinator {
         }
         let wanted = item.title.to_uppercase();
         let row = album.as_ref().and_then(|a| Some((a, a.tracks.iter().find(|t| t.title.to_uppercase() == wanted)?)));
-        let matched = match row {
-            Some((album, row)) => inspect_reviewed(&spotify, &lookup, album, &row.title, chosen.as_str(), cancel).await?,
+        let (matched, blocked_diag) = match row {
+            Some((album, row)) => {
+                let track = resolve_reviewed_track(&spotify, album, &row.title, cancel).await?;
+                match inspect_page(&lookup, &chosen, None, cancel).await {
+                    Ok(info) => {
+                        let seconds = info.duration.filter(|s| info.has_audio && s.is_finite() && *s > 0.0).ok_or("This video does not expose audio and a duration.")?;
+                        (MusicMatch { track, video: chosen.clone(), video_title: info.title.unwrap_or_else(|| "YouTube video".into()), video_seconds: seconds }, None)
+                    }
+                    Err(error) if error.category == "bot-check" => {
+                        let seconds = track.duration_ms as f64 / 1000.0;
+                        let title = track.title.clone();
+                        (MusicMatch { track, video: chosen.clone(), video_title: title, video_seconds: seconds }, Some(error.diagnostic()))
+                    }
+                    Err(error) => return Err(error.message),
+                }
+            }
             None => {
                 let info = inspect_page(&lookup, &chosen, None, cancel).await.map_err(|e| e.message)?;
                 let seconds = info.duration.filter(|s| info.has_audio && s.is_finite() && *s > 0.0).ok_or("This video does not expose audio and a duration.")?;
@@ -207,7 +221,7 @@ impl Coordinator {
                     primary_artist: Some(item.artist.split(',').next().unwrap_or_default().trim().into()),
                     explicit: None,
                 };
-                MusicMatch { track, video: chosen.clone(), video_title: info.title.unwrap_or_else(|| item.title.clone()), video_seconds: seconds }
+                (MusicMatch { track, video: chosen.clone(), video_title: info.title.unwrap_or_else(|| item.title.clone()), video_seconds: seconds }, None)
             }
         };
 
@@ -222,10 +236,18 @@ impl Coordinator {
             format: Some(format),
             ..Default::default()
         };
+        let blocked = blocked_diag.is_some();
         let id = self.queue_member(request, |t| {
             (t.spotify_track, t.spotify_collection, t.approved_spotify_version) = (Some(matched.track.clone()), Some(updated), true);
+            if let Some(diag) = blocked_diag {
+                t.failure_code = Some("bot-check".into());
+                t.diagnostic = diag;
+                t.message = super::BOT_CHECK_COLLECTION_MESSAGE.into();
+            }
         })?;
-        self.start_members(&[id], true)?;
+        if !blocked {
+            self.start_members(&[id], true)?;
+        }
         self.resolve_unmatched(collection, &item.title, false)
     }
 

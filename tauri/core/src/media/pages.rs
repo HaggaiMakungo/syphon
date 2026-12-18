@@ -356,6 +356,10 @@ pub struct PageDownload<'a> {
     pub cookies: Option<&'a Path>,
     /// Whether an MP3 takes the video's thumbnail as its cover.
     pub cover: bool,
+    /// Optional inclusive duration bounds `(min, max)` added to `--match-filters`.
+    pub duration_range: Option<(f64, f64)>,
+    /// Optional `--sleep-interval` and `--max-sleep-interval` seconds.
+    pub sleep_interval: Option<(u32, u32)>,
 }
 
 /// Where yt-dlp leaves the finished file.
@@ -373,16 +377,24 @@ pub fn download_args(page: &PageDownload) -> Result<Vec<String>, String> {
     let template = format!("{}.yt.", page.part.to_string_lossy()).replace('%', "%%") + "%(ext)s";
     let ffmpeg_folder = page.ffmpeg.parent().unwrap_or(page.ffmpeg).to_string_lossy().into_owned();
     let selector = format_selector(page.quality, format)?;
+    let base_filter = "!is_live & live_status!=?is_live & live_status!=?is_upcoming & live_status!=?post_live";
+    let match_filters = match page.duration_range {
+        Some((min, max)) => format!("{base_filter} & duration>={min} & duration<={max}"),
+        None => base_filter.to_string(),
+    };
     args.extend(
         [
             "--no-overwrites", "--continue", "--part", "--concurrent-fragments", "4", "--no-keep-fragments", "--abort-on-unavailable-fragments", "--progress", "--newline",
             "--progress-template", "download:total_size=%(progress.downloaded_bytes)s\ntrack=%(info.vcodec)s|%(info.acodec)s",
             "--progress-template", "postprocess:phase=finishing",
             "--ffmpeg-location", &ffmpeg_folder, "--format", &selector, "--output", &template,
-            "--match-filters", "!is_live & live_status!=?is_live & live_status!=?is_upcoming & live_status!=?post_live",
+            "--match-filters", &match_filters,
         ]
         .map(String::from),
     );
+    if let Some((min, max)) = page.sleep_interval {
+        args.extend(["--sleep-interval".to_string(), min.to_string(), "--max-sleep-interval".to_string(), max.to_string()]);
+    }
     if format == "mp4" {
         args.extend(["--merge-output-format", "mp4", "--remux-video", "mp4"].map(String::from));
     } else {

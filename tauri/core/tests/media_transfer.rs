@@ -349,7 +349,7 @@ async fn a_browser_sign_in_reaches_yt_dlp_in_a_file_that_is_always_removed() {
 
     fake.script(serde_json::json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 }));
     let t = finish(&c, signed()).await;
-    assert_eq!((t.state, t.failure_code.as_deref(), t.retry_count), (State::Failed, Some("account-required"), 0), "{t:?}");
+    assert_eq!((t.state, t.failure_code.as_deref(), t.retry_count), (State::Failed, Some("bot-check"), 0), "{t:?}");
     assert!(t.message.starts_with("The source requires sign-in"), "{t:?}");
     assert!(!jar().exists());
 

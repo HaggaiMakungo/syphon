@@ -124,6 +124,8 @@ fn the_download_arguments_are_the_ones_the_c_sharp_app_uses() {
         context: Some(&context),
         cookies: Some(Path::new("jar.txt")),
         cover: true,
+        duration_range: None,
+        sleep_interval: None,
     };
     let args = download_args(&page).unwrap();
     let joined = args.join(" ");

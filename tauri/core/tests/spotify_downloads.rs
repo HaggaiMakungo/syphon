@@ -67,7 +67,7 @@ impl Rig {
             ffmpeg(&args);
         }
         let info = json!({ "title": "Upload", "duration": seconds, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920 }] });
-        let script = json!({ "stdout": info.to_string(), "download": { "write": { "ext": format, "from": tone } } });
+        let script = json!({ "stdout": info.to_string(), "download": { "duration": seconds, "write": { "ext": format, "from": tone } } });
         fs::write(self.dir.join("tools").join("fake.json"), script.to_string()).unwrap();
     }
 
@@ -296,4 +296,281 @@ async fn playlist_tracks_are_numbered_by_their_place_in_it() {
     (album.kind, album.title) = ("album".into(), "The Record".into());
     let tasks = rig.c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/album/x", &rig.dir.join("music"), "mp3", false).unwrap();
     assert_eq!(tasks[0].destination.file_name().unwrap().to_str().unwrap(), "The Band - Zulu.mp3");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bot_check_pauses_the_collection_and_reopening_keeps_it() {
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("spotify-bot-{}", Uuid::new_v4().simple()));
+    let tools = dir.join("tools");
+    let site = dir.join("site");
+    fs::create_dir_all(&tools).unwrap();
+    fs::create_dir_all(site.join("image")).unwrap();
+    for name in ["yt-dlp.exe", "node.exe"] {
+        fs::copy(env!("CARGO_BIN_EXE_fake-media-tool"), tools.join(name)).unwrap();
+    }
+    ffmpeg(&["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "-f", "image2", site.join(PICTURE).to_str().unwrap()]);
+    fs::write(site.join("plain.bin"), b"unrelated-download-data").unwrap();
+    let server = start(Behavior::folder(site), 0).await;
+    let base = reqwest::Url::parse(&format!("http://{}/", server.addr)).unwrap();
+    let options = TransferOptions { maximum_concurrent_downloads: 1, ..Default::default() };
+    let c = Coordinator::open(&dir.join("store"), options.clone()).await.unwrap();
+    c.use_media_tools(Lookup { directory: Some(tools.clone()), ..Lookup::from_environment() });
+    c.use_spotify(Spotify::local(base.clone(), base.clone()));
+
+    let script = json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 });
+    fs::write(tools.join("fake.json"), script.to_string()).unwrap();
+
+    let (album, mut matches) = playlist(&["One", "Two", "Three", "Four", "Five"]);
+    let mut urls = Vec::new();
+    for (i, m) in matches.iter_mut().enumerate() {
+        m.video.set_query(Some(&format!("v=track00000{}", i + 1)));
+        urls.push(m.video.to_string());
+    }
+    let tasks = c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/playlist/x", &dir.join("music"), "mp3", true).unwrap();
+    let other = c.accept(BrowserDownload {
+        request_id: Uuid::new_v4(),
+        url: format!("http://{}/plain.bin", server.addr),
+        folder: dir.join("other"),
+        ..Default::default()
+    }).unwrap().task_id;
+
+    for t in &tasks {
+        c.wait_idle(t.id).await;
+    }
+    c.wait_idle(other).await;
+
+    let first = c.get(tasks[0].id).unwrap();
+    assert_eq!(first.state, State::Paused, "{first:?}");
+    assert_eq!(first.failure_code.as_deref(), Some("bot-check"), "{first:?}");
+    assert!(first.diagnostic.is_some(), "{first:?}");
+    assert_eq!((first.retry_at.as_deref(), first.bytes_per_second, first.connections), (None, 0.0, 0));
+    assert_eq!(first.url, urls[0]);
+    assert_eq!(first.message, "YouTube is limiting downloads from your connection. Wait a few hours, then choose Try again.");
+
+    for (i, t) in tasks.iter().enumerate().skip(1) {
+        let paused = c.get(t.id).unwrap();
+        assert_eq!(paused.state, State::Paused, "track {}: {paused:?}", i + 1);
+        assert_eq!(paused.url, urls[i]);
+    }
+    let calls = fs::read_to_string(tools.join("calls.jsonl")).unwrap();
+    for url in &urls[1..] {
+        assert!(!calls.contains(url), "unexpected call for {url} in {calls}");
+    }
+    assert_eq!(c.get(other).unwrap().state, State::Completed);
+
+    // Closing and reopening the store keeps the paused state, code, URL and approval.
+    drop(c);
+    let c = Coordinator::open(&dir.join("store"), options).await.unwrap();
+    c.use_media_tools(Lookup { directory: Some(tools.clone()), ..Lookup::from_environment() });
+    c.use_spotify(Spotify::local(base.clone(), base));
+    let reopened = c.get(tasks[0].id).unwrap();
+    assert_eq!(reopened.state, State::Paused);
+    assert_eq!(reopened.failure_code.as_deref(), Some("bot-check"));
+    assert_eq!(reopened.url, urls[0]);
+    assert_eq!(reopened.approved_spotify_version, first.approved_spotify_version);
+
+    // After the fake tool succeeds, resuming all five completes them from the same URLs.
+    let tone = dir.join("tone.mp3");
+    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", tone.to_str().unwrap()]);
+    let info = json!({ "title": "Upload", "duration": 10.0, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920 }] });
+    let ok_script = json!({ "stdout": info.to_string(), "download": { "duration": 10.0, "write": { "ext": "mp3", "from": tone } } });
+    fs::write(tools.join("fake.json"), ok_script.to_string()).unwrap();
+
+    for t in &tasks {
+        c.resume(t.id).unwrap();
+    }
+    for (i, t) in tasks.iter().enumerate() {
+        c.wait_idle(t.id).await;
+        let done = c.get(t.id).unwrap();
+        assert_eq!(done.state, State::Completed, "track {}: {done:?}", i + 1);
+        assert_eq!(done.url, urls[i]);
+        assert_eq!(done.failure_code, None);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn single_spotify_track_bot_check_fails_with_limit_message() {
+    let rig = Rig::new(10.0).await;
+    let script = json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 });
+    fs::write(rig.dir.join("tools").join("fake.json"), script.to_string()).unwrap();
+
+    let failed = rig.download(&matched("Solo", "The Band"), "mp3").await;
+    assert_eq!(failed.state, State::Failed, "{failed:?}");
+    assert_eq!(failed.failure_code.as_deref(), Some("bot-check"), "{failed:?}");
+    assert_eq!(failed.message, "YouTube is limiting downloads from your connection. Wait a few hours, then try again.");
+
+    rig.video(10.0, "mp3");
+    assert_eq!(rig.c.retry_failed(failed.id), Ok(true));
+    let done = rig.finish(failed.id).await;
+    assert_eq!(done.state, State::Completed, "{done:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approved_failed_track_refused_with_bot_check_leaves_review_and_keeps_url() {
+    let rig = Rig::new(19.0).await;
+    let (collection, tasks) = rig.collection();
+    rig.c.resume(tasks[0].id).unwrap();
+    let failed = rig.finish(tasks[0].id).await;
+    assert_eq!(failed.state, State::Failed);
+
+    let bot_script = json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 });
+    fs::write(rig.dir.join("tools").join("fake.json"), bot_script.to_string()).unwrap();
+
+    let review = rig.c.review(collection).unwrap();
+    let failed_item = review.items.iter().find(|i| i.failed_task == Some(tasks[0].id)).unwrap().clone();
+    let cancel = CancellationToken::new();
+    rig.c.approve(collection, &failed_item, &video(), None, &cancel).await.unwrap();
+    let paused = rig.finish(tasks[0].id).await;
+
+    assert_eq!(paused.state, State::Paused, "{paused:?}");
+    assert_eq!(paused.failure_code.as_deref(), Some("bot-check"), "{paused:?}");
+    assert_eq!(paused.url, "https://www.youtube.com/watch?v=ccccccccccc");
+    assert!(paused.approved_spotify_version);
+    let after = rig.c.review(collection).unwrap();
+    assert!(!after.items.iter().any(|i| i.failed_task == Some(tasks[0].id)), "{after:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approving_unmatched_title_keeps_choice_when_refused_with_bot_check() {
+    let rig = Rig::new(10.0).await;
+    let (collection, tasks) = rig.collection();
+    let item = rig.c.review(collection).unwrap().items.into_iter().find(|i| i.unmatched).unwrap();
+    let album = Album {
+        title: "The Record".into(),
+        tracks: vec![AlbumTrack {
+            title: "Song C".into(),
+            url: "https://open.spotify.com/track/1111111111111111111111".into(),
+            artist: "The Band".into(),
+            duration_ms: 185_000,
+            track_number: Some("3".into()),
+            disc_number: Some("1".into()),
+            explicit: Some(false),
+        }],
+        artwork: Some(ART.into()),
+        kind: "album".into(),
+        artist: Some("The Band".into()),
+        release_date: Some("2020-05-01".into()),
+    };
+
+    // Other errors still fail as today.
+    let unavail = json!({ "stderr": "ERROR: Video unavailable", "exit": 1 });
+    fs::write(rig.dir.join("tools").join("fake.json"), unavail.to_string()).unwrap();
+    let cancel = CancellationToken::new();
+    assert!(rig.c.approve(collection, &item, &video(), Some(&album), &cancel).await.is_err());
+    assert_eq!(rig.c.tasks().len(), 1);
+
+    // bot-check keeps the choice, uses Spotify length, leaves it Paused, and removes from unmatched.
+    let bot = json!({ "stderr": "ERROR: Sign in to confirm you're not a bot", "exit": 1 });
+    fs::write(rig.dir.join("tools").join("fake.json"), bot.to_string()).unwrap();
+    rig.c.approve(collection, &item, &video(), Some(&album), &cancel).await.unwrap();
+
+    let added = rig.c.tasks().into_iter().find(|t| t.id != tasks[0].id).unwrap();
+    assert_eq!(added.state, State::Paused, "{added:?}");
+    assert_eq!(added.failure_code.as_deref(), Some("bot-check"), "{added:?}");
+    assert_eq!(added.message, "YouTube is limiting downloads from your connection. Wait a few hours, then choose Try again.");
+    assert_eq!(added.url, "https://www.youtube.com/watch?v=ccccccccccc");
+    assert!(added.approved_spotify_version);
+    assert_eq!(added.spotify_track.as_ref().unwrap().duration_ms, 185_000);
+    for t in rig.c.tasks() {
+        assert!(t.spotify_collection.unwrap().unmatched.is_empty());
+    }
+    assert!(rig.c.review(collection).unwrap().items.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn spotify_download_runs_yt_dlp_once_with_duration_filter_and_collection_sleep() {
+    let rig = Rig::new(10.0).await;
+    let (collection, tasks) = rig.collection();
+    rig.c.resume(tasks[0].id).unwrap();
+    let done = rig.finish(tasks[0].id).await;
+    assert_eq!(done.state, State::Completed, "{done:?}");
+    assert_eq!(done.media_duration_seconds, Some(10.0));
+
+    let calls: Vec<Vec<String>> = rig.calls().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(calls.len(), 1, "expected 1 yt-dlp call for matched Spotify collection track, got {calls:?}");
+    let filter_pos = calls[0].iter().position(|a| a == "--match-filters").unwrap();
+    assert_eq!(
+        calls[0][filter_pos + 1],
+        "!is_live & live_status!=?is_live & live_status!=?is_upcoming & live_status!=?post_live & duration>=5 & duration<=15"
+    );
+    let sleep_pos = calls[0].iter().position(|a| a == "--sleep-interval").unwrap();
+    assert_eq!(&calls[0][sleep_pos..sleep_pos + 4], ["--sleep-interval", "2", "--max-sleep-interval", "5"]);
+
+    // Single Spotify track: 1 call, duration filter, NO sleep interval.
+    let single = rig.download(&matched("Solo", "The Band"), "mp3").await;
+    assert_eq!(single.state, State::Completed, "{single:?}");
+    let calls: Vec<Vec<String>> = rig.calls().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(calls.len(), 2, "expected 1 new call for single Spotify track, got {calls:?}");
+    assert!(calls[1].iter().any(|a| a.contains("duration>=5 & duration<=15")), "{:?}", calls[1]);
+    assert!(!calls[1].iter().any(|a| a == "--sleep-interval"), "{:?}", calls[1]);
+
+    // Approved collection track: 1 call, NO duration filter, YES sleep interval.
+    let _ = collection;
+    let rig2 = Rig::new(19.0).await;
+    let (_c2, t2) = rig2.collection();
+    rig2.c.resume(t2[0].id).unwrap();
+    let failed = rig2.finish(t2[0].id).await;
+    assert_eq!(failed.state, State::Failed);
+    rig2.c.replace_failed_spotify_source(failed.id, &video()).unwrap();
+    let approved_done = rig2.finish(failed.id).await;
+    assert_eq!(approved_done.state, State::Completed, "{approved_done:?}");
+    let calls2: Vec<Vec<String>> = rig2.calls().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let approved_call = calls2.last().unwrap();
+    let fpos = approved_call.iter().position(|a| a == "--match-filters").unwrap();
+    assert!(!approved_call[fpos + 1].contains("duration>="), "{approved_call:?}");
+    assert!(approved_call.iter().any(|a| a == "--sleep-interval"), "{approved_call:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn collection_runs_one_track_at_a_time_while_unrelated_download_uses_free_slot() {
+    let dir = std::env::temp_dir().join("syphon-core-tests").join(format!("spotify-slot-{}", Uuid::new_v4().simple()));
+    let tools = dir.join("tools");
+    let site = dir.join("site");
+    fs::create_dir_all(&tools).unwrap();
+    fs::create_dir_all(site.join("image")).unwrap();
+    for name in ["yt-dlp.exe", "node.exe"] {
+        fs::copy(env!("CARGO_BIN_EXE_fake-media-tool"), tools.join(name)).unwrap();
+    }
+    ffmpeg(&["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "-f", "image2", site.join(PICTURE).to_str().unwrap()]);
+    fs::write(site.join("plain.bin"), b"unrelated-data").unwrap();
+    let server = start(Behavior::folder(site), 0).await;
+    let base = reqwest::Url::parse(&format!("http://{}/", server.addr)).unwrap();
+    let options = TransferOptions { maximum_concurrent_downloads: 2, ..Default::default() };
+    let c = Coordinator::open(&dir.join("store"), options).await.unwrap();
+    c.use_media_tools(Lookup { directory: Some(tools.clone()), ..Lookup::from_environment() });
+    c.use_spotify(Spotify::local(base.clone(), base));
+
+    let tone = dir.join("tone.mp3");
+    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", tone.to_str().unwrap()]);
+    let info = json!({ "title": "Upload", "duration": 10.0, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 1080, "width": 1920 }] });
+    let script = json!({ "stdout": info.to_string(), "download": { "duration": 10.0, "sleep_ms": 500, "write": { "ext": "mp3", "from": tone } } });
+    fs::write(tools.join("fake.json"), script.to_string()).unwrap();
+
+    let (album, mut matches) = playlist(&["One", "Two", "Three"]);
+    for (i, m) in matches.iter_mut().enumerate() {
+        m.video.set_query(Some(&format!("v=slot000000{}", i + 1)));
+    }
+    let tasks = c.queue_spotify_collection(&album, &matches, &[], "https://open.spotify.com/playlist/x", &dir.join("music"), "mp3", true).unwrap();
+    let other = c.accept(BrowserDownload {
+        request_id: Uuid::new_v4(),
+        url: format!("http://{}/plain.bin", server.addr),
+        folder: dir.join("other"),
+        ..Default::default()
+    }).unwrap().task_id;
+
+    // Wait for the unrelated download to finish; at that moment, at most 1 collection member may be active.
+    c.wait_idle(other).await;
+    assert_eq!(c.get(other).unwrap().state, State::Completed);
+    let active_members = tasks
+        .iter()
+        .filter(|t| matches!(c.get(t.id).unwrap().state, State::Starting | State::Downloading | State::Assembling | State::Publishing))
+        .count();
+    assert!(active_members <= 1, "expected at most 1 active collection member, got {active_members}");
+    assert_eq!(c.get(tasks[1].id).unwrap().state, State::Queued, "second track should still be queued while first runs");
+    assert_eq!(c.get(tasks[2].id).unwrap().state, State::Queued, "third track should still be queued while first runs");
+
+    for t in &tasks {
+        c.wait_idle(t.id).await;
+        assert_eq!(c.get(t.id).unwrap().state, State::Completed);
+    }
 }

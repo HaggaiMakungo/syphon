@@ -101,7 +101,11 @@ fn tool_output_becomes_a_fixed_explanation() {
     assert_eq!((forbidden.category.as_str(), forbidden.message.as_str()), ("http-403", "The media server returned HTTP 403 and refused access. Refresh the source link; if it persists, check access on the original site."));
     assert!(!forbidden.transient());
     assert_eq!(forbidden.diagnostic().unwrap(), "Tool: yt-dlp · Exit code: 1 · Category: http-403");
-    assert_eq!(classified(&["Sign in to confirm you're not a bot", "connection timed out"]).category, "account-required");
+    let bot = classified(&["Sign in to confirm you're not a bot", "connection timed out"]);
+    let account = classified(&["Please sign in to view this video"]);
+    assert_eq!(bot.category, "bot-check");
+    assert_eq!(account.category, "account-required");
+    assert_eq!(bot.message, account.message);
     assert_eq!(classified(&["This video is DRM pro", "tected"]).category, "protected-media");
     assert!(classified(&["HTTP Error 503"]).transient());
     assert!(classified(&["Connection reset by peer"]).transient());

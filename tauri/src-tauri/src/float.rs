@@ -307,7 +307,7 @@ fn needs_fresh_link(task: &Task) -> bool {
 fn recovery(code: &str, restart_required: bool) -> (&'static str, &'static str, Action) {
     let retry = if restart_required { Action::Restart } else { Action::Retry };
     match code {
-        "http-401" | "http-403" | "account-required" => ("The source needs permission or the saved link has expired.", "Open the original page, sign in if needed, then send a fresh link with Syphon This. Enable browser sign-in in the extension when the site requires it.", Action::None),
+        "http-401" | "http-403" | "account-required" | "bot-check" => ("The source needs permission or the saved link has expired.", "Open the original page, sign in if needed, then send a fresh link with Syphon This. Enable browser sign-in in the extension when the site requires it.", Action::None),
         "http-404" | "http-410" | "unavailable" => ("This item is no longer available at the saved link.", "Check the original page. If the item is still available, send a new link with Syphon This.", Action::None),
         "http-429" => ("The site is limiting download requests.", "Wait before retrying. Reduce simultaneous downloads if the site keeps limiting requests.", Action::Retry),
         "network" | "server" => ("The connection was interrupted or the server is unavailable.", "Check your internet connection, then retry. Saved parts will be reused when the source supports it.", retry),
@@ -338,7 +338,17 @@ fn failure(task: &Task) -> Problem {
         action = Action::Restart;
     }
 
-    if matches!(code, "http-401" | "http-403" | "account-required") || needs_fresh_link(task) {
+    if code == "bot-check" && task.spotify_track.is_some() {
+        return Problem {
+            icon: "alert",
+            title: "Download failed",
+            text: "YouTube is limiting downloads from your connection. Wait a few hours, then try again.".into(),
+            line: "YouTube is limiting downloads".into(),
+            action: if task.restart_required { Action::Restart } else { Action::Retry },
+        };
+    }
+
+    if matches!(code, "http-401" | "http-403" | "account-required" | "bot-check") || needs_fresh_link(task) {
         let saved = if task.received > 0 { " Your downloaded parts are still saved." } else { "" };
         if sent_page(task) {
             return Problem {
@@ -602,6 +612,33 @@ mod tests {
         assert!(problem["text"].as_str().unwrap().starts_with("The site returned a web page instead of the file."), "{problem}");
         // The popup that takes a new link still opens for it.
         assert!(link_expired(&page));
+    }
+
+    #[test]
+    fn bot_check_on_non_spotify_matches_account_required() {
+        let mut acct = failed("video.mp4", "account-required", 0, 0);
+        acct.media_format = Some("mp4".into());
+        let mut bot = failed("video.mp4", "bot-check", 0, 0);
+        bot.media_format = Some("mp4".into());
+        assert_eq!(row(&bot)["problem"], row(&acct)["problem"]);
+        assert_eq!(row(&bot)["problem"]["title"], "Link expired");
+    }
+
+    #[test]
+    fn single_spotify_track_bot_check_shows_limit_message_not_sign_in() {
+        let mut bot = failed("The Band - Solo.mp3", "bot-check", 0, 0);
+        bot.media_format = Some("mp3".into());
+        bot.spotify_track = Some(serde_json::from_value(json!({
+            "Title": "Solo",
+            "Artist": "The Band",
+            "DurationMs": 10000,
+            "Artwork": ""
+        })).unwrap());
+        let problem = row(&bot)["problem"].clone();
+        assert_eq!(problem["text"], "YouTube is limiting downloads from your connection. Wait a few hours, then try again.");
+        assert_eq!(problem["action"], "retry");
+        assert!(!problem["text"].as_str().unwrap().to_lowercase().contains("sign in"));
+        assert!(!link_expired(&bot));
     }
 
     #[test]

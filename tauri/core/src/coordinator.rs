@@ -39,6 +39,10 @@ const BUSY: &str = "A selected record changed or is busy. Reopen Clear downloads
 const WAITING: &str = "Waiting for a download slot…";
 const HELD: &str = "Waiting for the scheduled start. Keep Syphon open.";
 const UNSAVED: &str = "Progress could not be saved. Check free space and folder access before resuming.";
+pub(crate) const BOT_CHECK_COLLECTION_MESSAGE: &str =
+    "YouTube is limiting downloads from your connection. Wait a few hours, then choose Try again.";
+const BOT_CHECK_SINGLE_MESSAGE: &str =
+    "YouTube is limiting downloads from your connection. Wait a few hours, then try again.";
 
 struct Worker {
     cancel: CancellationToken,
@@ -236,7 +240,10 @@ impl Inner {
         task.bytes_per_second = 0.0;
         task.restart_required |= error.failure == Failure::ServerChanged;
         task.diagnostic = Some(diagnostic(error));
-        let (code, message) = classify(error);
+        let (code, mut message) = classify(error);
+        if code == "bot-check" && task.spotify_track.is_some() && task.spotify_collection.is_none() {
+            message = BOT_CHECK_SINGLE_MESSAGE.into();
+        }
         task.failure_code = Some(code);
         task.message = message;
         if let Err(reason) = self.set(task.clone()) {
@@ -263,7 +270,23 @@ impl Inner {
             return;
         }
         while !self.closing && self.active.len() < self.options.maximum_concurrent_downloads as usize {
-            let next = self.pending.iter().enumerate().min_by_key(|(_, id)| self.tasks.get(id).map_or((0, u64::MAX), |t| (-t.priority, t.queue_order)));
+            let active_collections: HashSet<Uuid> = self
+                .active
+                .iter()
+                .filter_map(|id| self.tasks.get(id).and_then(|t| t.spotify_collection.as_ref().map(|c| c.id)))
+                .collect();
+            let next = self
+                .pending
+                .iter()
+                .enumerate()
+                .filter(|(_, id)| {
+                    !self
+                        .tasks
+                        .get(id)
+                        .and_then(|t| t.spotify_collection.as_ref().map(|c| c.id))
+                        .is_some_and(|cid| active_collections.contains(&cid))
+                })
+                .min_by_key(|(_, id)| self.tasks.get(id).map_or((0, u64::MAX), |t| (-t.priority, t.queue_order)));
             let Some((index, _)) = next else { return };
             let id = self.pending.remove(index);
             if self.active.contains(&id) || self.workers.get(&id).is_none_or(|w| w.cancel.is_cancelled()) {
@@ -569,6 +592,36 @@ async fn run(shared: Arc<Shared>, id: Uuid, cancel: CancellationToken, permit: o
     let Err(error) = attempts(&shared, id, &cancel, permit).await else { return };
     let mut inner = shared.lock();
     if !cancel.is_cancelled() {
+        if classify(&error).0 == "bot-check" {
+            if let Some(collection_id) = inner.tasks.get(&id).and_then(|t| t.spotify_collection.as_ref().map(|c| c.id)) {
+                if let Some(mut task) = inner.tasks.get(&id).cloned() {
+                    task.state = State::Paused;
+                    task.received = task.committed;
+                    task.retry_at = None;
+                    task.connections = 0;
+                    task.bytes_per_second = 0.0;
+                    task.diagnostic = Some(diagnostic(&error));
+                    task.failure_code = Some("bot-check".into());
+                    task.message = BOT_CHECK_COLLECTION_MESSAGE.into();
+                    if let Err(reason) = inner.set(task.clone()) {
+                        task.message = UNSAVED.into();
+                        task.diagnostic = Some(reason);
+                        inner.timing.remove(&id);
+                        inner.tasks.insert(id, task);
+                    }
+                }
+                let others: Vec<Uuid> = inner
+                    .tasks
+                    .values()
+                    .filter(|t| t.id != id && inner.workers.contains_key(&t.id) && t.spotify_collection.as_ref().is_some_and(|c| c.id == collection_id))
+                    .map(|t| t.id)
+                    .collect();
+                for other in others {
+                    begin_pause(&mut inner, other, false);
+                }
+                return;
+            }
+        }
         inner.fail(id, &error);
         return;
     }

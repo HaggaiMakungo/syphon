@@ -760,7 +760,17 @@ impl Engine {
             }
             // A group's members are all tried; the first one that could not is what gets said.
             Some("resume") => {
-                let ids = tasks()?;
+                let target = task()?;
+                let all = coordinator.tasks();
+                let is_spotify_collection = all.iter().any(|t| t.spotify_collection.as_ref().is_some_and(|c| c.id == target));
+                let ids: Vec<Uuid> = if is_spotify_collection {
+                    all.iter()
+                        .filter(|t| t.spotify_collection.as_ref().is_some_and(|c| c.id == target) && !matches!(t.state, State::Failed | State::Cancelled))
+                        .map(|t| t.id)
+                        .collect()
+                } else {
+                    members(&all, target)
+                };
                 ids.iter().for_each(|id| self.offers.renewals.asked(*id));
                 let stuck: Vec<String> = ids.into_iter().filter_map(|id| coordinator.resume(id).err()).collect();
                 stuck.into_iter().next().map_or(Ok(Value::Null), Err)?
@@ -2211,7 +2221,8 @@ mod tests {
             let ids = {
                 let saved = syphon_coordinator::Store::open(&store).unwrap();
                 ["a", "b"].map(|name| {
-                    let mut task = member(&group, name, State::Failed);
+                    let state = if command == "resume" { State::Paused } else { State::Failed };
+                    let mut task = member(&group, name, state);
                     task.url = server.url();
                     task.destination = dir.join("downloads").join(format!("{command}-{name}.bin"));
                     task.part_path = dir.join("downloads").join(format!(".{command}-{name}.part"));
@@ -2311,6 +2322,74 @@ mod tests {
         assert_eq!((&row["message"], &row["action"]), (&json!("1 of 4 tracks saved \u{b7} 2 need review"), &json!("Review (2)")));
         assert_eq!(row["members"].as_array().unwrap().len(), 3);
         assert_eq!(row["members"][1]["state"], "Failed");
+    }
+
+    #[test]
+    fn a_blocked_collection_row_offers_try_again_ahead_of_review() {
+        let group = SpotifyCollection {
+            id: Uuid::new_v4(),
+            name: "Trip Hop".into(),
+            track_count: 6,
+            unmatched: vec!["Song E".into(), "Song F".into()],
+            source_url: Some("https://open.spotify.com/playlist/x".into()),
+            positions: None,
+        };
+        let mut blocked = member(&group, "c", State::Paused);
+        blocked.failure_code = Some("bot-check".into());
+        let tasks = [
+            member(&group, "a", State::Completed),
+            member(&group, "b", State::Failed),
+            blocked.clone(),
+            member(&group, "d", State::Paused),
+        ];
+        let row = &rows(&tasks)[0];
+        assert_eq!((&row["state"], &row["action"]), (&json!("Paused"), &json!("Try again")));
+        assert_eq!(row["message"], json!("1 of 6 tracks saved \u{b7} YouTube is limiting downloads \u{b7} 3 need review"));
+
+        let running = [
+            member(&group, "a", State::Completed),
+            blocked,
+            member(&group, "d", State::Queued),
+        ];
+        let row = &rows(&running)[0];
+        assert_eq!((&row["state"], &row["action"]), (&json!("Downloading"), &json!("Pause")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn resume_on_spotify_collection_leaves_failed_and_cancelled_members_alone() {
+        let dir = temp("resume-spotify");
+        let server = start(Behavior::new(10_000), 0).await;
+        let group = SpotifyCollection { id: Uuid::new_v4(), name: "Mix".into(), track_count: 3, unmatched: Vec::new(), source_url: None, positions: None };
+        let (paused_id, failed_id, cancelled_id) = {
+            let saved = syphon_coordinator::Store::open(&dir.join("store")).unwrap();
+            let mut paused = member(&group, "paused", State::Paused);
+            paused.failure_code = Some("bot-check".into());
+            let mut failed = member(&group, "failed", State::Failed);
+            failed.message = "Duration changed.".into();
+            let mut cancelled = member(&group, "cancelled", State::Cancelled);
+            cancelled.message = "Cancelled.".into();
+            for task in [&mut paused, &mut failed, &mut cancelled] {
+                task.url = server.url();
+                task.destination = dir.join("downloads").join(task.destination.file_name().unwrap());
+                task.part_path = task.destination.with_extension("part");
+            }
+            saved.save(&paused).unwrap();
+            saved.save(&failed).unwrap();
+            saved.save(&cancelled).unwrap();
+            (paused.id, failed.id, cancelled.id)
+        };
+        let e = engine(&dir).await;
+        let reply = send(&e, &json!({ "id": 1, "cmd": "resume", "task": group.id }).to_string()).await;
+        assert_eq!(reply["ok"], true, "{reply}");
+        let c = e.coordinator().unwrap();
+        let failed = c.get(failed_id).unwrap();
+        let cancelled = c.get(cancelled_id).unwrap();
+        assert_eq!((failed.state, failed.message.as_str()), (State::Failed, "Duration changed."));
+        assert_eq!((cancelled.state, cancelled.message.as_str()), (State::Cancelled, "Cancelled."));
+        c.wait_idle(paused_id).await;
+        let paused = c.get(paused_id).unwrap();
+        assert_eq!((paused.state, paused.failure_code.as_deref()), (State::Completed, None), "{paused:?}");
+        e.close().await;
     }
 
     #[test]
