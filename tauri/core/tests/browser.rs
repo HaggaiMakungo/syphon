@@ -458,3 +458,16 @@ async fn a_browser_download_goes_to_the_folder_the_window_names() {
     a.coordinator.wait_idle(reply.task_id.unwrap()).await;
     assert!(chosen.join("Misc").join("moved.bin").exists());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clip_is_offered_under_its_own_name() {
+    let a = app(true).await;
+    let clip = request("clip", json!({ "url": format!("http://{}/talk.mp4", a.server.addr), "format": "mp4", "title": "A talk", "clipStart": 21, "clipEnd": 51.5, "showOptions": true, "quality": "1080p" }));
+    let reply = a.send(&clip).await;
+    assert_eq!(reply.status, "accepted", "{}", reply.message);
+    assert_eq!(a.window.offers.lock().unwrap()[0].name, "A talk (clip 0.21-0.51.5).mp4");
+    assert_eq!(a.coordinator.get(reply.task_id.unwrap()).unwrap().clip, Some(Clip { start: 21.0, end: 51.5 }));
+    assert_eq!(a.send(&clip).await.task_id, reply.task_id);
+    let other = BrowserRequest { clip_start: Some(30.0), ..clip };
+    assert_eq!(a.send(&other).await.status, "rejected");
+}

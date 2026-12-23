@@ -420,3 +420,30 @@ async fn sorted_server_renames_pause_reopen_restart_remove_and_avoid_overwrites(
     let done_legacy = finish(&c, legacy_id).await;
     assert_eq!(done_legacy.destination, root.join("Misc").join("report.pdf"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clip_is_its_own_download() {
+    let d = temp("clip");
+    let c = Coordinator::open(&d.join("store"), TransferOptions::default()).await.unwrap();
+    let whole = BrowserDownload { format: Some("mp4".into()), title: Some("A talk".into()), ..download(&d, "https://www.youtube.com/watch?v=dQw4w9WgXcQ") };
+    let cut = |start, end| BrowserDownload { request_id: Uuid::new_v4(), clip: Some(Clip { start, end }), ..whole.clone() };
+    let name = |r: BrowserDownload| c.accept_paused(r).unwrap().task.unwrap().destination.file_name().unwrap().to_str().unwrap().to_string();
+    assert_eq!(name(whole.clone()), "A talk.mp4");
+    let first = cut(21.0, 51.0);
+    assert_eq!(name(first.clone()), "A talk (clip 0.21-0.51).mp4");
+    assert_eq!(name(cut(60.0, 90.5)), "A talk (clip 1.00-1.30.5).mp4");
+    assert_eq!(name(cut(21.0, 51.0)), "A talk (clip 0.21-0.51) (2).mp4");
+    // The times are part of what a request ID stands for.
+    let task = c.accept_paused(first.clone()).unwrap().task_id;
+    assert_eq!(c.browser_download_status(&first).unwrap().unwrap().task_id, task);
+    let moved = BrowserDownload { clip: Some(Clip { start: 22.0, end: 51.0 }), ..first.clone() };
+    assert!(matches!(c.accept_paused(moved), Err(AcceptError::Rejected(m)) if m.contains("different link")));
+    for bad in [BrowserDownload { format: Some("mp3".into()), ..cut(1.0, 5.0) }, cut(5.0, 1.0), cut(-1.0, 5.0), cut(1.0, f64::INFINITY)] {
+        assert!(matches!(c.accept_paused(bad), Err(AcceptError::Rejected(m)) if m == "Invalid clip times."));
+    }
+    // Kept across a restart; a whole video's record does not mention clips.
+    let saved = serde_json::to_string(&c.get(task).unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<Task>(&saved).unwrap().clip, first.clip);
+    let plain = c.accept_paused(whole).unwrap().task.unwrap();
+    assert!(!serde_json::to_string(&plain).unwrap().contains("\"Clip\""));
+}

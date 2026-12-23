@@ -4,7 +4,7 @@ export const SIGNIN_PERMISSION = { permissions: ["cookies"], origins: ["http://*
 // The result must never be written to extension storage.
 export async function withBrowserContext(api, request) {
   const clean = { ...request }; delete clean.context;
-  if (!["download", "media-inspect"].includes(clean.action)) return clean;
+  if (!["download", "clip", "media-inspect"].includes(clean.action)) return clean;
   const { useBrowserSignin } = await api.storage.local.get("useBrowserSignin");
   if (!useBrowserSignin) return clean;
   if (!await api.permissions.contains(SIGNIN_PERMISSION)) throw new Error("Enable browser sign-in permission in the extension.");

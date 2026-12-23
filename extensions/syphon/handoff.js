@@ -10,6 +10,10 @@ export function supportedLink(value) {
   } catch { return false; }
 }
 
+// How apps without clips refuse one: which check comes first depends on what the request carries.
+const CLIPS_UNKNOWN = new Set(["Unsupported Syphon browser request.", "Invalid original download page.", "Invalid download options.",
+  "Invalid video inspection reference.", "Browser sign-in is supported for downloads and media inspection."]);
+
 export function downloadRequest(url, requestId = crypto.randomUUID(), options = {}) {
   if (!supportedLink(url)) throw new Error("Syphon this supports HTTP and HTTPS links without embedded credentials.");
   const request = { version: 1, action: "download", requestId, url };
@@ -47,6 +51,12 @@ export function downloadRequest(url, requestId = crypto.randomUUID(), options = 
       request[key] = options[key];
     }
   }
+  if (options.clip !== undefined) {
+    const { start, end } = options.clip;
+    if (request.format !== "mp4" || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < 0.999) throw new Error("Invalid clip times.");
+    // An action of its own: apps that predate clips ignore unknown fields, and would save the whole video.
+    Object.assign(request, { action: "clip", clipStart: start, clipEnd: end });
+  }
   return request;
 }
 
@@ -73,6 +83,8 @@ export async function handoff(api, request) {
     const wire = await withBrowserContext(api, request); prepared = true;
     response = await api.runtime.sendNativeMessage(HOST, wire);
     if (!validReply(response, request)) throw new Error("Invalid acknowledgment");
+    if (request.action === "clip" && CLIPS_UNKNOWN.has(response.message))
+      response = { ...response, message: "Update Syphon to save clips. Whole videos still download." };
   } catch {
     response = { version: 1, requestId: request.requestId, status: "unavailable", taskId: null,
       message: prepared ? "Syphon could not confirm this handoff. Open the app and use Retry in this extension. Your browser download was not cancelled." : "Browser sign-in data could not be read or is too large. Check sign-in permissions in the extension, or turn browser sign-in off. Your browser download was not cancelled." };

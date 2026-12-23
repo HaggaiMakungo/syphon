@@ -442,3 +442,37 @@ async fn a_conversion_is_sized_from_what_it_has_written() {
     c.wait_idle(id).await;
     assert_eq!((c.get(id).unwrap().estimated_total, c.get(id).unwrap().state), (None, State::Completed));
 }
+
+fn seconds(file: &Path) -> f64 {
+    let out = std::process::Command::new(tool(Tool::Ffprobe)).args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(file).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clip_saves_only_its_part() {
+    let (dir, server, c) = served("clip", "12", None).await;
+    for name in ["talk.mp4", "talk.m3u8"] {
+        let t = finish(&c, BrowserDownload { clip: Some(Clip { start: 3.5, end: 7.0 }), ..request(&dir, &server, name, "mp4") }).await;
+        assert_eq!(t.state, State::Completed, "{name}: {t:?}");
+        assert!((seconds(&t.destination) - 3.5).abs() < 0.15, "{name}: {}", seconds(&t.destination));
+        assert_eq!(codecs(&t.destination), ["h264", "aac"], "{name}");
+        assert_eq!(t.media_duration_seconds, Some(3.5), "{name}");
+    }
+    let whole = finish(&c, request(&dir, &server, "talk.mp4", "mp4")).await;
+    assert!((seconds(&whole.destination) - 12.0).abs() < 0.2);
+    let late = finish(&c, BrowserDownload { clip: Some(Clip { start: 8.0, end: 20.0 }), ..request(&dir, &server, "talk.mp4", "mp4") }).await;
+    assert_eq!((late.state, late.message.contains("ends after the video")), (State::Failed, true), "{late:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_clip_keeps_its_times_in_its_name() {
+    let fake = Fake::new("Lecture", mp4());
+    let (dir, c) = fake.open("page-clip", TransferOptions::default()).await;
+    let request = |start, end| BrowserDownload { request_id: Uuid::new_v4(), url: VIDEO.into(), folder: dir.join("in"), youtube_format: Some("137".into()), clip: Some(Clip { start, end }), ..Default::default() };
+    let t = finish(&c, request(2.0, 6.0)).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &dir.join("in").join("Lecture (clip 0.02-0.06).mp4")), "{t:?}");
+    assert_eq!(t.media_duration_seconds, Some(4.0));
+    assert!(fake.downloads()[0].join(" ").contains("--download-sections *2-6 "));
+    let late = finish(&c, request(5.0, 60.0)).await;
+    assert_eq!((late.state, fake.downloads().len()), (State::Failed, 1), "{late:?}");
+}

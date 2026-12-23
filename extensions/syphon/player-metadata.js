@@ -1,8 +1,11 @@
 // Runs in the page world. Return only bounded metadata, never player code, cookies or media URLs.
 export function readYoutubePlayer() {
-  let response;
-  try { response = document.querySelector('#movie_player')?.getPlayerResponse?.(); } catch {}
-  response ||= globalThis.ytInitialPlayerResponse;
+  // A page can hold a watch player and a Shorts player: use the one showing this page's video.
+  const responses = ['#movie_player', '#shorts-player'].map(selector => {
+    try { return document.querySelector(selector)?.getPlayerResponse?.(); } catch { return null; }
+  }).concat(globalThis.ytInitialPlayerResponse).filter(Boolean);
+  const page = String(globalThis.location?.href || '');
+  const response = responses.find(r => r.videoDetails?.videoId && page.includes(r.videoDetails.videoId)) ?? responses[0];
   if (!response || typeof response !== 'object') return null;
   const details = response.videoDetails || {}, data = response.streamingData || {};
   const formats = [...(Array.isArray(data.formats) ? data.formats : []), ...(Array.isArray(data.adaptiveFormats) ? data.adaptiveFormats : [])].slice(0, 256);

@@ -134,7 +134,7 @@ impl Coordinator {
     /// Answers a browser request with a download already here, keeping its receipt.
     pub fn use_existing(&self, task_id: Uuid, request: BrowserDownload) -> Result<Acceptance, AcceptError> {
         let url = syphon_engine::validate_url(&request.url).map_err(|e| AcceptError::Rejected(e.message))?;
-        let hash = browser_identity(url.as_str(), request.format.as_deref(), request.video_stream, request.audio_stream, request.youtube_format.as_deref(), request.quality_height);
+        let hash = browser_identity(url.as_str(), request.format.as_deref(), request.video_stream, request.audio_stream, request.youtube_format.as_deref(), request.quality_height, request.clip);
         let unavailable = |e: String| AcceptError::Unavailable(e);
         let mut inner = self.shared.lock();
         if inner.closing {

@@ -154,7 +154,7 @@ async fn the_arguments_convert_a_served_stream() {
     let server = serve(&dir).await;
     for format in ["mp4", "mp3", "m4a", "opus", "wav", "flac"] {
         let part = dir.join(format!("out-{format}.part"));
-        let choice = Conversion { format: format.into(), video_stream: None, audio_stream: None };
+        let choice = Conversion { format: format.into(), video_stream: None, audio_stream: None, clip: None };
         let args = convert_args(&choice, &at(&server, "master.m3u8"), &part).unwrap();
         run(&tool(Tool::Ffmpeg), Tool::Ffmpeg, &args, None, &Default::default(), std::time::Duration::from_secs(60)).await.unwrap_or_else(|e| panic!("{format}: {e}"));
         assert!(part.metadata().unwrap().len() > 1000, "{format}");
@@ -164,7 +164,7 @@ async fn the_arguments_convert_a_served_stream() {
 #[test]
 fn the_arguments_are_the_ones_the_c_sharp_app_uses() {
     let url = Url::parse("https://a.example/v.m3u8").unwrap();
-    let of = |format: &str, video, audio| convert_args(&Conversion { format: format.into(), video_stream: video, audio_stream: audio }, &url, Path::new("p")).unwrap().join(" ");
+    let of = |format: &str, video, audio| convert_args(&Conversion { format: format.into(), video_stream: video, audio_stream: audio, clip: None }, &url, Path::new("p")).unwrap().join(" ");
     let mp3 = of("mp3", None, None);
     assert!(mp3.starts_with("-nostdin -hide_banner -n -stats_period 0.5 -progress pipe:1 -v error -protocol_whitelist http,https,tcp,tls -format_whitelist mov,"), "{mp3}");
     assert!(mp3.ends_with("-tls_verify 1 -i https://a.example/v.m3u8 -map 0:a:0 -vn -sn -dn -c:a libmp3lame -b:a 192k -f mp3 p"), "{mp3}");
@@ -175,7 +175,7 @@ fn the_arguments_are_the_ones_the_c_sharp_app_uses() {
     for option in ["-cookies", "-headers", "-user_agent"] {
         assert!(!mp3.contains(option));
     }
-    assert_eq!(convert_args(&Conversion { format: "exe".into(), video_stream: None, audio_stream: None }, &url, Path::new("p")).unwrap_err(), "Unsupported audio format.");
+    assert_eq!(convert_args(&Conversion { format: "exe".into(), video_stream: None, audio_stream: None, clip: None }, &url, Path::new("p")).unwrap_err(), "Unsupported audio format.");
 }
 
 #[test]
@@ -196,4 +196,15 @@ fn media_info_is_written_as_the_c_sharp_app_writes_it() {
     };
     let expected: serde_json::Value = serde_json::from_str(include_str!("fixtures/media-info.json")).unwrap();
     assert_eq!(serde_json::to_value(&info).unwrap(), expected);
+}
+
+#[test]
+fn a_clip_seeks_first_and_encodes_only_its_part() {
+    let url = Url::parse("https://a.example/v.mp4").unwrap();
+    let args = |clip| convert_args(&Conversion { format: "mp4".into(), video_stream: Some(0), audio_stream: Some(1), clip }, &url, Path::new("p")).unwrap().join(" ");
+    let cut = args(Some(syphon_coordinator::Clip { start: 21.5, end: 51.6 }));
+    assert!(cut.contains(" -ss 21.5 -t 30.100 -i https://a.example/v.mp4 -map 0:0 -map 0:1 -sn -dn -c:v libx264 "), "{cut}");
+    assert!(cut.ends_with(" -movflags +faststart -f mp4 p") && !cut.contains("copy"), "{cut}");
+    let whole = args(None);
+    assert!(whole.contains(" -sn -dn -c copy -movflags") && !whole.contains("-ss"), "{whole}");
 }

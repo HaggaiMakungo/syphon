@@ -4,11 +4,11 @@
 
 use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
-    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
+    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
     placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
 use crate::music::{embed, DURATION_TOLERANCE_SECONDS};
-use crate::names::{free_destination, safe_filename};
+use crate::names::{clip_filename, free_destination, safe_filename};
 use crate::policy::ensure_space;
 use crate::{State, Task};
 use reqwest::Url;
@@ -26,6 +26,7 @@ use uuid::Uuid;
 const LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 const PLAYLIST_1080: &str = "syphon-max-1080";
 const SELECTED_GONE: &str = "The selected stream is no longer available. Open the media menu and choose again.";
+const UNDECODABLE: &str = "This video's format cannot be cut. Choose another quality, or download the whole video.";
 const BLOCK: usize = 1024 * 1024;
 const FROM_PLAYBACK: &str = "Full video duration × observed output bytes per second of video playback. Variable bitrate and final container overhead may differ.";
 
@@ -53,7 +54,15 @@ fn chosen<'a>(task: &Task, format: &str, info: &'a MediaInfo) -> Option<&'a Medi
     } else if let Some(stream) = task.video_stream {
         qualities.find(|q| q.video_stream == stream && q.audio_stream == task.audio_stream)
     } else {
-        qualities.next()
+        qualities.find(|q| task.clip.is_none() || !cannot_decode(&q.codec))
+    }
+}
+
+/// Whether the clip lies within a video this long. A second over is only rounding.
+fn check_clip(task: &Task, duration: Option<f64>) -> Result<(), DownloadError> {
+    match (task.clip, duration.filter(|d| d.is_finite() && *d > 0.0)) {
+        (Some(clip), Some(duration)) if clip.end > duration + 1.0 || clip.start >= duration => Err(failed("The clip ends after the video does. Choose the clip again.")),
+        _ => Ok(()),
     }
 }
 
@@ -140,14 +149,16 @@ impl Job<'_> {
 
     fn duration(&self, seconds: Option<f64>) {
         if let Some(seconds) = seconds.filter(|s| s.is_finite() && *s > 0.0) {
-            self.show(|t| t.media_duration_seconds = Some(seconds));
+            // For a clip, what is being saved is only as long as the clip.
+            self.show(|t| t.media_duration_seconds = Some(t.clip.map_or(seconds, |clip| clip.length())));
         }
     }
 
     fn estimate(&self, bytes: Option<i64>, source: &str) {
         if let Some(bytes) = bytes.and_then(|b| u64::try_from(b).ok()).filter(|b| *b > 0) {
             self.show(|t| {
-                if t.total.is_none() && bytes > t.received {
+                // A clip is encoded again, so what the source said about its size does not apply.
+                if t.total.is_none() && bytes > t.received && (t.clip.is_none() || source == FROM_PLAYBACK) {
                     (t.estimated_total, t.size_estimate_source) = (Some(bytes), Some(source.into()));
                 }
             });
@@ -231,15 +242,19 @@ async fn estimate_selected(job: &Job<'_>, lookup: &Lookup, task: &Task, url: &Ur
 /// FFmpeg from the link to the part file.
 async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conversion, url: &Url, tags: &mut Option<BTreeMap<String, String>>, cancel: &CancellationToken) -> Result<(), DownloadError> {
     // Refuses protected and live streams before anything is fetched.
-    manifest_duration(url, cancel).await.map_err(|e| e.into_download_error())?;
+    check_clip(task, manifest_duration(url, cancel).await.map_err(|e| e.into_download_error())?)?;
     if selected.format == "mp4" && selected.video_stream.is_none() {
         let info = probe_stream(lookup, url, false, cancel).await.map_err(|e| e.into_download_error())?;
         *tags = info.tags.clone();
+        check_clip(task, info.duration)?;
         job.duration(info.duration);
         let best = match task.quality_height {
             Some(height) => info.qualities.iter().find(|q| display_tier(q.height) == height).ok_or_else(|| failed("The selected quality is no longer available. Refresh the video menu and choose again."))?,
-            None => info.qualities.first().ok_or_else(|| failed("This source has no downloadable video stream."))?,
+            None => info.qualities.iter().find(|q| task.clip.is_none() || !cannot_decode(&q.codec)).or(info.qualities.first()).ok_or_else(|| failed("This source has no downloadable video stream."))?,
         };
+        if task.clip.is_some() && cannot_decode(&best.codec) {
+            return Err(failed(UNDECODABLE));
+        }
         if selected.audio_stream.is_none() || selected.audio_stream == best.audio_stream {
             job.estimate(best.estimated_bytes, "Duration and selected stream bitrates; final container size may differ.");
         }
@@ -279,7 +294,12 @@ impl Job<'_> {
         let task = inner.tasks.get(&self.id).ok_or_else(|| storage(GONE.into()))?;
         let format = task.media_format.as_deref().unwrap_or_default();
         let quality = task.youtube_format.as_deref().map(|q| format!("-{q}")).unwrap_or_default();
-        let placeholder = placeholder_stem(url) + &quality;
+        let named = |stem: String| {
+            let name = format!("{stem}.{format}");
+            task.clip.map_or(name.clone(), |clip| clip_filename(&name, &clip))
+        };
+        let placeholder = named(placeholder_stem(url) + &quality);
+        let placeholder = placeholder.strip_suffix(&format!(".{format}")).unwrap_or(&placeholder);
         let current = task.destination.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
         let numbered = current.strip_prefix(&format!("{placeholder} (")).and_then(|rest| rest.strip_suffix(')')).is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2));
         let chosen = task.extra.get("PreserveFilename").is_some_and(|v| *v == true);
@@ -287,7 +307,10 @@ impl Job<'_> {
             return Ok(());
         }
         let folder = task.destination.parent().ok_or_else(|| storage("Choose a destination filename.".into()))?;
-        let destination = free_destination(folder, &safe_filename(&format!("{title}.{format}")), &inner.destinations_besides(self.id)).map_err(storage)?;
+        let destination = free_destination(folder, &match task.clip {
+            Some(clip) => clip_filename(&safe_filename(&format!("{title}.{format}")), &clip),
+            None => safe_filename(&format!("{title}.{format}")),
+        }, &inner.destinations_besides(self.id)).map_err(storage)?;
         inner.change(self.id, |t| t.destination = destination).map_err(storage)?;
         drop(inner);
         self.shared.notify();
@@ -334,9 +357,15 @@ async fn extract(
         if cancel.is_cancelled() {
             return Err(cancelled());
         }
+        check_clip(task, info.duration)?;
+        let picked = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id)));
+        if task.clip.is_some() && picked.is_some_and(|q| cannot_decode(&q.codec)) {
+            return Err(failed(UNDECODABLE));
+        }
         let size = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id))).and_then(|q| q.estimated_bytes);
         if let Some(size) = size.and_then(|s| u64::try_from(s).ok()).filter(|_| protect) {
-            ensure_space(&task.part_path, size.saturating_mul(3))?;
+            let share = task.clip.zip(info.duration).map_or(1.0, |(clip, whole)| (clip.length() / whole).min(1.0));
+            ensure_space(&task.part_path, (size.saturating_mul(3) as f64 * share) as u64)?;
         }
         *tags = info.tags.clone();
         job.name_after(info.title.as_deref(), &page)?;
@@ -356,6 +385,10 @@ async fn extract(
     let node = lookup.find(Tool::Node).map_err(failed)?;
     let ffmpeg = lookup.find(Tool::Ffmpeg).map_err(failed)?;
     let jar = context.map(CookieFile::new).transpose().map_err(|_| failed("The browser sign-in could not be prepared."))?;
+    if task.clip.is_some() {
+        // A section cannot be carried on with, so an interrupted clip starts again.
+        cleanup_partials(&task.part_path)?;
+    }
     let args = download_args(&PageDownload {
         url: &page,
         format,
@@ -368,6 +401,7 @@ async fn extract(
         cover: task.spotify_track.is_none(),
         duration_range,
         sleep_interval,
+        clip: task.clip,
     })
     .map_err(failed)?;
     // A failed or stopped run keeps its partial files, for yt-dlp to carry on with.
@@ -454,10 +488,16 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
         tags = refreshed.tags.clone();
         prepared = Some(refreshed);
     }
+    if !extractor {
+        check_clip(&task, prepared.as_ref().and_then(|info| info.duration))?;
+        if task.clip.is_some() && choice.as_ref().is_some_and(|c| cannot_decode(&c.codec)) {
+            return Err(failed(UNDECODABLE));
+        }
+    }
     if extractor {
         extract(&job, &lookup, &task, &url, context.as_deref(), prepared, protect, &mut tags, cancel).await?;
     } else {
-        let mut selected = Conversion { format: format.clone(), video_stream: task.video_stream, audio_stream: task.audio_stream };
+        let mut selected = Conversion { format: format.clone(), video_stream: task.video_stream, audio_stream: task.audio_stream, clip: task.clip };
         if let (Some(_), Some(choice)) = (&prepared, &choice) {
             (selected.video_stream, selected.audio_stream) = (Some(choice.video_stream), choice.audio_stream);
         }

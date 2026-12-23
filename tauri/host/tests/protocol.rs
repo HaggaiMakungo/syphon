@@ -132,3 +132,19 @@ fn every_listed_extension_may_connect_and_no_other() {
     assert!(!origin_allowed(&allowed, None));
     assert!(!origin_allowed(&[], Some("chrome-extension://laaoobnmccepjhohelgolfeknepaeieb/")));
 }
+
+#[test]
+fn a_clip_is_a_download_with_two_times() {
+    let clip = |times: &str| format!(r#"{{"version":1,"action":"clip","requestId":"{ID}","url":"https://example.com/watch","sourcePage":"https://example.com/watch","showOptions":true,"quality":"1080p","title":"A talk","format":"mp4","youtubeFormat":"137"{times}}}"#);
+    validate(&req(&clip(r#","clipStart":21,"clipEnd":51.5"#))).unwrap();
+    validate(&req(&clip(r#","clipStart":1.3,"clipEnd":2.3"#))).unwrap();
+    for times in ["", r#","clipStart":21"#, r#","clipStart":51,"clipEnd":21"#, r#","clipStart":-1,"clipEnd":21"#, r#","clipStart":21,"clipEnd":21.5"#] {
+        assert_eq!(msg(&clip(times)), "Invalid clip times.", "{times}");
+    }
+    let times = r#","clipStart":21,"clipEnd":51"#;
+    assert_eq!(msg(&clip(times).replace("mp4", "mp3")), "Invalid clip times.");
+    assert_eq!(msg(&clip(times).replace("\"clip\"", "\"download\"")), "Invalid clip times.");
+    // What the app is sent for a whole video is what it always was.
+    let whole = serde_json::to_string(&req(&clip("").replace("\"clip\"", "\"download\""))).unwrap();
+    assert!(!whole.contains("clip"), "{whole}");
+}

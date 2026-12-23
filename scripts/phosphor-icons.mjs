@@ -14,7 +14,7 @@ export async function syncCompanionIcons(){
  if(matches.length!==choices.length)throw Error('Unexpected popup icon inventory: '+matches.length);
  for(const match of matches){const feature=match[0].includes('feature-icon')?' class="icon feature-icon"':'';let svg=await phosphor(choices[i++]);if(feature)svg=svg.replace('class="icon ', 'class="icon feature-icon ');html=html.replace(match[0],svg);}
  await writeFile(popup,html);
- const shared=Object.fromEntries(await Promise.all(['download','refresh','video','music','file-text','x','circle-check','alert-triangle'].map(async n=>[n,await phosphor(n)])));
+ const shared=Object.fromEntries(await Promise.all(['download','refresh','video','music','file-text','x','circle-check','alert-triangle','scissors'].map(async n=>[n,await phosphor(n)])));
  await writeFile(new URL('extensions/syphon/orbital-icons.js',root),'// Generated from the shared Phosphor family.\nexport const orbitalIcons='+JSON.stringify(shared)+';\n');
  const overlayCss=await readFile(new URL('extensions/syphon/video-overlay.css',root),'utf8');
  const videoPath=new URL('extensions/syphon/video-button.js',root);let video=await readFile(videoPath,'utf8');

@@ -2,6 +2,7 @@
 //! Spotify stay in the C# app.
 
 use super::{estimate_bytes, is_manifest_url, run, tags_from_json, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, Tool};
+use crate::Clip;
 use reqwest::Url;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -330,6 +331,23 @@ pub async fn inspect_page(lookup: &Lookup, url: &Url, context: Option<&RequestCo
     Ok(info)
 }
 
+/// The bundled FFmpeg has no AV1 decoder, and a clip has to be decoded to be cut exactly.
+pub(crate) fn cannot_decode(codec: &str) -> bool {
+    let codec = codec.to_ascii_lowercase();
+    codec.starts_with("av01") || codec.starts_with("av1")
+}
+
+/// `format_selector` for a clip: only what can be decoded. `?` keeps formats of unknown codec.
+fn clip_selector(selected: Option<&str>) -> Result<String, String> {
+    const ANY: &str = "bestvideo[vcodec!^=av01]+bestaudio[ext=m4a]/bestvideo[vcodec!^=av01]+bestaudio/best[vcodec!^=?av01]";
+    match selected {
+        None => Ok(ANY.into()),
+        Some(PLAYLIST_1080) => Ok(ANY.replace("[vcodec", "[height<=1080][vcodec")),
+        Some(id) if valid_format(id) => Ok(format!("{id}[acodec=none][vcodec!^=?av01]+bestaudio[ext=m4a]/{id}[acodec=none][vcodec!^=?av01]+bestaudio/{id}[vcodec!^=?av01]")),
+        Some(_) => Err("Invalid YouTube format.".into()),
+    }
+}
+
 pub fn format_selector(selected: Option<&str>, output: &str) -> Result<String, String> {
     if output != "mp4" {
         return Ok("bestaudio/best".into());
@@ -341,6 +359,10 @@ pub fn format_selector(selected: Option<&str>, output: &str) -> Result<String, S
         Some(_) => Err("Invalid YouTube format.".into()),
     }
 }
+
+/// How a clip is encoded: quick, near the source's quality, and playable everywhere.
+/// Six threads: one per core holds so many frames that a 1440p clip needs over a gigabyte.
+pub(crate) const CLIP_ENCODING: [&str; 14] = ["-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"];
 
 /// What one page download asks yt-dlp for.
 #[derive(Clone, Copy)]
@@ -360,6 +382,8 @@ pub struct PageDownload<'a> {
     pub duration_range: Option<(f64, f64)>,
     /// Optional `--sleep-interval` and `--max-sleep-interval` seconds.
     pub sleep_interval: Option<(u32, u32)>,
+    /// Save only this part, cut exactly.
+    pub clip: Option<Clip>,
 }
 
 /// Where yt-dlp leaves the finished file.
@@ -376,7 +400,7 @@ pub fn download_args(page: &PageDownload) -> Result<Vec<String>, String> {
     args.extend(context_arguments(page.context, page.cookies));
     let template = format!("{}.yt.", page.part.to_string_lossy()).replace('%', "%%") + "%(ext)s";
     let ffmpeg_folder = page.ffmpeg.parent().unwrap_or(page.ffmpeg).to_string_lossy().into_owned();
-    let selector = format_selector(page.quality, format)?;
+    let selector = if page.clip.is_some() { clip_selector(page.quality)? } else { format_selector(page.quality, format)? };
     let base_filter = "!is_live & live_status!=?is_live & live_status!=?is_upcoming & live_status!=?post_live";
     let match_filters = match page.duration_range {
         Some((min, max)) => format!("{base_filter} & duration>={min} & duration<={max}"),
@@ -394,6 +418,13 @@ pub fn download_args(page: &PageDownload) -> Result<Vec<String>, String> {
     );
     if let Some((min, max)) = page.sleep_interval {
         args.extend(["--sleep-interval".to_string(), min.to_string(), "--max-sleep-interval".to_string(), max.to_string()]);
+    }
+    if let Some(clip) = page.clip {
+        // H.264 at the same size cuts fastest. FFmpeg fetches a section itself, so its own progress is asked for.
+        args.extend(["--format-sort", "res,vcodec:h264", "--download-sections"].map(String::from));
+        args.push(format!("*{}-{}", clip.start, clip.end));
+        args.extend(["--force-keyframes-at-cuts", "--downloader-args"].map(String::from));
+        args.push(format!("ffmpeg_o:{} -progress pipe:1 -nostats", CLIP_ENCODING.join(" ")));
     }
     if format == "mp4" {
         args.extend(["--merge-output-format", "mp4", "--remux-video", "mp4"].map(String::from));

@@ -71,6 +71,25 @@ fn ready() -> String {
     "Ready to download.".into()
 }
 
+/// The part of a video to save, in seconds from its start.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Clip {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Clip {
+    /// Slightly under a second is let through, because times in tenths do not subtract exactly.
+    pub fn is_valid(&self) -> bool {
+        self.start.is_finite() && self.end.is_finite() && self.start >= 0.0 && self.end - self.start >= 0.999
+    }
+
+    pub fn length(&self) -> f64 {
+        self.end - self.start
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "PascalCase")]
 pub struct Task {
@@ -132,6 +151,9 @@ pub struct Task {
     pub quality_height: Option<i32>,
     #[serde(default)]
     pub youtube_format: Option<String>,
+    /// Left out for a whole video, so older records are written back unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Clip>,
     /// Advisory only: never used for ranges, checkpoints or publication.
     #[serde(default)]
     pub estimated_total: Option<u64>,

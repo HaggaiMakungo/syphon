@@ -1,4 +1,6 @@
 (() => {
+  // YouTube's watch page and Shorts have separate players, and one page can hold both.
+  const YOUTUBE_PLAYERS = '#movie_player,#shorts-player';
 
   function qualityLabel(height) {
 
@@ -106,6 +108,48 @@
 
   }
 
+  const tenth = seconds => Math.round(seconds * 10) / 10;
+
+  /** Seconds, minutes:seconds or hours:minutes:seconds; NaN when it is none of them. */
+  function clipTime(text) {
+    const parts = String(text).trim().split(":");
+    if (parts.length > 3 || !parts.every((part, i) => i === parts.length - 1 ? /^\d+(\.\d+)?$/.test(part) : /^\d+$/.test(part))) return NaN;
+    if (parts.slice(1).some(part => Number(part) >= 60)) return NaN;
+    return tenth(parts.reduce((total, part) => total * 60 + Number(part), 0));
+  }
+
+  function clipLabel(seconds) {
+    const all = Math.round(seconds * 10), hours = Math.floor(all / 36000), minutes = Math.floor(all / 600) % 60, rest = all % 600;
+    const last = String(Math.floor(rest / 10)).padStart(2, "0") + (rest % 10 ? `.${rest % 10}` : "");
+    return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${last}` : `${minutes}:${last}`;
+  }
+
+  const CLIP_SECONDS = 30, CLIP_MINIMUM = 1;
+  // Rounded down, so a clip to the very end never asks for more than there is.
+  const clipLimit = duration => Math.floor(duration * 10) / 10;
+
+  function defaultClip(now, duration) {
+    const limit = clipLimit(duration), start = Math.max(0, Math.min(tenth(now), limit)), end = Math.min(limit, tenth(start + CLIP_SECONDS));
+    return end - start >= CLIP_MINIMUM ? { start, end } : { start: Math.max(0, tenth(limit - CLIP_SECONDS)), end: limit };
+  }
+
+  function clipError({ start, end }, duration) {
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return "Enter a time like 1:23.";
+    if (end <= start) return "The end must be after the start.";
+    if (end > clipLimit(duration)) return `The video ends at ${clipLabel(clipLimit(duration))}.`;
+    return tenth(end - start) < CLIP_MINIMUM ? `Clips must be at least ${CLIP_MINIMUM} second long.` : "";
+  }
+
+  /** The part of the video the trim track covers: two minutes, or more around a longer clip. */
+  function clipRange({ start, end }, duration) {
+    const limit = clipLimit(duration), size = Math.min(limit, Math.max(120, (end - start) * 1.25));
+    const from = Math.max(0, Math.min(limit - size, start - Math.min(size - (end - start), size / 2) / 2));
+    return { from, to: from + size };
+  }
+
+  // What the bundled FFmpeg can decode, which cutting a clip needs.
+  const canClip = codec => !/^(av1|av01)/i.test(codec ?? "");
+
   function playbackGesture(event, video) {
 
     if (!event.isTrusted || event.repeat || event.defaultPrevented) return false;
@@ -118,7 +162,7 @@
 
     if (target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="slider"],a')) return false;
 
-    const player = video.closest?.('#movie_player');
+    const player = video.closest?.(YOUTUBE_PLAYERS);
 
     const ownsYoutubePlayer = player && youtubeUrl(video.baseURI) && player.querySelectorAll('video').length === 1;
 
@@ -200,7 +244,7 @@
 
     const visible=[...videos].filter(v=>!previewHint(v)).filter(v=>{const r=v.getBoundingClientRect();return v.isConnected&&r.width>=160&&r.height>=90&&r.bottom>0&&r.top<(v.ownerDocument.defaultView.innerHeight||1000)&&r.right>0&&r.left<(v.ownerDocument.defaultView.innerWidth||2000);});
 
-    const known=visible.find(v=>v.closest('#movie_player')&&youtubeUrl(v.baseURI))||visible.find(v=>v.getAttribute('elementtiming')?.startsWith('closeup-video-main-'));if(known)return known;
+    const known=visible.find(v=>v.closest(YOUTUBE_PLAYERS)&&youtubeUrl(v.baseURI))||visible.find(v=>v.getAttribute('elementtiming')?.startsWith('closeup-video-main-'));if(known)return known;
 
     const ranked=visible.filter(v=>!v.paused&&!v.ended);return (ranked.length?ranked:visible).sort((a,b)=>{const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return y.width*y.height-x.width*x.height;})[0]||null;
 
@@ -286,7 +330,7 @@
 
     }
 
-    const player = video.closest?.("#movie_player");
+    const player = video.closest?.(YOUTUBE_PLAYERS);
 
     const ownsPage = player ? player.querySelectorAll("video").length === 1 : video.ownerDocument?.querySelectorAll("video").length === 1;
 
@@ -353,7 +397,7 @@ function filenameTitle(value) {
 
   function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
 
-  globalThis.SyphonMedia = { videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
+  globalThis.SyphonMedia = { clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
 
 })();
 

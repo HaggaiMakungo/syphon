@@ -112,3 +112,12 @@ fn direction_marks_are_replaced_while_joiners_and_rtl_scripts_stay() {
     assert_eq!(suggested_filename(&url("https://h.example/get.pdf"), Some("page\u{202E}txt")), "page_txt.pdf");
     assert_eq!(syphon_coordinator::media_filename(&url("https://youtu.be/dQw4w9WgXcQ"), Some("mp4"), Some("clip\u{2067}exe"), None, None), "clip_exe.mp4");
 }
+
+#[test]
+fn a_clip_is_named_with_its_times() {
+    let named = |name: &str, start, end| syphon_coordinator::clip_filename(name, &syphon_coordinator::Clip { start, end });
+    assert_eq!(named("Talk.mp4", 21.0, 51.0), "Talk (clip 0.21-0.51).mp4");
+    assert_eq!(named("Talk.mp4", 21.5, 3723.0), "Talk (clip 0.21.5-1.02.03).mp4");
+    let long = named(&format!("{}.mp4", "\u{1f3ac}".repeat(60)), 3723.5, 3753.5);
+    assert!(long.ends_with(" (clip 1.02.03.5-1.02.33.5).mp4") && syphon_coordinator::safe_filename(&long) == long, "{long}");
+}

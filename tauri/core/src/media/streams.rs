@@ -1,6 +1,8 @@
 //! Direct media and HLS/DASH streams: `ManifestMetadata.cs` and the non-page half of `MediaTools.cs`.
 
 use super::{run, tags_from_json, Lookup, MediaCaption, MediaChoice, MediaError, MediaInfo, Tool};
+use super::pages::CLIP_ENCODING;
+use crate::Clip;
 use quick_xml::events::Event;
 use quick_xml::XmlVersion;
 use reqwest::redirect::Policy;
@@ -400,6 +402,8 @@ pub struct Conversion {
     pub format: String,
     pub video_stream: Option<i32>,
     pub audio_stream: Option<i32>,
+    /// Save only this part, cut exactly. Only for MP4.
+    pub clip: Option<Clip>,
 }
 
 /// The arguments of `ConvertAsync`.
@@ -408,6 +412,10 @@ pub fn convert_args(choice: &Conversion, url: &Url, part: &Path) -> Result<Vec<S
     let format = choice.format.as_str();
     let mut args = owned(&["-nostdin", "-hide_banner", "-n", "-stats_period", "0.5", "-progress", "pipe:1"]);
     args.extend(input_options(url, is_caption_format(format)));
+    let clip = choice.clip.filter(|_| format == "mp4");
+    if let Some(clip) = clip {
+        args.extend(["-ss".into(), clip.start.to_string(), "-t".into(), format!("{:.3}", clip.length())]);
+    }
     args.extend(["-i".into(), url.to_string()]);
     if is_caption_format(format) {
         let codec = if format == "vtt" { "webvtt" } else { format };
@@ -427,7 +435,9 @@ pub fn convert_args(choice: &Conversion, url: &Url, part: &Path) -> Result<Vec<S
     } else {
         args.extend(["-map".into(), choice.video_stream.map_or("0:v:0?".into(), |v| format!("0:{v}"))]);
         args.extend(["-map".into(), choice.audio_stream.map_or("0:a:0?".into(), |a| format!("0:{a}"))]);
-        args.extend(owned(&["-sn", "-dn", "-c", "copy", "-movflags", "+faststart", "-f", "mp4"]));
+        args.extend(owned(&["-sn", "-dn"]));
+        args.extend(owned(if clip.is_some() { &CLIP_ENCODING } else { &["-c", "copy"] }));
+        args.extend(owned(&["-movflags", "+faststart", "-f", "mp4"]));
     }
     args.push(part.to_string_lossy().into_owned());
     Ok(args)

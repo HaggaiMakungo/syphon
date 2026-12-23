@@ -126,6 +126,7 @@ fn the_download_arguments_are_the_ones_the_c_sharp_app_uses() {
         cover: true,
         duration_range: None,
         sleep_interval: None,
+        clip: None,
     };
     let args = download_args(&page).unwrap();
     let joined = args.join(" ");
@@ -136,6 +137,15 @@ fn the_download_arguments_are_the_ones_the_c_sharp_app_uses() {
     assert!(joined.contains(r"--output C:\d\100%% .syphon-part.yt.%(ext)s"), "{joined}");
     assert!(joined.contains("--merge-output-format mp4 --remux-video mp4"));
     assert!(!joined.contains("token=abc"));
+
+    assert!(!joined.contains("--download-sections") && !joined.contains("--downloader-args") && !joined.contains("--format-sort"), "{joined}");
+    let clip = PageDownload { clip: Some(syphon_coordinator::Clip { start: 21.0, end: 51.5 }), ..page };
+    let cut = download_args(&clip).unwrap().join(" ");
+    assert!(cut.contains("--format 137[acodec=none][vcodec!^=?av01]+bestaudio[ext=m4a]/"), "{cut}");
+    assert!(cut.contains("--format-sort res,vcodec:h264 --download-sections *21-51.5 --force-keyframes-at-cuts --downloader-args ffmpeg_o:-c:v libx264 "), "{cut}");
+    assert!(cut.contains(" -progress pipe:1 -nostats --merge-output-format mp4 --remux-video mp4 -- https://example.com/watch"), "{cut}");
+    let best = download_args(&PageDownload { quality: None, ..clip }).unwrap().join(" ");
+    assert!(best.contains("--format bestvideo[vcodec!^=av01]+bestaudio[ext=m4a]/") && best.contains("/best[vcodec!^=?av01] "), "{best}");
 
     let youtube = url("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     let audio = download_args(&PageDownload { url: &youtube, format: "opus", context: None, cookies: None, ..page }).unwrap().join(" ");

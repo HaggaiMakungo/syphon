@@ -95,7 +95,7 @@ async function refresh() {
   } else {
     showConnection("unknown", "Not checked", "Check the connection to contact Syphon.");
   }
-  retry.hidden = last?.request?.action !== "download";
+  retry.hidden = !["download", "clip"].includes(last?.request?.action);
   check.hidden = !last?.request?.requestId;
   clear.hidden = !last;
 }
@@ -127,14 +127,14 @@ probeButton.addEventListener('click', () => runAction(async () => {
   }
 }));
 retry.addEventListener("click", () => {
-  if (last?.request?.action === "download") runAction(() => handoff(chrome, last.request));
+  if (["download", "clip"].includes(last?.request?.action)) runAction(() => handoff(chrome, last.request));
 });
 check.addEventListener("click", () => runAction(async () => {
   if (!last?.request?.requestId) return;
   const original = last;
   const response = await handoff(chrome, { version: 1, action: "status", requestId: last.request.requestId });
   // A status miss must not erase the link needed to retry an uncertain original request.
-  if (["not_found", "unavailable"].includes(response.status) && original.request.action === "download") {
+  if (["not_found", "unavailable"].includes(response.status) && ["download", "clip"].includes(original.request.action)) {
     const { lastHandoff: current } = await chrome.storage.local.get("lastHandoff");
     if (current?.request?.requestId === original.request.requestId)
       await chrome.storage.local.set({ lastHandoff: { ...original, response } });

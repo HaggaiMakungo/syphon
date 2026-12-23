@@ -1,6 +1,7 @@
 //! Safe filenames for downloads, ported from `BrowserDownloads.cs` and `DownloadPreview.cs`.
 //! Lengths are in UTF-16 units, as C# counts them.
 
+use crate::Clip;
 use crate::media::{is_caption_format, is_caption_url, is_known_video_page, is_page_candidate, placeholder_stem};
 use reqwest::Url;
 use std::collections::HashSet;
@@ -82,6 +83,20 @@ pub fn media_filename(url: &Url, format: Option<&str>, title: Option<&str>, vide
         stem.truncate(stem.len() - extension(&stem).len());
     }
     take16(&stem, 100).trim_end_matches([' ', '.']).to_string() + extension_of_name
+}
+
+/// `name` with the clip's times, so it is told apart from the whole video and from other clips.
+pub fn clip_filename(name: &str, clip: &Clip) -> String {
+    let clock = |seconds: f64| {
+        let tenths = (seconds * 10.0).round() as u64;
+        let (hours, minutes, rest) = (tenths / 36_000, tenths / 600 % 60, tenths % 600);
+        let seconds = format!("{:02}{}", rest / 10, if rest % 10 == 0 { String::new() } else { format!(".{}", rest % 10) });
+        if hours > 0 { format!("{hours}.{minutes:02}.{seconds}") } else { format!("{minutes}.{seconds}") }
+    };
+    let extension = extension(name);
+    let suffix = format!(" (clip {}-{})", clock(clip.start), clock(clip.end));
+    let stem = take16(&name[..name.len() - extension.len()], 100usize.saturating_sub(len16(&suffix)));
+    format!("{}{suffix}{extension}", stem.trim_end_matches([' ', '.']))
 }
 
 /// The filename a `Content-Disposition` header asks for, if it asks for one.

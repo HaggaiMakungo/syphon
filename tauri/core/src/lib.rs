@@ -21,11 +21,11 @@ pub use browser::{BoxFuture, Choice, Fresh, Desktop, DuplicateOffer, Offer, Rece
 pub use categories::{category, ensure_category_folders, CATEGORIES};
 pub use preview::{read_preview, Preview};
 pub use coordinator::{LINK_CANNOT_RESUME, LINK_DIFFERENT, LINK_NOT_SAME, unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Duplicate, Review, ReviewItem};
-pub use model::{QueueSchedule, State, Task, TransferOptions};
+pub use model::{Clip, QueueSchedule, State, Task, TransferOptions};
 pub use music::*;
 pub use store::{Store, StoreError};
 pub use verify::{verify_file, Verification};
-pub use names::{disposition_filename, free_destination, media_filename, safe_filename, suggested_filename, url_filename};
+pub use names::{clip_filename, disposition_filename, free_destination, media_filename, safe_filename, suggested_filename, url_filename};
 #[cfg(windows)]
 pub use pipe::{default_pipe_name, serve, serve_within, PipeServer};
 pub use policy::{classify, ensure_space, mark_of_the_web, required_space, retry_delay};

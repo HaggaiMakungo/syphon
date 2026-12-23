@@ -1460,6 +1460,8 @@ mod tests {
             inspection_id: None,
             suggested_filename: None,
             source_page: None,
+            clip_start: None,
+            clip_end: None,
         };
         let send_unsure = |target: Uuid, req_id: Uuid, file: &str| {
             let receiver = &receiver;

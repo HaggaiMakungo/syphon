@@ -75,6 +75,11 @@ pub struct BrowserRequest {
     pub inspection_id: Option<Uuid>,
     pub suggested_filename: Option<String>,
     pub source_page: Option<String>,
+    /// The part of the video a `clip` saves, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_end: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -158,14 +163,16 @@ impl Context {
 
 pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
     let act = r.action.as_str();
-    let dl_or_inspect = matches!(act, "download" | "media-inspect");
+    // A clip is a download with an action of its own, so that apps without clips refuse it.
+    let downloads = matches!(act, "download" | "clip");
+    let dl_or_inspect = downloads || act == "media-inspect";
     if let Some(page) = &r.source_page {
         if !dl_or_inspect || len16(page) > 8192 || plain_web_url(page).is_none() {
             return Err(InvalidData::new("Invalid original download page."));
         }
     }
     if let Some(id) = r.inspection_id {
-        if id.is_nil() || act != "download" || r.format.is_none() {
+        if id.is_nil() || !downloads || r.format.is_none() {
             return Err(InvalidData::new("Invalid video inspection reference."));
         }
     }
@@ -177,30 +184,39 @@ pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
             return Err(InvalidData::new("Invalid browser download context."));
         }
     }
-    if ((r.show_options || r.quality.is_some() || r.estimated_bytes.is_some()) && act != "download")
+    if ((r.show_options || r.quality.is_some() || r.estimated_bytes.is_some()) && !downloads)
         || r.quality.as_ref().is_some_and(|q| len16(q) > 120)
         || r.estimated_bytes.is_some_and(|b| b < 1)
     {
         return Err(InvalidData::new("Invalid download options."));
     }
     if let Some(name) = &r.suggested_filename {
-        if act != "download" || r.format.is_some() || !(1..=512).contains(&len16(name)) || name.contains('/') || name.contains('\\') || name.chars().any(char::is_control) {
+        if !downloads || r.format.is_some() || !(1..=512).contains(&len16(name)) || name.contains('/') || name.contains('\\') || name.chars().any(char::is_control) {
             return Err(InvalidData::new("Invalid browser filename."));
         }
     }
     if let Some(title) = &r.title {
-        if act != "download" || len16(title) > 512 {
+        if !downloads || len16(title) > 512 {
             return Err(InvalidData::new("Invalid video title."));
         }
     }
-    if r.version != 1 || r.request_id.is_nil() || !matches!(act, "download" | "status" | "ping" | "media-inspect" | "activate") {
+    if r.version != 1 || r.request_id.is_nil() || !matches!(act, "download" | "clip" | "status" | "ping" | "media-inspect" | "activate") {
         return Err(InvalidData::new("Unsupported Syphon browser request."));
+    }
+    let clip_ok = match (r.clip_start, r.clip_end) {
+        (None, None) => act != "clip",
+        // Slightly under a second, because times in tenths do not subtract exactly.
+        (Some(start), Some(end)) => act == "clip" && r.format.as_deref() == Some("mp4") && start.is_finite() && end.is_finite() && start >= 0.0 && end - start >= 0.999,
+        _ => false,
+    };
+    if !clip_ok {
+        return Err(InvalidData::new("Invalid clip times."));
     }
     if act == "activate" && r.url.is_some() {
         return Err(InvalidData::new("Activation cannot contain a download URL."));
     }
     if let Some(h) = r.quality_height {
-        if act != "download" || r.format.as_deref() != Some("mp4") || r.video_stream.is_some() || r.youtube_format.is_some() || !matches!(h, 144 | 240 | 360 | 480 | 720 | 1080 | 1440 | 2160 | 4320) {
+        if !downloads || r.format.as_deref() != Some("mp4") || r.video_stream.is_some() || r.youtube_format.is_some() || !matches!(h, 144 | 240 | 360 | 480 | 720 | 1080 | 1440 | 2160 | 4320) {
             return Err(InvalidData::new("Invalid advertised video quality."));
         }
     }
@@ -210,13 +226,13 @@ pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
         || stream_bad(r.video_stream)
         || stream_bad(r.audio_stream)
         || ((r.video_stream.is_some() || r.audio_stream.is_some()) && r.format.is_none())
-        || (act != "download" && (r.format.is_some() || r.video_stream.is_some() || r.audio_stream.is_some()))
+        || (!downloads && (r.format.is_some() || r.video_stream.is_some() || r.audio_stream.is_some()))
     {
         return Err(InvalidData::new("Unsupported media output or stream selection."));
     }
     if let Some(sel) = &r.youtube_format {
         let first_ok = sel.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
-        if act != "download" || r.format.is_none() || !(1..=64).contains(&len16(sel)) || !first_ok || sel.chars().any(|c| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.')) {
+        if !downloads || r.format.is_none() || !(1..=64).contains(&len16(sel)) || !first_ok || sel.chars().any(|c| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.')) {
             return Err(InvalidData::new("Unsupported video format identifier."));
         }
     }
