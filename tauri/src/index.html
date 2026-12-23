@@ -308,8 +308,8 @@
 
 /* Crown and Tide: the list well, and a second well below it for the total speed */
 .body { grid-template-rows: minmax(0,1fr) 52px; }
-/* Plain behind the list; the stripes are kept for progress. */
-.m1 .content.page { background: var(--well); }
+/* Plain behind every page; the stripes are kept for progress. */
+.m1 .content:not(.strip) { background: var(--well); }
 .content.strip { overflow: hidden; display: block; }
 .strip svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; }
 .readout { position: absolute; left: 14px; top: 50%; translate: 0 -50%; display: flex; align-items: baseline; gap: 10px; padding: 5px 12px; border-radius: 12px; background: #171719e6; box-shadow: 0 0 14px 8px #171719cc; }
