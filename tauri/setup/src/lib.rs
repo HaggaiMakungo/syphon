@@ -228,6 +228,14 @@ fn open_extension(folder: PathBuf) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(folder).spawn().map(drop).map_err(|e| e.to_string())
 }
 
+/// The extension's page in the Edge Add-ons store, opened in Edge whatever the usual browser is.
+const EDGE_STORE: &str = "microsoft-edge:https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm";
+
+#[tauri::command]
+fn open_store() -> Result<(), String> {
+    std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", EDGE_STORE]).spawn().map(drop).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn leave(window: tauri::WebviewWindow) {
     // Closing the window, rather than only ending, lets go of the page's files so they can be deleted.
@@ -306,7 +314,7 @@ pub fn run() {
     let state = setup.clone();
     let code = tauri::Builder::default()
         .manage(setup)
-        .invoke_handler(tauri::generate_handler![begin, space, browse, install, cancel, uninstall, uninstall_older, connect, clean, close_syphon, open_syphon, open_extension, leave])
+        .invoke_handler(tauri::generate_handler![begin, space, browse, install, cancel, uninstall, uninstall_older, connect, clean, close_syphon, open_syphon, open_extension, open_store, leave])
         .setup(move |app| {
             let config = app.config().app.windows[0].clone();
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.data_directory(temp.join("view")).build()?;

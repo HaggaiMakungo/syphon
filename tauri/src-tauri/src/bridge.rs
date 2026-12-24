@@ -909,6 +909,10 @@ impl Engine {
                 json!({ "title": info.title, "duration": info.duration, "qualities": qualities })
             }
             Some("extension") => json!({ "folder": extension_folder() }),
+            Some("extension-store") => {
+                show(Show::Page(EDGE_STORE.into()))?;
+                Value::Null
+            }
             Some("extension-open") => {
                 show(Show::Folder(extension_folder().ok_or("Extension folder not found next to Syphon.")?))?;
                 Value::Null
@@ -1044,6 +1048,9 @@ fn target(tasks: &[Task], id: Uuid, what: &str) -> Result<Show, String> {
     }
     file.parent().filter(|folder| folder.is_dir()).map(|folder| Show::Folder(folder.into())).ok_or_else(|| "The download folder could not be found.".into())
 }
+
+/// The extension's page in the Edge Add-ons store, opened in Edge whatever the usual browser is.
+const EDGE_STORE: &str = "microsoft-edge:https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm";
 
 /// A release page, in the person's browser. Only the project's own release pages.
 pub fn show_release(address: &str) -> Result<(), String> {
@@ -1655,6 +1662,8 @@ mod tests {
 
     #[test]
     fn the_extension_folder_is_found_beside_the_app_or_in_the_source_tree() {
+        let ids: Value = serde_json::from_str(include_str!("../../../extensions/store-ids.json")).unwrap();
+        assert!(EDGE_STORE.ends_with(&format!("/{}", ids["edge"].as_str().unwrap())));
         let dir = temp("extension");
         assert_eq!(find_extension(&dir), None);
         let source = dir.join("extensions").join("syphon");

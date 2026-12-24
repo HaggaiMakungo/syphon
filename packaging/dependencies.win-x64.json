@@ -18,9 +18,9 @@
       "buildRecord": "ffmpeg-build-record.win-x64.json"
     },
     "yt-dlp.exe": {
-      "sha256": "eef19d3bbfaa32a32238a7f53bf88de02ed5023dccbce0f2c0ec799f48379b2a",
-      "bytes": 20948975,
-      "version": "2026.11.23",
+      "sha256": "460da6fdb2380a2717ec959efd61c8eebc49868ffd8de9bca244c5cca1b51832",
+      "bytes": 20963717,
+      "version": "2026.12.12",
       "source": "https://github.com/HaggaiMakungo/syphon/blob/main/packaging/MEDIA-RUNTIME.md",
       "buildVariant": "syphon_win_x64_py313",
       "python": "3.13.16"

@@ -38,7 +38,9 @@ Finished files go into Videos, Music, Images, Documents, Programs, Compressed or
 Windows may show a SmartScreen warning, because the installer is self-signed for now. Choose **More info**, then **Run anyway**.
 
 1. **Run the installer.** It installs for your account, so you don't need administrator approval. If Beta 20 is installed, Syphon copies its downloads list and settings the first time it starts, and setup can remove the old version.
-2. **Add the browser extension.** Open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions` folder in Syphon's install folder. Setup can open that folder for you at the end.
+2. **Add the browser extension.** Setup and Syphon's Help both walk you through it.
+   - **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the Edge Add-ons store.
+   - **Chrome:** open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions` folder in Syphon's install folder.
 3. **Send it something.** Click **Syphon this** on a page with a video or a file, or paste a link into Syphon.
 
 The installer includes FFmpeg, FFprobe and yt-dlp, so you don't need to install them. If WebView2 is missing, setup downloads it, so it needs an internet connection.

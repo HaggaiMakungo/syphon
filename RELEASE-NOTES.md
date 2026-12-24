@@ -1,3 +1,76 @@
+# Syphon 0.2.0-beta.4
+
+Pre-release for Windows x64. Save just part of a video, see more of your downloads at once, and get the extension from the Edge Add-ons store.
+
+## Download
+
+**[Syphon-Setup-0.2.0-beta.4-win-x64.exe](https://github.com/HaggaiMakungo/syphon/releases/download/v0.2.0-beta.4/Syphon-Setup-0.2.0-beta.4-win-x64.exe)** · 76 MB · Windows 10 and 11, x64
+
+On 0.2.0-beta.2 or 0.2.0-beta.3, you don't need to download anything: Syphon offers this version by itself, so choose **Update now**. The installer is self-signed, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
+
+## What changed
+
+- **Save a clip of a video.** The panel that opens from **Syphon this** on a video has a **Clip** tab. Pick a start and an end, and Syphon saves only that part. It needs extension 0.10.0: see **Browser extension** below.
+- **YouTube Shorts** are now recognised by the extension.
+- **The extension is in the Edge Add-ons store.** [Get Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm), with no Developer mode needed. Setup and Help now take Edge users straight there. Chrome still needs the manual steps.
+- **More downloads fit on screen.** Rows are shorter, the percentage stays visible when you select a download, and the backgrounds are plainer.
+- **Syphon's windows act like an app, not a web page.** Dragging no longer highlights text, and the browser's right-click menu and shortcuts are gone. Text fields still work as usual.
+- **Spotify playlists pause when YouTube limits downloads.** They keep their matches and offer **Try again**, instead of sending every song to Review. More song titles match, too.
+- **yt-dlp 2026.12.12**, for the latest fixes to video sites.
+
+<details>
+<summary><b>Install</b></summary>
+
+- **From 0.2.0-beta.2 or 0.2.0-beta.3:** Syphon offers this version by itself, 20 seconds after it starts or at the next 12-hour check. Choose **Update now**. You can also choose **Check for updates now** in Settings.
+- **From 0.2.0-beta.1 or Beta 20:** download `Syphon-Setup-0.2.0-beta.4-win-x64.exe` from this release and run it. A normal install needs no administrator approval, and it keeps your downloads and settings. If Beta 20 is installed, leave **Uninstall the older version afterwards** ticked to remove it.
+
+Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If it is missing, setup downloads it, so you need an internet connection.
+
+</details>
+
+<details>
+<summary><b>Browser extension</b></summary>
+
+- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.9.0 until Microsoft approves 0.10.0, so the Clip tab and the Shorts fix arrive there later. To have them now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
+- **Chrome:** open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.4.zip`.
+- **Already loaded by hand:** setup replaces the files in Syphon's install folder. Choose **Reload** on Syphon this in the browser's extensions page, or restart the browser. It should then show "Version 0.10.0".
+
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
+
+- **Clips are video only, and start again if interrupted.** Some qualities can't be cut, so the Clip tab leaves them out.
+- **Self-signed installer.** GitHub Actions built it from commit `COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
+- **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
+
+</details>
+
+<details>
+<summary><b>Files in this release</b></summary>
+
+| File | What it is |
+|---|---|
+| `Syphon-Setup-0.2.0-beta.4-win-x64.exe` | The installer. This is the only file you need. |
+| `Syphon-Setup-0.2.0-beta.4-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
+| `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
+| `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
+| `Syphon-0.2.0-beta.4-source.zip` | Syphon's source code at commit `COMMIT`. |
+| `Syphon-Extension-for-0.2.0-beta.4.zip` | The browser extension, for loading by hand. |
+| `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
+| `Syphon-yt-dlp-2026.12.12-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
+| `THIRD-PARTY-NOTICES.md`, `LICENSE.txt` | Licences. |
+| `SHA256SUMS.txt` | SHA-256 checksums of every other file. |
+
+The native source behind yt-dlp's Python runtime (CPython, PyInstaller's bootloader, curl and the other compiled packages) hasn't changed since Beta 20. It is published with that release as [`Syphon-native-source-and-build-materials.zip`](https://github.com/HaggaiMakungo/syphon/releases/download/v0.1.0-beta.20/Syphon-native-source-and-build-materials.zip), SHA-256 `86e3a2e4835c215b8bffe5cf9f291a63b7adb9c9e65b55458e5f6ba84ab77415`.
+
+You only need the source files to rebuild Syphon or its tools. Syphon's own code is MIT licensed. The bundled tools keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
+
+</details>
+
+---
+
 # Syphon 0.2.0-beta.3
 
 Pre-release for Windows x64. It gets Syphon ready for the browser extension from the Microsoft Edge Add-ons store, and it is the first version that 0.2.0-beta.2 can install by itself.

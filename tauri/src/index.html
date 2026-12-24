@@ -1416,9 +1416,8 @@ function pages() {
   const TIPS = [['Add a download', 'Paste a link into the bar and press Add, or press Ctrl+N to go straight to it. Files and supported video, music and playlist links all work.'],
     ['Manage transfers', 'Pause, resume or remove a download with the buttons on its row.'],
     ['Tidy up', 'The button beside search clears finished and failed entries from the list. Downloaded files stay where they are.']];
-  const BROWSER = [['Open the extensions page', 'Go to chrome://extensions, or edge://extensions in Edge.'],
-    ['Turn on Developer mode', 'The switch is on the extensions page.'],
-    ['Load the extension', 'Choose Load unpacked and select the Syphon extension folder. The setup window below shows where it is.'],
+  const BROWSER = [['Open browser setup', 'Use the button below and choose your browser.'],
+    ['Add the extension', 'In Edge, get Syphon this from the Edge Add-ons store. In Chrome, load it from the Syphon extension folder.'],
     ['Check the connection', 'Open the Syphon extension and click Check connection.']];
   const GUIDES = [['browser', 'Browser integration', BROWSER], ['add', 'Adding a download', TIPS]];
   const thread = steps => `<div class="thread">${steps.map(([t, d], i) => `<div class="step"><span class="num">${i + 1}</span><div class="hcard"><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>`;

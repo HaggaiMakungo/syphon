@@ -6,6 +6,10 @@ The current build additionally sets `YoutubeDLCookieJar`'s policy to `DomainStri
 
 Authenticated media uses a user-restricted temporary Netscape cookie jar, preserving domain, path, secure and expiry fields. Cookie values are excluded from process arguments and task history. Normal completion, failure and cancellation remove the jar; an abrupt system crash can leave a restricted temporary file. Referrer headers sent through the extractor use only the origin to avoid leaking page query tokens to media CDNs.
 
+## 0.2.0-beta.4 runtime refresh
+
+0.2.0-beta.4 builds yt-dlp 2026.12.12 from tag commit 86991dfea6bcfd83eb25c29579026f60460aed13. Upstream requires EJS 0.9.0 exactly, so that wheel replaces 0.8.0; its checksum matches the tagged upstream requirements. Every other input is unchanged, including all compiled packages, so the published native source materials still apply.
+
 ## Beta 23 runtime refresh
 
 Beta 23 builds yt-dlp 2026.11.23 from tag commit 6f73a8d1664a58cdef8c25f01ffb5ab9cf730408. It uses the same upstream-pinned EJS 0.8.0 wheel and retains the reviewed Python 3.13.16, OpenSSL 3.5.9, and urllib3 2.8.0 inputs. The current build lock and record identify the exact binary and source archive. Node.js is updated to 24.22.3 with its published checksum and Windows signature verified.

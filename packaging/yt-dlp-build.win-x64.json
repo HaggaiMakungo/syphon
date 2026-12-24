@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "ytDlpVersion": "2026.11.23",
+  "ytDlpVersion": "2026.12.12",
   "python": "3.13.16",
-  "sourceRevision": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
-  "releaseGitHead": "696c0673e9e06bf50514a11e6796644771ce330e",
+  "sourceRevision": "86991dfea6bcfd83eb25c29579026f60460aed13",
+  "releaseGitHead": "0a046790f7f0bbf3b8e8e5d518ed3e1d4f7beb2e",
   "variant": "syphon_win_x64_py313",
   "files": [
     {
@@ -14,11 +14,11 @@
       "source": "https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-amd64.zip"
     },
     {
-      "file": "yt-dlp-git-6f73a8d1664a58cdef8c25f01ffb5ab9cf730408.tar.gz",
+      "file": "yt-dlp-git-86991dfea6bcfd83eb25c29579026f60460aed13.tar.gz",
       "kind": "source",
-      "bytes": 3090283,
-      "sha256": "b166214b906f15aaf4c5aa30f92deee8bb50f70b43fe19c0f31e3dd123192cac",
-      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408"
+      "bytes": 3112590,
+      "sha256": "3ef6bbe6356d2cd1e16e7240f0286904b0eaf9f6e27034922b760e07bd2cc1c8",
+      "source": "https://codeload.github.com/yt-dlp/yt-dlp/tar.gz/86991dfea6bcfd83eb25c29579026f60460aed13"
     },
     {
       "file": "altgraph-0.17.5-py2.py3-none-any.whl",
@@ -154,11 +154,11 @@
       "source": "https://files.pythonhosted.org/packages/81/2f/ea1380f72bb11b64fc5bc7ae0d42de5bbf3e6dc13b965706b2a1d4e17cdf/websockets-17.0.1-cp313-cp313-win_amd64.whl"
     },
     {
-      "file": "yt_dlp_ejs-0.8.0-py3-none-any.whl",
+      "file": "yt_dlp_ejs-0.9.0-py3-none-any.whl",
       "kind": "wheel",
-      "bytes": 53443,
-      "sha256": "79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4",
-      "source": "https://files.pythonhosted.org/packages/e3/bd/520769863744b669440a924271a6159ddd82ad5ae26b4ac4d4b69e9f8d44/yt_dlp_ejs-0.8.0-py3-none-any.whl"
+      "bytes": 48415,
+      "sha256": "26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b",
+      "source": "https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl"
     }
   ]
 }

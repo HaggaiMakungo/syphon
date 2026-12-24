@@ -819,17 +819,17 @@
     },
     {
       "name": "yt-dlp-ejs",
-      "version": "0.8.0",
-      "wheel": "yt_dlp_ejs-0.8.0-py3-none-any.whl",
-      "wheelSha256": "79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4",
+      "version": "0.9.0",
+      "wheel": "yt_dlp_ejs-0.9.0-py3-none-any.whl",
+      "wheelSha256": "26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b",
       "metadata": {
-        "file": "pypi-yt-dlp-ejs-0.8.0.json",
-        "bytes": 5709,
-        "sha256": "0fb174287bd859559a12a401f0147e62d34a2b2793ad9cebc8ce31c3e24c9188",
-        "url": "https://pypi.org/pypi/yt-dlp-ejs/0.8.0/json"
+        "file": "pypi-yt-dlp-ejs-0.9.0.json",
+        "bytes": 8221,
+        "sha256": "e5908883d2c0b6eb8e8cd4476b00ccd96f48a00c5bb623d5301b71e5ae965b45",
+        "url": "https://pypi.org/pypi/yt-dlp-ejs/0.9.0/json"
       },
       "wheelMatchesPyPI": true,
-      "wheelSource": "https://files.pythonhosted.org/packages/e3/bd/520769863744b669440a924271a6159ddd82ad5ae26b4ac4d4b69e9f8d44/yt_dlp_ejs-0.8.0-py3-none-any.whl",
+      "wheelSource": "https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl",
       "licenseExpression": "Unlicense AND MIT AND ISC",
       "license": null,
       "licenseFiles": [
@@ -837,17 +837,17 @@
       ],
       "wheelNotices": [
         {
-          "member": "yt_dlp_ejs-0.8.0.dist-info/licenses/LICENSE",
+          "member": "yt_dlp_ejs-0.9.0.dist-info/licenses/LICENSE",
           "sha256": "b5065838cbac452dfc855ba6e6e031481ad2c68406f70d21ead9321374653e6c"
         }
       ],
       "nativeMembers": [],
       "sources": [
         {
-          "file": "pypi-yt_dlp_ejs-0.8.0.tar.gz",
-          "bytes": 96571,
-          "sha256": "d5fa1639f63b5c4af8d932495f60689d5370f1a095782c944f7f62a303eb104e",
-          "url": "https://files.pythonhosted.org/packages/d3/e6/cceb9530e8f4e5940f6f7822d90e9d94f1b85343329a16baaf47bbbb3de1/yt_dlp_ejs-0.8.0.tar.gz"
+          "file": "pypi-yt_dlp_ejs-0.9.0.tar.gz",
+          "bytes": 48644,
+          "sha256": "2a2c83c142f2db31bb088bbd40eb29ea3cd4740d501d7d4d895a7d29f3582561",
+          "url": "https://files.pythonhosted.org/packages/27/96/c5f49d5956321b53527da3081dba59f09b9485916e03208a66456045b734/yt_dlp_ejs-0.9.0.tar.gz"
         }
       ],
       "coverage": "Source-release archive verified; wheelMatchesPyPI explicitly distinguishes the custom yt-dlp PyInstaller wheel from PyPI. Checked against retained HTTPS PyPI metadata; not proof of native library provenance, build recipe completeness or reproducibility."

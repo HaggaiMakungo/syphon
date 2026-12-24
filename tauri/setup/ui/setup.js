@@ -107,13 +107,16 @@ const VIEWS = {
 
   guide: () => [
     `<div class="card"><div class="what"><div><b>Set up browser integration</b><span>${browser} setup</span></div><div class="seg" role="group" aria-label="Browser">${['Chrome', 'Edge'].map(b => `<button type="button" aria-pressed="${b === browser}" data-browser="${b}">${b}</button>`).join('')}</div></div></div>
-     <div class="card"><div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="field2"><input readonly value="${extensionsPage()}" aria-label="Extensions page">${button('Copy address', 'copy-address')}</div></div></div>
+     ${browser === 'Edge' ? `<div class="card"><div class="stp"><span class="num">1</span><div>Open Syphon this in the Edge Add-ons store.<br>${button('Open store page', 'open-store')}</div></div>
+     <div class="stp"><span class="num">2</span><div>Choose Get, then Add extension. If you loaded it by hand before, remove that copy.</div></div>
+     <div class="stp"><span class="num">3</span><div>Open the Syphon extension and click Check connection.</div></div></div>`
+    : `<div class="card"><div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="field2"><input readonly value="${EXTENSIONS_PAGE}" aria-label="Extensions page">${button('Copy address', 'copy-address')}</div></div></div>
      <div class="stp"><span class="num">2</span><div>Turn on Developer mode.</div></div>
      <div class="stp"><span class="num">3</span><div>Choose Load unpacked and select the Syphon extension folder below.<div class="field2"><input readonly value="${safe(extensionFolder())}" aria-label="Extension folder"></div>${button('Open folder', 'open-extension')}${button('Copy folder path', 'copy-extension')}</div></div>
-     <div class="stp"><span class="num">4</span><div>Open the Syphon extension and click Check connection.</div></div></div>`,
+     <div class="stp"><span class="num">4</span><div>Open the Syphon extension and click Check connection.</div></div></div>`}`,
     `<span class="note" role="status">${safe(said)}</span>` + gap + main('Back to Setup', 'guide-done')],
 };
-const extensionsPage = () => browser === 'Edge' ? 'edge://extensions' : 'chrome://extensions';
+const EXTENSIONS_PAGE = 'chrome://extensions';
 const extensionFolder = () => `${folder}\\extensions`;
 
 /** Makes a part of the page match its new text while keeping what has not changed, so ticks and messages can move. */
@@ -286,8 +289,9 @@ const ACTS = {
     try { await invoke('close_syphon'); problem = CLOSED; } catch (error) { problem = String(error); }
     busy = false; draw();
   },
-  'copy-address': () => copy(extensionsPage(), 'Extensions page address copied.'),
+  'copy-address': () => copy(EXTENSIONS_PAGE, 'Extensions page address copied.'),
   'copy-extension': () => copy(extensionFolder(), 'Extension folder path copied.'),
+  'open-store': () => invoke('open_store').then(() => say('Opened the store page in Edge.'), error => say(String(error))),
   'open-extension': () => invoke('open_extension', { folder }).then(() => say('Opened extension folder.'), error => say(String(error))),
 };
 

@@ -23,7 +23,12 @@
   <div class="well"><div class="scroll">
     <div class="card"><div class="pair"><div class="what"><b>Set up browser integration</b><span data-c="sub">Chrome setup</span></div>
       <span class="seg" role="group" aria-label="Browser"><button type="button" aria-pressed="true" data-c="Chrome">Chrome</button><button type="button" aria-pressed="false" data-c="Edge">Edge</button></span></div></div>
-    <div class="card steps">
+    <div class="card steps" data-for="Edge" hidden>
+      <div class="stp"><span class="num">1</span><div>Open Syphon this in the Edge Add-ons store.<div class="subrow"><button type="button" class="btn" data-c="store">Open store page</button></div></div></div>
+      <div class="stp"><span class="num">2</span><div>Choose Get, then Add extension. If you loaded it by hand before, remove that copy.</div></div>
+      <div class="stp"><span class="num">3</span><div>Open the Syphon extension and click Check connection.</div></div>
+    </div>
+    <div class="card steps" data-for="Chrome">
       <div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="addr" aria-label="Extensions page" value="chrome://extensions"></div><button type="button" class="btn" data-c="copy-addr">Copy address</button></div></div></div>
       <div class="stp"><span class="num">2</span><div>Turn on Developer mode.</div></div>
       <div class="stp"><span class="num">3</span><div>Choose Load unpacked and select the Syphon extension folder below.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="folder" aria-label="Extension folder"></div></div>
@@ -59,10 +64,12 @@
     if (!k) return;
     if (k === 'Chrome' || k === 'Edge') {
       document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-      part('sub').textContent = `${k} setup`; part('addr').value = k === 'Edge' ? 'edge://extensions' : 'chrome://extensions'; return note('');
+      document.querySelectorAll('.steps').forEach(x => x.hidden = x.dataset.for !== k);
+      part('sub').textContent = `${k} setup`; return note('');
     }
     if (k === 'copy-addr') return copy(part('addr').value, 'Extensions page address copied.');
     if (k === 'copy-folder') return copy(part('folder').value, 'Extension folder path copied.');
+    if (k === 'store') return call('extension-store').then(() => note('Opened the store page in Edge.'), e => note(String(e), true));
     if (k === 'open') return call('extension-open').then(() => note('Opened extension folder.'), e => note(String(e), true));
     if (k === 'close') away();
   });

@@ -2,17 +2,23 @@
 
 Companion version @@EXTENSION_VERSION@@ · Matches the Beta @@BETA@@ installer payload.
 
-Syphon is installed, but your browser still needs an introduction. This is the one-time folder-loading step that connects the two. After that, the companion's Check connection button can confirm they are talking.
+Syphon is installed, but your browser still needs an introduction. This one-time step connects the two. After that, the companion's Check connection button can confirm they are talking.
 
-## Recommended: use the installed extension folder
+## Edge: get it from the store
+
+1. Install Syphon and enable **Browser integration** in setup.
+2. Open [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) in the Edge Add-ons store, then choose **Get** and **Add extension**. If you loaded it by hand before, remove that copy.
+3. Open **Syphon this** and choose **Check connection**.
+
+## Chrome: use the installed extension folder
 
 1. Install Syphon and enable **Browser integration** in setup.
 2. On the final setup screen, open **Browser extension setup**, then **Open extension folder**. Keep that folder available. The default location is `C:\Program Files\Syphon\Extensions`; a custom install uses its own Extensions folder.
-3. In Chrome, enter `chrome://extensions` in the address bar. In Edge, enter `edge://extensions`.
+3. Enter `chrome://extensions` in the address bar.
 4. Turn on **Developer mode**, choose **Load unpacked**, and select the **Extensions folder containing manifest.json**. Select the folder itself, not a ZIP or a file inside it.
 5. Open **Syphon this** from the browser's Extensions menu and choose **Check connection**. Syphon may open to respond. Refresh existing video tabs after installing or reloading the extension.
 
-The installer registers the included native host; it cannot silently install or enable the browser extension. Chrome Web Store and Edge Add-ons listings are not available yet. Do not download unrelated extensions using a similar name.
+The installer registers the included native host; it cannot silently install or enable the browser extension. There is no Chrome Web Store listing yet. Do not download unrelated extensions using a similar name.
 
 ## Separate ZIP, if needed
 
