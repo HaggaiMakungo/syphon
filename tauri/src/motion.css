@@ -3,6 +3,11 @@
    Only opacity, scale and translate move, which are cheap to draw even without a graphics card. */
 :root { --t: 1; --way: 1; --ease: cubic-bezier(.2,.8,.2,1); interpolate-size: allow-keywords; }
 :root.still { --t: 0; }
+
+/* An app, not a web page: only fields, and the few texts that opt in, can be highlighted. */
+:root { -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+img, a { -webkit-user-drag: none; }
 @media (prefers-reduced-motion: reduce) { :root { --t: 0; } }
 
 button { transition: background-color calc(.21s * var(--t)), color calc(.21s * var(--t)), opacity calc(.24s * var(--t)), scale calc(.18s * var(--t)) var(--ease); }

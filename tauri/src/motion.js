@@ -35,6 +35,16 @@
     requestAnimationFrame(frame);
   }, true);
 
+  // An app, not a web page: no browser menu outside text fields, and no refresh, print, find bar and the like.
+  // Only the browser's own action is stopped; Syphon's shortcuts still hear the key.
+  const typing = 'textarea, input:not([type=checkbox], [type=radio], [type=button], [type=range])';
+  document.addEventListener('contextmenu', e => { if (!e.target.closest?.(typing)) e.preventDefault(); }, true);
+  document.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase(), ctrl = e.ctrlKey && !e.altKey;
+    if (['f3', 'f5', 'f7', 'browserback', 'browserforward', 'browserrefresh'].includes(key) || (ctrl && 'fghjoprsu'.includes(key))
+      || (e.altKey && !e.ctrlKey && ['arrowleft', 'arrowright'].includes(key))) e.preventDefault();
+  }, true);
+
   // Something on its way out can still be seen, but no longer used.
   for (const kind of ['click', 'keydown', 'pointerdown']) document.addEventListener(kind, e => {
     if (e.target.closest?.('.sheet[hidden], .pop[hidden], [inert]')) { e.preventDefault(); e.stopImmediatePropagation(); }
