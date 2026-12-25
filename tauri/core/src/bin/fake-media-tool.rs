@@ -1,7 +1,8 @@
 //! Stands in for yt-dlp and Node.js in tests. `fake.json` beside the executable says what to do;
 //! every call's arguments are appended to `calls.jsonl` there. A call with `--output` (a download)
 //! follows the `download` object instead, when there is one. `responses` answers particular calls:
-//! the first whose `when` is part of the last argument is used instead. When `--match-filters`
+//! the first whose `when` is part of the last argument is used instead. `signed_in` replaces the
+//! whole script for a call with `--cookies`. When `--match-filters`
 //! contains `duration>=A` or `duration<=B` clauses, `duration` in the script is checked against
 //! them; a missing or out-of-range duration skips writing the output file and exits 0.
 
@@ -26,6 +27,9 @@ fn main() {
         .get("duration")
         .and_then(|v| v.as_f64())
         .or_else(|| script["stdout"].as_str().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()).and_then(|v| v["duration"].as_f64()));
+    if args.iter().any(|a| a == "--cookies") && script["signed_in"].is_object() {
+        script = script["signed_in"].take();
+    }
     let matched = script["responses"].as_array().and_then(|all| all.iter().find(|r| r["when"].as_str().is_some_and(|w| last.contains(w)))).cloned();
     if let Some(response) = matched {
         script = response;

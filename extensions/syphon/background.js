@@ -158,10 +158,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         source.frameId === sender.frameId &&
         (source.documentId ? source.documentId === sender.documentId : source.documentUrl === sender.url)) };
       if (!supportedLink(message.url)) return { message: "A direct HTTP/HTTPS source is required." };
-      const request = await withBrowserContext(chrome, { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url, sourcePage: sender.url });
+      let request;
+      try { request = await withBrowserContext(chrome, { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url, sourcePage: sender.url }); }
+      catch (error) { return { message: error.message }; }
       const reply = await chrome.runtime.sendNativeMessage(HOST, request);
       return validReply(reply, request) ? reply : { message: "Invalid media inspection reply." };
-    })().then(respond, () => respond({ message: "Media inspection failed. Open Syphon and check that FFmpeg and FFprobe are installed." }));
+    })().then(respond, () => respond({ message: "Syphon did not answer. Open Syphon, then refresh sources." }));
     return true;
   }
 });

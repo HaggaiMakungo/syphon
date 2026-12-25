@@ -12,6 +12,7 @@ On 0.2.0-beta.2 or 0.2.0-beta.3, you don't need to download anything: Syphon off
 
 - **Save GIFs from X.** **Syphon this** on a GIF now offers a real GIF, which loops anywhere, or the original MP4, which is smaller and sharper. GIFs go in your Images folder. This also needs extension 0.11.0.
 - **Save a clip of a video.** The panel that opens from **Syphon this** on a video has a **Clip** tab. Pick a start and an end, and Syphon saves only that part. It needs extension 0.11.0: see **Browser extension** below.
+- **Videos on X work better.** They are saved from your timeline as well as from a post, and are named after the post. If a public video fails with your browser sign-in, on any site, Syphon tries again without it.
 - **YouTube Shorts** are now recognised by the extension.
 - **The extension is in the Edge Add-ons store.** [Get Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm), with no Developer mode needed. Setup and Help now take Edge users straight there. Chrome still needs the manual steps.
 - **More downloads fit on screen.** Rows are shorter, the percentage stays visible when you select a download, and the backgrounds are plainer.

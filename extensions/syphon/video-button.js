@@ -147,7 +147,7 @@
           else model.cannotDecode = true;
           return choices(result.media.qualities);
         }
-        if (result && !result.media && (source.manifest || source.youtube||source.page)) return [{ ...source, supported: !!(source.youtube||source.page), note: (source.youtube||source.page) ? "Qualities unavailable — automatic selection remains available" : result.message || "Could not inspect stream" }].map(choice => { if (canBeClipped(choice)) model.clips.push(choice); return choice; });
+        if (result && !result.media && (source.manifest || source.youtube||source.page)) return [{ ...source, supported: !!(source.youtube||source.page), note: (source.youtube||source.page) ? "Couldn't list the qualities. " + (result.message || "Try refreshing sources.") : result.message || "Could not inspect stream" }].map(choice => { if (canBeClipped(choice)) model.clips.push(choice); return choice; });
         if (canBeClipped(source)) model.clips.push(source);
         return [source];
       });
@@ -329,6 +329,13 @@
       confirm.disabled = busy || model.protected;
       confirm.textContent = busy ? "Sending…" : "Continue in Syphon";
     }
+    /** Best available, or the person's usual quality. When that one is missing, the choice is theirs. */
+    function automaticChoice(model) {
+      const videos = model.options.filter(o => o.kind === "video" && o.supported), best = videos.find(o => o.label === "Best available");
+      if (!best) return null;
+      const source = validPreference(preferredQuality) && videos.some(o => o.qualityHeight) ? videos.find(o => o.qualityHeight === preferredQuality) : best;
+      return source ? { source, automatic: true } : null;
+    }
     let shownBlocked = false;
     function onClipTime() {
       if (panel.hidden || mediaTab !== "clip") return;
@@ -423,6 +430,7 @@
       const order=["video","audio","subtitle","clip"],icons={video:"video",audio:"music",subtitle:"file-text",clip:"scissors"};
       for(const [kind,label]of [["video","Video"],["audio","Audio"],["subtitle","Captions"],["clip","Clip"]]){const button=document.createElement("button");button.append(visualIcon(icons[kind]),label);button.className=kind===mediaTab?"current":"";button.setAttribute("role","tab");button.setAttribute("aria-selected",String(kind===mediaTab));button.tabIndex=kind===mediaTab?0:-1;button.onclick=()=>selectTab(kind);button.onkeydown=event=>{const index=order.indexOf(mediaTab),last=order.length-1;if(["ArrowLeft","ArrowRight","Home","End"].includes(event.key)){event.preventDefault();selectTab(event.key==="Home"?order[0]:event.key==="End"?order[last]:order[(index+(event.key==="ArrowLeft"?last:1))%order.length]);options.querySelector('[role="tab"][aria-selected="true"]')?.focus();}};tabs.append(button);const content=document.createElement("div");content.className="media-tab-content";content.hidden=mediaTab!==kind;panels[kind]=content;}
       options.append(tabs,panels.video,panels.subtitle,panels.audio,panels.clip);
+      if (mediaTab === "video" && (!selection || selection.automatic || selection.format)) selection = automaticChoice(model);
       for (const [kind, title] of [["video", "Video quality"], ["subtitle", "Subtitles & closed captions"]]) {
         const sources = model.options.filter(option => option.kind === kind);
         let container = panels[kind];

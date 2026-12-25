@@ -215,6 +215,29 @@ async fn a_page_is_inspected_with_yt_dlp() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_public_video_is_found_without_a_sign_in_that_fails() {
+    let refused = |text: &str| serde_json::json!({ "stderr": text, "exit": 1 });
+    let site = url("https://x.com/u/status/1");
+    let script = |signed: serde_json::Value| serde_json::json!({ "stdout": VIDEO.replace('\n', ""), "signed_in": signed });
+    let (dir, lookup) = fake("public", script(refused("ERROR: [twitter] 1: Could not authenticate you")));
+    let (info, signed) = inspect_signed(&lookup, &site, Some(&context()), &Default::default()).await.unwrap();
+    assert_eq!((info.qualities.len(), signed, calls(&dir).len()), (2, false, 2));
+    // A sign-in that works is kept.
+    let (dir, lookup) = fake("signed", script(serde_json::Value::Null));
+    assert!(inspect_signed(&lookup, &site, Some(&context()), &Default::default()).await.unwrap().1);
+    assert_eq!(calls(&dir).len(), 1);
+    // Trying again at once would not help a busy site, or one that suspects a robot.
+    for text in ["ERROR: HTTP Error 503", "ERROR: HTTP Error 429", "ERROR: Sign in to confirm you're not a bot"] {
+        let (dir, lookup) = fake("busy", script(refused(text)));
+        inspect_signed(&lookup, &site, Some(&context()), &Default::default()).await.unwrap_err();
+        assert_eq!(calls(&dir).len(), 1, "{text}");
+    }
+    // When both fail, the answer to the sign-in is the one that matters.
+    let (_, lookup) = fake("private", serde_json::json!({ "stderr": "ERROR: login required", "exit": 1, "signed_in": refused("ERROR: Video unavailable") }));
+    assert_eq!(inspect_signed(&lookup, &site, Some(&context()), &Default::default()).await.unwrap_err().category, "unavailable");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_failed_inspection_gives_a_fixed_explanation() {
     let (_, lookup) = fake("refused", serde_json::json!({ "stderr": "ERROR: HTTP Error 503: secret-token", "exit": 1 }));
     let error = inspect_page(&lookup, &url("https://vimeo.com/9"), None, &Default::default()).await.unwrap_err();

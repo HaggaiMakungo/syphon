@@ -256,8 +256,8 @@
   // In seconds, with a little over for lengths that are not exact. Syphon checks the same limit.
   const GIF_LIMIT = 15.5;
 
-  /** What to call a GIF on X: its post's text, or its ID. The player itself has no useful title. */
-  function gifTitle(video) {
+  /** The words of the post on X that holds a video, or nothing. The player itself has no useful title. */
+  function postText(video) {
     const post = video.closest("article"), page = /\/status\/(\d+)/.exec(new URL(video.baseURI).pathname)?.[1];
     const ownPage = page && [...post?.querySelectorAll('a[href*="/status/"]') ?? []].some(link => /\/status\/(\d+)/.exec(link.getAttribute("href"))?.[1] === page);
     // A quoted post is a link inside the post that quotes it, and has words of its own.
@@ -266,8 +266,21 @@
     // X draws emoji as pictures.
     for (const emoji of text?.querySelectorAll("img[alt]") ?? []) emoji.replaceWith(emoji.alt);
     const written = text?.textContent || ownPage && !quote && / on X: "([^]*)" \/ X$/.exec(video.ownerDocument.title)?.[1] || "";
-    return written.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim().slice(0, 512) || `x-gif-${xGif(video.currentSrc || video.src)}`;
+    return written.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim().slice(0, 512);
   }
+
+  function onX(video) { return /^(?:www\.|mobile\.)?(?:x|twitter)\.com$/.test(new URL(video.baseURI).hostname); }
+
+  /** The address of the post on X that shows a video: a timeline's own address leads to no video. */
+  function postPage(video) {
+    if (!onX(video)) return null;
+    // A quoted post has no link of its own, but its video is found from the post that quotes it.
+    const links = [...video.closest("article")?.querySelectorAll('a[href*="/status/"]') ?? []].filter(link => !link.closest('article div[role="link"]'));
+    const post = /^\/\w+\/status\/\d+/.exec((links.find(link => link.querySelector("time")) ?? links[0])?.getAttribute("href"))?.[0];
+    return post ? new URL(post, video.baseURI).href : null;
+  }
+
+  function gifTitle(video) { return postText(video) || `x-gif-${xGif(video.currentSrc || video.src)}`; }
 
   function collect(video) {
 
@@ -368,8 +381,8 @@
 
     }
 
-    const page=videoPageUrl(video.baseURI);
-    const ownsFallbackPage=ownsPage||mainPlayer([...(video.ownerDocument?.querySelectorAll?.('video')||[])])===video;
+    const post=postPage(video),page=post||videoPageUrl(video.baseURI);
+    const ownsFallbackPage=ownsPage||!!post||mainPlayer([...(video.ownerDocument?.querySelectorAll?.('video')||[])])===video;
     if(!youtube&&page&&ownsFallbackPage&&!previewHint(video)&&!video.mediaKeys&&(knownVideoPage(page)||!options.some(o=>o.kind==='video'))){
       const subtitles=options.filter(o=>o.kind==='subtitle');options.splice(0,options.length,{url:page,label:'Best available',kind:'video',format:'mp4',page:true,supported:true,note:'Resolved from this video page'},...subtitles);
     }
@@ -392,6 +405,9 @@
   function titleCandidates(video) {
 
     const values=[];const add=v=>{if(typeof v==='string'&&v.trim())values.push(v.trim().slice(0,512));};
+
+    // The rest of a page on X describes the timeline, or a post that was open before.
+    if(video&&onX(video))return [postText(video)||'Video from x.com'];
 
     add(video?.getAttribute('aria-label'));add(video?.getAttribute('title'));
 
@@ -419,7 +435,7 @@ function filenameTitle(value) {
  }catch{return '';}
 }
 
-  function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
+  function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video|embedded video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
 
   globalThis.SyphonMedia = { xGif, gifTitle, GIF_LIMIT, clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
 

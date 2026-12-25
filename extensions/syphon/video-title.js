@@ -20,7 +20,7 @@ export function pageTitleCandidates() {
  add(document.querySelector('h1')?.textContent);add(document.title);return values.slice(0,20);
 }
 export function readableVideoTitle(values) {
- return (Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';
+ return (Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video|embedded video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';
 }
 export async function resolveVideoTitle(api,sender,candidates=[]) {
  const local=readableVideoTitle(candidates);if(local)return local;

@@ -4,7 +4,7 @@
 
 use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
-    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, GIF_LIMIT, is_page_candidate, manifest_duration,
+    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_signed, is_caption_format, is_known_video_page, GIF_LIMIT, is_page_candidate, manifest_duration,
     placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
 use crate::music::{embed, DURATION_TOLERANCE_SECONDS};
@@ -332,7 +332,7 @@ async fn extract(
     lookup: &Lookup,
     task: &Task,
     url: &Url,
-    context: Option<&RequestContext>,
+    mut context: Option<&RequestContext>,
     prepared: Option<MediaInfo>,
     protect: bool,
     tags: &mut Option<BTreeMap<String, String>>,
@@ -355,7 +355,11 @@ async fn extract(
     } else {
         let info = match prepared {
             Some(info) if context.is_none() => info,
-            _ => inspect_page(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?,
+            _ => {
+                let (info, signed) = inspect_signed(lookup, &page, context, cancel).await.map_err(|e| e.into_download_error())?;
+                context = context.filter(|_| signed);
+                info
+            }
         };
         let offered = |id: &str| info.available_video_formats.iter().flatten().any(|f| f == id) || info.qualities.iter().any(|q| q.youtube_format.as_deref() == Some(id));
         if quality.is_some_and(|id| id != PLAYLIST_1080 && !offered(id)) {

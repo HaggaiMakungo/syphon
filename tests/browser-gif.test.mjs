@@ -12,7 +12,7 @@ const GIF = 'https://video.twimg.com/tweet_video/GYWCeZAaMAQ32uh.mp4', OTHER = '
 const post = (id, src, text) => `<article><a href="/u/status/${id}">1h</a>${text ? `<div data-testid="tweetText">${text}</div>` : ''}<video src="${src}"></video></article>`;
 
 /** A page on X with the extension's code, and the requests its first player's panel makes. */
-async function page(markup, { url = 'https://x.com/u/status/1', title = '', duration = 3 } = {}) {
+async function page(markup, { url = 'https://x.com/u/status/1', title = '', duration = 3, inspect = {}, stored = {} } = {}) {
   const dom = new JSDOM(`<title>${title}</title>${markup}`, { url, runScripts: 'outside-only' }), { window } = dom, requests = [], roots = new Map();
   const videos = [...window.document.querySelectorAll('video')];
   const attach = window.Element.prototype.attachShadow;
@@ -23,8 +23,8 @@ async function page(markup, { url = 'https://x.com/u/status/1', title = '', dura
   window.chrome = { runtime: { onMessage: { addListener() {}, removeListener() {} }, sendMessage: async m => {
     requests.push(m);
     if (m.type === 'syphon-video-claim') return { ok: true };
-    return m.type === 'syphon-media-download' ? { status: 'accepted', message: 'Added to Syphon.' } : {};
-  } }, storage: { local: { get: async () => ({ detectVideos: true }), set: async () => {} }, onChanged: { addListener() {}, removeListener() {} } } };
+    return m.type === 'syphon-media-download' ? { status: 'accepted', message: 'Added to Syphon.' } : m.type === 'syphon-media-inspect' ? inspect : {};
+  } }, storage: { local: { get: async () => ({ detectVideos: true, ...stored }), set: async () => {} }, onChanged: { addListener() {}, removeListener() {} } } };
   window.eval(await code('media-model.js'));
   return { window, videos, requests, media: window.SyphonMedia,
     async open() { window.eval(await code('video-button.js')); await tick(); await this.click('.trigger'); },
@@ -160,4 +160,52 @@ test('sign-in is never read or sent for a GIF on X', async () => {
   for (const format of ['gif', 'mp4']) assert.equal((await withBrowserContext(api, downloadRequest(GIF, undefined, { format }))).context, undefined);
   assert.deepEqual(read, []);
   assert((await withBrowserContext(api, downloadRequest('https://video.twimg.com/ext_tw_video/1/x.mp4', undefined, { format: 'mp4' }))).context);
+});
+
+const VIDEO = 'blob:https://x.com/1', REASON = 'The media server returned HTTP 403 and refused access.';
+const pressed = p => p.root().querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]')?.textContent;
+
+test('an ordinary X video is named after its post, says why it has no qualities, and is ready to save', async () => {
+  const markup = post(1, VIDEO, 'Not a <img alt="🌴"> GIF').replace('<video', '<video aria-label="Embedded video"');
+  const p = await page(markup, { title: '(3) Home / X', inspect: { status: 'rejected', message: REASON } });
+  try {
+    await p.open(); await tick(50);
+    assert.equal(p.q('h1').textContent, 'Not a 🌴 GIF');
+    assert(p.root().textContent.includes(REASON)); assert.match(pressed(p), /Best available/);
+    await p.click('.confirm'); assert.equal(p.sent().url, 'https://x.com/u/status/1'); assert.equal(p.sent().title, 'Not a 🌴 GIF');
+  } finally { p.close(); }
+  const bare = await page(post(1, VIDEO).replace('<video', '<video aria-label="Embedded video"'), { url: 'https://x.com/u/status/9' });
+  try { await bare.open(); assert.equal(bare.q('h1').textContent, 'Video from x.com'); } finally { bare.close(); }
+});
+
+test('Best available is chosen until a person picks, or has a preferred quality', async () => {
+  const media = { qualities: [{ height: 1080, codec: 'avc1', youtubeFormat: 'a' }, { height: 720, codec: 'avc1', youtubeFormat: 'b' }] };
+  const reply = { requestId: 'looked-up', media };
+  for (const [stored, expected] of [[{}, /^Best available/], [{ preferredVideoQuality: 720 }, /^720p/], [{ preferredVideoQuality: 480 }, null]]) {
+    const p = await page(post(1, VIDEO), { inspect: reply, stored });
+    try {
+      await p.open(); await tick(50);
+      if (!expected) { assert.equal(pressed(p), undefined, 'a missing preferred quality is not silently replaced'); assert.equal(p.q('.confirm').disabled, true); continue; }
+      assert.match(pressed(p), expected);
+      await p.click([...p.root().querySelectorAll('[role=tab]')].find(t => t.textContent === 'Audio')); await p.click([...p.root().querySelectorAll('[role=tab]')].find(t => t.textContent === 'Video'));
+      assert.match(pressed(p), expected, 'still chosen after looking at another tab');
+      await p.click('.confirm'); assert.equal(p.sent().inspectionId, 'looked-up'); assert.equal(p.sent().format, 'mp4');
+    } finally { p.close(); }
+  }
+  const p = await page(post(1, VIDEO), { inspect: reply });
+  try { await p.open(); await tick(50); await p.click([...p.root().querySelectorAll('.quality-choice')].find(b => b.textContent.startsWith('1080p'))); await p.click(p.root().querySelector('[role=tab]')); assert.match(pressed(p), /^1080p/); } finally { p.close(); }
+});
+
+test('a video on X is saved from its own post, wherever it is shown', async () => {
+  const link = (id, rest = '') => `<a href="/u/status/${id}${rest}">x</a>`, dated = id => `<a href="/u/status/${id}"><time>1h</time></a>`, video = n => `<video src="blob:https://x.com/${n}"></video>`;
+  const quote = `<div role="link"><a href="/v/status/7/photo/1">x</a>${video(3)}</div>`;
+  const timeline = `<article>${link(9, '/photo/1')}${dated(1)}${video(1)}</article><article>${link(2, '/analytics')}${video(2)}</article><article>${quote}${dated(3)}</article><article>${video(4)}</article>`;
+  const home = await page(timeline, { url: 'https://x.com/home' }), replies = await page(`<article>${dated(1)}</article><article>${dated(5)}${video(1)}</article>`), old = await page(`<article>${dated(1)}${video(1)}</article>`, { url: 'https://twitter.com/home' });
+  const urls = p => p.videos.map(v => p.media.collect(v).options.find(o => o.kind === 'video')?.url);
+  try {
+    assert.deepEqual(urls(home).slice(0, 3), [1, 2, 3].map(id => `https://x.com/u/status/${id}`));
+    assert.deepEqual(urls(replies), ['https://x.com/u/status/5'], 'a reply, not the post above it');
+    assert.deepEqual(urls(old), ['https://twitter.com/u/status/1']);
+    await old.open(); await old.click('.confirm'); assert.equal(old.sent().url, 'https://twitter.com/u/status/1');
+  } finally { for (const p of [home, replies, old]) p.close(); }
 });

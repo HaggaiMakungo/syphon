@@ -362,6 +362,21 @@ async fn a_browser_sign_in_reaches_yt_dlp_in_a_file_that_is_always_removed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_public_video_downloads_without_a_sign_in_that_fails() {
+    let page = "https://x.com/u/status/1";
+    let fake = Fake::new("Public", mp4());
+    let mut script: serde_json::Value = serde_json::from_slice(&fs::read(fake.dir.join("fake.json")).unwrap()).unwrap();
+    script["signed_in"] = serde_json::json!({ "stderr": "ERROR: [twitter] 1: Could not authenticate you", "exit": 1 });
+    fs::write(fake.dir.join("fake.json"), script.to_string()).unwrap();
+    let (dir, c) = fake.open("public", TransferOptions::default()).await;
+    let context = RequestContext { url: page.into(), referrer: None, user_agent: None, cookies: Vec::new() };
+    let t = finish(&c, BrowserDownload { request_id: Uuid::new_v4(), url: page.into(), folder: dir.join("in"), format: Some("mp4".into()), context: Some(context), ..Default::default() }).await;
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    let downloads = fake.downloads();
+    assert!(downloads.len() == 1 && !downloads[0].contains(&"--cookies".to_string()), "{downloads:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn failures_from_yt_dlp_are_retried_only_when_temporary() {
     let fake = Fake::new("Busy", serde_json::json!({ "stderr": "ERROR: HTTP Error 503", "exit": 1 }));
     let options = TransferOptions { maximum_retries: 1, retry_base_delay: Duration::from_millis(10), ..Default::default() };

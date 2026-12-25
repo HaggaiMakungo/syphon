@@ -1,7 +1,7 @@
 //! One browser request to one reply, ported from `BrowserIntegrationService.cs`.
 //! A plain file that repeats a download asks what to do first.
 
-use crate::media::{inspect_page, inspect_stream, is_known_video_page, is_page_candidate, is_youtube_playlist, Lookup, MediaInfo};
+use crate::media::{inspect_page, inspect_signed, inspect_stream, is_known_video_page, is_page_candidate, is_youtube_playlist, Lookup, MediaInfo};
 use crate::names::{clip_filename, leaf_filename, media_filename, suggested_filename};
 use crate::{category, is_spotify_collection, is_spotify_track, AcceptError, Acceptance, BrowserDownload, Clip, Cookie, Coordinator, Duplicate, RequestContext, State};
 use reqwest::Url;
@@ -192,7 +192,7 @@ async fn media_menu(coordinator: &Coordinator, id: Uuid, url: &str, context: Opt
     }
     let tools = coordinator.media_tools();
     let found = match &context {
-        Some(context) => inspect_page(&tools, &source, Some(context), &CancellationToken::new()).await.map_err(|e| e.message),
+        Some(context) => inspect_signed(&tools, &source, Some(context), &CancellationToken::new()).await.map(|(info, _)| info).map_err(|e| e.message),
         None => look_up(&tools, &source).await,
     };
     let mut info = match found {

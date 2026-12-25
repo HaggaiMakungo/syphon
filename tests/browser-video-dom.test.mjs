@@ -350,13 +350,13 @@ test("preferred quality survives reloads, sizes stay readable and unavailable or
     playerFixture(window);window.eval(await code("media-model.js")); window.eval(await code("video-button.js")); await tick();
     root.querySelector(".trigger").click(); await tick();
     assert.deepEqual(videoChoices(root), ["Best available \u00b7 About 125 MB", "1080p \u00b7 About 125 MB", "720p \u00b7 Preferred"]);
-    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'), null);
+    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.match(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]').textContent, /720p · Preferred/);
     root.querySelectorAll(".option")[1].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
     assert.match(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]').textContent, /1080p · Preferred/);
     accepted = false; root.querySelectorAll(".option")[2].click(); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
     accepted = true; chooseMp3(root); root.querySelector(".confirm").click(); await tick(); assert.equal(state.preferredVideoQuality, 1080);
     window.syphonVideoController.stop(); window.eval(await code("video-button.js")); await tick();
-    root.querySelector(".trigger").click(); await tick(); assert.match(root.querySelector(".video-example").textContent,/1080p · Preferred/); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'),null);
+    root.querySelector(".trigger").click(); await tick(); assert.match(root.querySelector(".video-example").textContent,/1080p · Preferred/); assert.match(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]').textContent, /1080p · Preferred/);
     unavailable = true; window.history.pushState({}, "", "/shorts/BaW_jenozKc");
     root.querySelector(".trigger").click();await tick();
     assert.match(root.querySelector(".video-example").textContent, /preferred quality \(1080p\) isn't available/);
@@ -364,7 +364,7 @@ test("preferred quality survives reloads, sizes stay readable and unavailable or
     assert.equal(requests.filter(r => r.type === "syphon-media-download").length, 3);
     state.preferredVideoQuality = 720;
     for (const changed of changes) changed({ preferredVideoQuality: { newValue: 720 } }, "local");
-    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.equal(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]'), null);
+    assert(root.querySelector(".video-example").textContent.includes("720p · Preferred")); assert.match(root.querySelector('.media-tab-content:not([hidden]) [aria-pressed="true"]').textContent, /720p · Preferred/);
   } finally { window.syphonVideoController?.stop(); window.close(); }
 });
 

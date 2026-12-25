@@ -96,6 +96,11 @@ impl MediaError {
         matches!(self.category.as_str(), "network" | "server")
     }
 
+    /// Whether the tool ran and the site refused it for a reason that a sign-in can cause.
+    pub(crate) fn may_be_the_sign_in(&self) -> bool {
+        self.exit_code.is_some() && matches!(self.category.as_str(), "unclassified" | "unsupported-page" | "format-unavailable" | "unavailable" | "account-required" | "http-401" | "http-403" | "http-404")
+    }
+
     pub fn diagnostic(&self) -> Option<String> {
         self.exit_code.map(|code| format!("Tool: {} · Exit code: {code} · Category: {}", self.tool, self.category))
     }

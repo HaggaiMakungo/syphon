@@ -331,6 +331,18 @@ pub async fn inspect_page(lookup: &Lookup, url: &Url, context: Option<&RequestCo
     Ok(info)
 }
 
+/// `inspect_page` with a sign-in, or without it when that is what the site refuses: an account can
+/// stop a public video from being found. Also says whether the sign-in was used.
+pub async fn inspect_signed(lookup: &Lookup, url: &Url, context: Option<&RequestContext>, cancel: &CancellationToken) -> Result<(MediaInfo, bool), MediaError> {
+    match inspect_page(lookup, url, context, cancel).await {
+        Err(error) if context.is_some() && error.may_be_the_sign_in() => match inspect_page(lookup, url, None, cancel).await {
+            Ok(info) => Ok((info, false)),
+            Err(_) => Err(error),
+        },
+        found => found.map(|info| (info, context.is_some())),
+    }
+}
+
 /// The bundled FFmpeg has no AV1 decoder, and a clip has to be decoded to be cut exactly.
 pub(crate) fn cannot_decode(codec: &str) -> bool {
     let codec = codec.to_ascii_lowercase();
