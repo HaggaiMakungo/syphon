@@ -1,0 +1,23 @@
+# Exclude large generated, vendored, and media directories from ripgrep / agent search.
+**/target/
+**/node_modules/
+**/bin/
+**/obj/
+.tools/
+artifacts/
+.superpowers/
+.playwright-cli/
+brand/
+design/
+UI_References/
+tauri/src-tauri/gen/
+tauri/src-tauri/payload/
+*.png
+*.jpg
+*.webp
+*.ico
+*.exe
+*.zip
+*.bundle
+Cargo.lock
+package-lock.json
