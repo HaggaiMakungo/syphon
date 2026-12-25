@@ -1,9 +1,9 @@
 {
-    "version":  "0.2.0-beta.3",
-    "url":  "https://github.com/HaggaiMakungo/syphon/releases/download/v0.2.0-beta.3/Syphon-Setup-0.2.0-beta.3-win-x64.exe",
-    "size":  76297888,
-    "sha256":  "d48674cd3b79915df356de2f99a97b33447a3ca2a47a634f14eb0ed5ba249c9d",
-    "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTkZRTjI5MjdaY3ZDbXRUNVFPdER4cklyYUxpNFdlMTFtby95dHNXOFNQb0x5MWUrRVF2b2dyQldXbEovaDFmQmxCVVBOUWM2Z2RsM0xlL3cvWVUwNFNQWk51SGQxS0FFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDA1OTkzCWZpbGU6U3lwaG9uLVNldHVwLTAuMi4wLWJldGEuMy13aW4teDY0LmV4ZQl2ZXJzaW9uOjAuMi4wLWJldGEuMwpycmFVUmRqc2VuVGYrR1JCR1NsVVNEZFIydHhjdTFlbWk2WXR1NE5SckhDWCtaVy9CRnRZK21hczNUbWwydklrREVjVzFoU0R2SW05Qlg5VjdDSXJBUT09Cg==",
+    "version":  "0.2.0-beta.5",
+    "url":  "https://github.com/HaggaiMakungo/syphon/releases/download/v0.2.0-beta.5/Syphon-Setup-0.2.0-beta.5-win-x64.exe",
+    "size":  76340392,
+    "sha256":  "7480cf285fada0a0732753c9b2c165000d4f39f82e7463c2ccaa0e79a71914b4",
+    "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTkZRTjI5MjdaY3U0dWpieVprcFJSbFVnaXBOY3pvdlcxdlNlOFhLYkozTnJESDA3QW9vb0J2dzgvWEhVQU9UYWs1NE9DK3lEczNPMlBobjJISkc1VHJUTDFMOEJpc2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE3NTM2CWZpbGU6U3lwaG9uLVNldHVwLTAuMi4wLWJldGEuNS13aW4teDY0LmV4ZQl2ZXJzaW9uOjAuMi4wLWJldGEuNQppY01kSFVMT1BQbkdqc2QzMHI4Yk8yay9rQlhzUzcrOHBpWEFDRW1mZjhoUzVCbFBDa09xWXUzTnpOVm95MHRoMUJJSXhRNDgzbUtiT25ld0wyV2JCdz09Cg==",
     "notes":  "",
-    "pub_date":  "2026-12-16T07:26:33Z"
+    "pub_date":  "2026-12-25T16:52:16Z"
 }
