@@ -44,7 +44,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 
 - **Clips are video only, and start again if interrupted.** Some qualities can't be cut, so the Clip tab leaves them out.
 - **GIFs are for X only,** up to 15 seconds, 480 pixels wide and 15 frames a second. Longer ones can be saved as MP4. The extension's popup always saves the MP4; use the button on the GIF itself to choose.
-- **Self-signed installer.** GitHub Actions built it from commit `COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Self-signed installer.** GitHub Actions built it from commit `3bcddf2`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
 - **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
 - **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
 
@@ -59,7 +59,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 | `Syphon-Setup-0.2.0-beta.5-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
 | `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
 | `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
-| `Syphon-0.2.0-beta.5-source.zip` | Syphon's source code at commit `COMMIT`. |
+| `Syphon-0.2.0-beta.5-source.zip` | Syphon's source code at commit `3bcddf2`. |
 | `Syphon-Extension-for-0.2.0-beta.5.zip` | The browser extension, for loading by hand. |
 | `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
 | `Syphon-yt-dlp-2026.12.12-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
