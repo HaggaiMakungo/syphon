@@ -25,12 +25,30 @@ jobs:
         run: |
           python -m unittest tests/ffmpeg_build_test.py tests/fetch_inputs_test.py -v
 
+      - name: Cache FFmpeg and FFprobe build outputs
+        id: cache-ffmpeg
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            C:\ff\work\output
+            C:\ff\in
+            C:\ff\work\recipes
+            C:\ff\work\patches
+            C:\ff\work\build-record.json
+            C:\ff\work\commands.json
+            C:\ff\work\build.log
+            C:\ff\work\ffmpeg-version.txt
+            C:\ff\work\ffprobe-version.txt
+          key: ffmpeg-win-x64-${{ hashFiles('packaging/ffmpeg-build.win-x64.json', 'packaging/build_ffmpeg.py', 'packaging/dependencies.py') }}
+
       - name: Fetch pinned FFmpeg build inputs
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           python packaging/fetch_inputs.py --lock packaging/ffmpeg-build.win-x64.json --output C:\ff\in
 
       - name: Build FFmpeg and FFprobe offline
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           python packaging/build_ffmpeg.py --inputs C:\ff\in --work C:\ff\work --jobs 4
@@ -91,12 +109,27 @@ jobs:
         run: |
           python -m unittest tests/yt_dlp_build_test.py tests/fetch_inputs_test.py -v
 
+      - name: Cache yt-dlp build outputs
+        id: cache-ytdlp
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            C:\yt\work\source\dist\yt-dlp.exe
+            C:\yt\in
+            C:\yt\work\notices
+            C:\yt\work\build-record.json
+            C:\yt\work\build.log
+            C:\yt\work\runtime-inspection.txt
+          key: ytdlp-win-x64-${{ hashFiles('packaging/yt-dlp-build.win-x64.json', 'packaging/build_ytdlp.py', 'packaging/dependencies.py', 'packaging/media_runtime.py') }}
+
       - name: Fetch pinned yt-dlp build inputs
+        if: steps.cache-ytdlp.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           python packaging/fetch_inputs.py --lock packaging/yt-dlp-build.win-x64.json --output C:\yt\in
 
       - name: Build yt-dlp offline
+        if: steps.cache-ytdlp.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           python packaging/build_ytdlp.py --inputs C:\yt\in --work C:\yt\work
@@ -166,6 +199,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
 
       - name: Install pinned Rust 1.99.1 toolchain via rustup
         shell: pwsh
@@ -185,7 +220,15 @@ jobs:
           cargo --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Cache cargo-about binary
+        id: cache-cargo-about
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/cargo-about
+          key: cargo-about-win-x64-0.9.3-rust-1.99.1
+
       - name: Install cargo-about 0.9.3 into .tools/cargo-about
+        if: steps.cache-cargo-about.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $env:CARGO_TARGET_DIR = 'C:\cargo-about-target'
@@ -194,6 +237,18 @@ jobs:
           Remove-Item -LiteralPath 'C:\cargo-about-target' -Recurse -Force -ErrorAction SilentlyContinue
           & '.tools\cargo-about\bin\cargo-about.exe' --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Cargo registry and git dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            tauri/core
+            tauri/engine
+            tauri/host
+            tauri/setup
+            tauri/src-tauri
+          shared-key: syphon-installer-rust-1.99.1
+          cache-targets: false
 
       - name: Download built FFmpeg and FFprobe
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
