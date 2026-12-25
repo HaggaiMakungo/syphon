@@ -158,11 +158,13 @@ fn the_download_arguments_are_the_ones_the_c_sharp_app_uses() {
 
 #[test]
 fn the_cookie_file_is_private_and_removed() {
-    let jar = CookieFile::new(&context()).unwrap();
+    let mut context = context();
+    context.cookies[1].value = r#""se,cr et""#.into();
+    let jar = CookieFile::new(&context).unwrap();
     let (file, folder) = (jar.path().to_path_buf(), jar.path().parent().unwrap().to_path_buf());
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t4000000000\tkept\tsecret\nexample.com\tFALSE\t/\tTRUE\t0\thost\tsecret\n"
+        "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t4000000000\tkept\tsecret\nexample.com\tFALSE\t/\tTRUE\t0\thost\t\"se,cr et\"\n"
     );
     let acl = std::process::Command::new("icacls").arg(&folder).output().unwrap();
     let acl = String::from_utf8_lossy(&acl.stdout);

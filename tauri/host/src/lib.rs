@@ -138,7 +138,8 @@ impl Context {
             let name_ok = !cookie.name.is_empty()
                 && len16(&cookie.name) <= 256
                 && cookie.name.chars().all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c));
-            let value_ok = cookie.value.chars().all(|c| !(c as u32 <= 32 || c as u32 > 126 || matches!(c, ';' | ',' | '"' | '\\')));
+            // Browsers send quotes, commas and spaces as they are. A semicolon or a line break would start something new.
+            let value_ok = cookie.value.chars().all(|c| matches!(c, ' '..='~') && c != ';');
             let path_ok = !cookie.path.is_empty() && cookie.path.starts_with('/') && printable(&Some(cookie.path.clone()), 2048);
             let domain_ok = !cookie.domain.is_empty()
                 && len16(&cookie.domain) <= 253

@@ -98,6 +98,23 @@ fn each_rule_has_its_message() {
     }
 }
 
+/// Browsers send these as they are, and X gives every visitor a quoted one.
+#[test]
+fn cookies_may_hold_quotes_commas_and_spaces() {
+    let with = |value: &str| {
+        let value = serde_json::to_string(value).unwrap();
+        format!(
+            r#"{{"version":1,"action":"media-inspect","requestId":"{ID}","url":"https://x.com/a/status/1","context":{{"url":"https://x.com/a/status/1","cookies":[{{"name":"personalization_id","value":{value},"domain":".x.com","hostOnly":false}}]}}}}"#
+        )
+    };
+    for value in [r#""v1_VNPIYj3NYEjXWY4lhMbIcA==""#, r#"{"i_l":0,"i_ll":1}"#, r"a\054b", "two words"] {
+        validate(&req(&with(value))).unwrap_or_else(|_| panic!("{value}"));
+    }
+    for value in ["a;b", "a\r\nHost: evil", "a\tb", "a\0b", "a\u{7f}b", "caf\u{e9}"] {
+        assert_eq!(msg(&with(value)), "Invalid browser download context.", "{value:?}");
+    }
+}
+
 #[test]
 fn browser_context_rules() {
     let ok = format!(
