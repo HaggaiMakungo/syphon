@@ -3,5 +3,6 @@ src-tauri/target
 src-tauri/gen
 engine/target
 host/target
+setup/target
 src-tauri/payload
 core/target
