@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use syphon_coordinator::{AcceptError, BrowserDownload, Choice, category, safe_filename, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Fresh, Offer, Receiver, Resolution, State, Task};
+use syphon_coordinator::{AcceptError, BrowserDownload, Choice, category, sorts_by_type, safe_filename, media::is_known_video_page, read_preview, url_filename, BoxFuture, Coordinator, Desktop, Duplicate, DuplicateOffer, Fresh, Offer, Receiver, Resolution, State, Task};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -57,7 +57,7 @@ impl Offers {
     /// What the options window shows for one offer, with its size once that is known.
     fn view(id: u64, offer: &Offer, preview: Option<&Value>) -> Value {
         // Video and audio are sorted by what they turn out to be, so they name no folder yet.
-        let sorted = (!offer.media).then(|| category(&offer.name, None));
+        let sorted = (!offer.media || offer.format.is_some() && sorts_by_type(offer.format.as_deref())).then(|| category(&offer.name, offer.format.as_deref()));
         let mut view = json!({ "offer": id, "name": offer.name, "host": offer.host, "category": sorted, "media": offer.media, "quality": offer.quality, "estimatedBytes": offer.estimated_bytes });
         if let Some(preview) = preview {
             view["bytes"] = preview["bytes"].clone();
@@ -1295,6 +1295,18 @@ mod tests {
         let waiting = { let offers = offers.clone(); tokio::spawn(async move { offers.confirm(video).await }) };
         while seen.lock().unwrap().is_empty() { tokio::task::yield_now().await; }
         assert_eq!(seen.lock().unwrap()[0]["category"], json!(null));
+        waiting.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_gif_offer_names_the_folder_it_is_sorted_into() {
+        let (offers, seen) = page();
+        let mut gif = offer();
+        (gif.media, gif.format, gif.name) = (true, Some("gif".into()), "Silly doods.gif".into());
+        let waiting = { let offers = offers.clone(); tokio::spawn(async move { offers.confirm(gif).await }) };
+        while seen.lock().unwrap().is_empty() { tokio::task::yield_now().await; }
+        let folder = seen.lock().unwrap()[0]["category"].clone();
+        assert_eq!(folder, json!("Images"));
         waiting.abort();
     }
 

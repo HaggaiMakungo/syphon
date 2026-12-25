@@ -220,7 +220,7 @@ pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
             return Err(InvalidData::new("Invalid advertised video quality."));
         }
     }
-    let format_ok = matches!(r.format.as_deref(), None | Some("mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4" | "srt" | "vtt" | "ass"));
+    let format_ok = matches!(r.format.as_deref(), None | Some("mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4" | "gif" | "srt" | "vtt" | "ass"));
     let stream_bad = |s: Option<i64>| s.is_some_and(|v| !(0..=255).contains(&v));
     if !format_ok
         || stream_bad(r.video_stream)

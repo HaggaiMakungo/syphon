@@ -5,6 +5,8 @@ export const SIGNIN_PERMISSION = { permissions: ["cookies"], origins: ["http://*
 export async function withBrowserContext(api, request) {
   const clean = { ...request }; delete clean.context;
   if (!["download", "clip", "media-inspect"].includes(clean.action)) return clean;
+  // GIFs on X are public files, and sign-in would send them to a tool that cannot make GIFs.
+  if (/^https:\/\/video\.twimg\.com\/tweet_video\//.test(clean.url)) return clean;
   const { useBrowserSignin } = await api.storage.local.get("useBrowserSignin");
   if (!useBrowserSignin) return clean;
   if (!await api.permissions.contains(SIGNIN_PERMISSION)) throw new Error("Enable browser sign-in permission in the extension.");

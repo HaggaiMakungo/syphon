@@ -476,3 +476,51 @@ async fn a_page_clip_keeps_its_times_in_its_name() {
     let late = finish(&c, request(5.0, 60.0)).await;
     assert_eq!((late.state, fake.downloads().len()), (State::Failed, 1), "{late:?}");
 }
+
+/// A silent test picture, as X serves a GIF.
+fn silent(dir: &Path, name: &str, size: &str, rate: u32, seconds: u32) {
+    let source = format!("testsrc=size={size}:rate={rate}");
+    ffmpeg(&["-f", "lavfi", "-i", &source, "-t", &seconds.to_string(), "-c:v", "mpeg4", "-movflags", "+faststart", dir.join(name).to_str().unwrap()]);
+}
+
+/// Width, height and number of frames.
+fn frames(file: &Path) -> (u32, u32, u32) {
+    let out = std::process::Command::new(tool(Tool::Ffprobe)).args(["-v", "error", "-count_frames", "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0"]).arg(file).output().unwrap();
+    let all: Vec<u32> = String::from_utf8_lossy(&out.stdout).trim().split(',').map(|n| n.parse().unwrap()).collect();
+    (all[0], all[1], all[2])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_short_video_becomes_a_looping_gif() {
+    let (dir, server, c) = served("gif", "1", None).await;
+    // Large and fast, already small and slow, and one with sound.
+    silent(&dir, "large.mp4", "640x360", 30, 2);
+    silent(&dir, "small.mp4", "320x180", 10, 2);
+    for (name, width, height, count) in [("large", 480, 270, 30), ("small", 320, 180, 20), ("talk", 320, 240, 15)] {
+        let t = finish(&c, request(&dir, &server, &format!("{name}.mp4"), "gif")).await;
+        assert_eq!((t.state, &t.destination), (State::Completed, &dir.join("in").join(format!("{name}.gif"))), "{t:?}");
+        assert_eq!(codecs(&t.destination), ["gif"], "{name}");
+        let made = frames(&t.destination);
+        assert!((made.0, made.1) == (width, height) && made.2.abs_diff(count) <= 1, "{name}: {made:?}");
+        let bytes = fs::read(&t.destination).unwrap();
+        let at = bytes.windows(11).position(|w| w == b"NETSCAPE2.0").expect("loops");
+        assert_eq!(bytes[at + 13..at + 15], [0, 0], "{name} loops forever");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_video_is_not_made_a_gif() {
+    let (dir, server, c) = served("gif-long", "20", None).await;
+    let t = finish(&c, request(&dir, &server, "talk.mp4", "gif")).await;
+    assert_eq!((t.state, t.message.contains("GIFs can be up to 15 seconds.")), (State::Failed, true), "{t:?}");
+    assert!(!t.destination.exists() && !t.part_path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_gif_never_uses_the_page_tool() {
+    let (dir, server, c) = served("gif-signed", "2", None).await;
+    let plain = request(&dir, &server, "talk.mp4", "gif");
+    let context = RequestContext { url: plain.url.clone(), referrer: None, user_agent: None, cookies: Vec::new() };
+    let t = finish(&c, BrowserDownload { context: Some(context), ..plain }).await;
+    assert_eq!((t.state, codecs(&t.destination)), (State::Completed, vec!["gif".to_string()]), "{t:?}");
+}

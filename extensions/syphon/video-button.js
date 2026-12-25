@@ -93,7 +93,8 @@
     panel.setAttribute("aria-label", "Syphon video downloads");
     const options = document.createElement("div"), status = document.createElement("p");
     status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
-    const confirm=document.createElement("button");confirm.className="confirm";confirm.append(visualIcon("download"),"Continue in Syphon");confirm.disabled=true;let selection=null;confirm.onclick=()=>{if(mediaTab==="clip")sendClip();else if(selection)send(selection.source,selection.source.kind === "subtitle" ? captionFormat : selection.format);};const footer=document.createElement("footer");footer.className="media-footer";const refresh=document.createElement("button");refresh.className="text-button";refresh.append(visualIcon("refresh"),"Refresh sources");refresh.onclick=()=>discover(true);footer.append(refresh,confirm);status.className="media-status";panel.append(options,status,footer); shell.append(toolbar,panel); document.documentElement.append(host);
+    const confirm=document.createElement("button");confirm.className="confirm";confirm.append(visualIcon("download"),"Continue in Syphon");confirm.disabled=true;let selection=null;confirm.onclick=()=>{const {gif}=modelNow();if(gif)sendGif(gif);else if(mediaTab==="clip")sendClip();else if(selection)send(selection.source,selection.source.kind === "subtitle" ? captionFormat : selection.format);};const footer=document.createElement("footer");footer.className="media-footer";const refresh=document.createElement("button");refresh.className="text-button";refresh.append(visualIcon("refresh"),"Refresh sources");refresh.onclick=()=>discover(true);footer.append(refresh,confirm);status.className="media-status";panel.append(options,status,footer); shell.append(toolbar,panel); document.documentElement.append(host);
+    let gifFormat = "gif";
     let subtitlesExpanded = false, mediaTab="video", resolvedTitle="", captionFormat = "srt";
     let busy = false, inspectionRun, discovered = [], interaction = 0, dismissed = false, automaticIdentity, sourceTimer, sourcesPending = false;
     const knownMedia = new Map();
@@ -113,7 +114,7 @@
       if (next === identity) return;
       intent=false;gestureUntil=0;claimRetry=0;activeVideo=activeVideo===video?null:activeVideo;
       resolvedTitle=""; identity = next; dismissed = dismissedVideos.has(identity); discovered = []; inspectionRun = null; automaticIdentity = undefined;
-      selection=null;knownMedia.clear();
+      selection=null;gifFormat="gif";knownMedia.clear();
       sourcesPending = false; clearTimeout(sourceTimer); interaction++; closePanel(); status.textContent = "";
     }
     function closePanel() { restoreVideo();clip=null;clipView=null;openedAt=null;mediaTab="video";subtitlesExpanded = false;const captions=options.querySelector(".caption-group");if(captions)captions.open=false;panel.hidden = true; trigger.hidden = false; trigger.setAttribute("aria-expanded", "false");dismiss.setAttribute("aria-label", "Hide Syphon for this video");dismiss.title = "Hide for this video"; host.style.width = "168px"; shell.classList.remove("open-up"); }
@@ -121,6 +122,7 @@
     async function resolveTitle(){const requestedIdentity=identity;try{const reply=await chrome.runtime.sendMessage({type:'syphon-video-title',candidates:SyphonMedia.titleCandidates(video)});if(!stopped&&identityNow()===requestedIdentity&&typeof reply?.title==='string'){resolvedTitle=reply.title.slice(0,512);if(!panel.hidden)render();}}catch{}}
     function modelNow() {
       const model = SyphonMedia.collect(video);
+      if (model.gif) return { ...model, clips: [] };
       for (const source of discovered) if (!model.options.some(o => o.url === source.url))
         model.options.push({ ...source, kind: "subtitle", label: source.label, supported: true, note: "Loaded by this player page" });
       // Clips are decoded and cut, so they have their own list without what cannot be decoded.
@@ -306,6 +308,27 @@
       content.append(clipView.body); updateClip();
       return !SyphonMedia.clipError(clip, video.duration);
     }
+    const tooLongForGif = () => video.duration > SyphonMedia.GIF_LIMIT;
+    function sendGif(gif) {
+      const format = tooLongForGif() ? "mp4" : gifFormat;
+      send({ gif: true, url: gif.url, title: SyphonMedia.gifTitle(video), format, label: format === "gif" ? "GIF" : "MP4 · original GIF" });
+    }
+    /** A GIF has nothing to choose but the kind of file, so this takes the place of the tabs. */
+    function renderGif(model) {
+      const tooLong = tooLongForGif(), chosen = tooLong ? "mp4" : gifFormat;
+      options.append(element("h2", "", "Save this GIF"));
+      for (const [format, label, note] of [["gif", "GIF", "Loops anywhere"], ["mp4", "MP4", "Smaller file, best quality"]]) {
+        const button = element("button", "option quality-choice"), copy = element("span");
+        copy.append(element("strong", "", label), element("small", "", note)); button.append(copy);
+        button.setAttribute("aria-pressed", String(format === chosen));
+        button.disabled = busy || model.protected || format === "gif" && tooLong;
+        button.addEventListener("click", () => { gifFormat = format; status.textContent = ""; render(); });
+        options.append(button);
+      }
+      if (tooLong) options.append(element("p", "", "GIFs can be up to 15 seconds."));
+      confirm.disabled = busy || model.protected;
+      confirm.textContent = busy ? "Sending…" : "Continue in Syphon";
+    }
     let shownBlocked = false;
     function onClipTime() {
       if (panel.hidden || mediaTab !== "clip") return;
@@ -321,7 +344,7 @@
       busy = true; render(); status.textContent = "Choose your download options in Syphon…";
       try {
         const response = await chrome.runtime.sendMessage({ type: "syphon-media-download", url: source.url,
-          title: source.kind === "subtitle" ? (videoTitle() + " - " + source.label).slice(0, 512) : source.kind === "video" && source.label.indexOf("another video on this page") < 0 ? SyphonMedia.readableTitle([source.title,videoTitle()]).slice(0, 512) || undefined : undefined,
+          title: source.gif ? source.title : source.kind === "subtitle" ? (videoTitle() + " - " + source.label).slice(0, 512) : source.kind === "video" && source.label.indexOf("another video on this page") < 0 ? SyphonMedia.readableTitle([source.title,videoTitle()]).slice(0, 512) || undefined : undefined,
           showOptions: true, quality: source.kind === "subtitle" ? source.label.slice(0, 90) + " · " + (format === "vtt" ? "WebVTT" : format.toUpperCase()) : format ? format.toUpperCase() + " audio" : cut ? `${source.label.slice(0, 90)} · ${SyphonMedia.clipLabel(cut.end - cut.start)} clip` : source.label.slice(0, 120), estimatedBytes: format || cut ? undefined : source.estimatedBytes, clip: cut,
           inspectionId: source.inspectionId,
           format: format || source.format || (source.manifest || cut ? "mp4" : undefined),
@@ -339,7 +362,7 @@
     }
     async function discover(includeDirect = false) {
       syncIdentity();
-      if (stopped || dismissed || !video.isConnected || SyphonMedia.collect(video).protected) return;
+      if (stopped || dismissed || !video.isConnected || SyphonMedia.collect(video).protected || SyphonMedia.collect(video).gif) return;
       if (inspectionRun?.identity === identity) return;
       const run = { identity }; inspectionRun = run;
       const current = () => !stopped && !dismissed && video.isConnected && identityNow() === run.identity && inspectionRun === run;
@@ -395,7 +418,7 @@
       const focused = clipView?.body.contains(root.activeElement) ? root.activeElement : null, typed = focused?.value;
       options.replaceChildren();
       const model = modelNow();
-      const context=document.createElement("div");context.className="video-context";const thumb=document.createElement("div");thumb.className="video-thumb";thumb.append(triggerMark.cloneNode());const copy=document.createElement("div"),title=document.createElement("h1"),hint=document.createElement("p");title.textContent=videoTitle();hint.textContent="Choose what you want to keep.";copy.append(title,hint);context.append(thumb,copy);options.append(context);
+      const context=document.createElement("div");context.className="video-context";const thumb=document.createElement("div");thumb.className="video-thumb";thumb.append(triggerMark.cloneNode());const copy=document.createElement("div"),title=document.createElement("h1"),hint=document.createElement("p");title.textContent=model.gif?model.title:videoTitle();hint.textContent="Choose what you want to keep.";copy.append(title,hint);context.append(thumb,copy);options.append(context);refresh.hidden=!!model.gif;if(model.gif){renderGif(model);return;}
       const tabs=document.createElement("div");tabs.className="media-tabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Media type");const panels={};
       const order=["video","audio","subtitle","clip"],icons={video:"video",audio:"music",subtitle:"file-text",clip:"scissors"};
       for(const [kind,label]of [["video","Video"],["audio","Audio"],["subtitle","Captions"],["clip","Clip"]]){const button=document.createElement("button");button.append(visualIcon(icons[kind]),label);button.className=kind===mediaTab?"current":"";button.setAttribute("role","tab");button.setAttribute("aria-selected",String(kind===mediaTab));button.tabIndex=kind===mediaTab?0:-1;button.onclick=()=>selectTab(kind);button.onkeydown=event=>{const index=order.indexOf(mediaTab),last=order.length-1;if(["ArrowLeft","ArrowRight","Home","End"].includes(event.key)){event.preventDefault();selectTab(event.key==="Home"?order[0]:event.key==="End"?order[last]:order[(index+(event.key==="ArrowLeft"?last:1))%order.length]);options.querySelector('[role="tab"][aria-selected="true"]')?.focus();}};tabs.append(button);const content=document.createElement("div");content.className="media-tab-content";content.hidden=mediaTab!==kind;panels[kind]=content;}

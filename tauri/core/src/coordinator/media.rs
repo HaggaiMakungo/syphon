@@ -4,7 +4,7 @@
 
 use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
-    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, is_page_candidate, manifest_duration,
+    apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_page, is_caption_format, is_known_video_page, GIF_LIMIT, is_page_candidate, manifest_duration,
     placeholder_stem, probe_stream, run, Conversion, CookieFile, Lookup, MediaChoice, MediaError, MediaInfo, PageDownload, Tool,
 };
 use crate::music::{embed, DURATION_TOLERANCE_SECONDS};
@@ -261,6 +261,13 @@ async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conv
         selected.video_stream = Some(best.video_stream);
         selected.audio_stream = selected.audio_stream.or(best.audio_stream);
     }
+    if selected.format == "gif" {
+        let info = probe_stream(lookup, url, false, cancel).await.map_err(|e| e.into_download_error())?;
+        if !info.duration.is_some_and(|d| d <= GIF_LIMIT) {
+            return Err(failed("GIFs can be up to 15 seconds."));
+        }
+        job.duration(info.duration);
+    }
     let args = convert_args(&selected, url, &task.part_path).map_err(failed)?;
     let program = lookup.find(Tool::Ffmpeg).map_err(failed)?;
     watch(job, &program, Tool::Ffmpeg, &args, cancel).await.map_err(|e| e.into_download_error())
@@ -435,8 +442,10 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
     };
     let url = Url::parse(&task.url).map_err(|_| failed("This media source could not be inspected."))?;
     let format = task.media_format.clone().unwrap_or_default();
-    let audio_only = format != "mp4" && !is_caption_format(&format);
-    let extractor = context.is_some() || requires_extractor(&task);
+    let gif = format == "gif";
+    let audio_only = format != "mp4" && !gif && !is_caption_format(&format);
+    // yt-dlp cannot make a GIF.
+    let extractor = !gif && (context.is_some() || requires_extractor(&task));
 
     let mut choice = prepared.as_ref().and_then(|info| chosen(&task, &format, info)).cloned();
     let usable = audio_only && prepared.as_ref().is_some_and(|info| info.has_audio) || choice.is_some();

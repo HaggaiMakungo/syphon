@@ -36,7 +36,7 @@ export function downloadRequest(url, requestId = crypto.randomUUID(), options = 
     request.title = options.title;
   }
   if (options.format !== undefined) {
-    if (!["mp3", "wav", "flac", "m4a", "opus", "mp4", "srt", "vtt", "ass"].includes(options.format)) throw new Error("Unsupported media output.");
+    if (!["mp3", "wav", "flac", "m4a", "opus", "mp4", "gif", "srt", "vtt", "ass"].includes(options.format)) throw new Error("Unsupported media output.");
     request.format = options.format;
     if (typeof options.inspectionId === "string" &&
         /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(options.inspectionId))
@@ -85,6 +85,8 @@ export async function handoff(api, request) {
     if (!validReply(response, request)) throw new Error("Invalid acknowledgment");
     if (request.action === "clip" && CLIPS_UNKNOWN.has(response.message))
       response = { ...response, message: "Update Syphon to save clips. Whole videos still download." };
+    if (request.format === "gif" && response.message === "Unsupported media output or stream selection.")
+      response = { ...response, message: "Update Syphon to save GIFs." };
   } catch {
     response = { version: 1, requestId: request.requestId, status: "unavailable", taskId: null,
       message: prepared ? "Syphon could not confirm this handoff. Open the app and use Retry in this extension. Your browser download was not cancelled." : "Browser sign-in data could not be read or is too large. Check sign-in permissions in the extension, or turn browser sign-in off. Your browser download was not cancelled." };

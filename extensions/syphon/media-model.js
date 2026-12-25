@@ -250,6 +250,25 @@
 
   }
 
+  /** X turns uploaded GIFs into silent MP4s, kept apart from its videos. Gives the GIF's ID. */
+  function xGif(url) { return /^https:\/\/video\.twimg\.com\/tweet_video\/([\w-]+)\.mp4(?:[?#]|$)/.exec(url ?? "")?.[1] ?? null; }
+
+  // In seconds, with a little over for lengths that are not exact. Syphon checks the same limit.
+  const GIF_LIMIT = 15.5;
+
+  /** What to call a GIF on X: its post's text, or its ID. The player itself has no useful title. */
+  function gifTitle(video) {
+    const post = video.closest("article"), page = /\/status\/(\d+)/.exec(new URL(video.baseURI).pathname)?.[1];
+    const ownPage = page && [...post?.querySelectorAll('a[href*="/status/"]') ?? []].some(link => /\/status\/(\d+)/.exec(link.getAttribute("href"))?.[1] === page);
+    // A quoted post is a link inside the post that quotes it, and has words of its own.
+    const quote = video.closest('article div[role="link"]');
+    const text = [...post?.querySelectorAll('[data-testid="tweetText"]') ?? []].find(found => found.closest('article div[role="link"]') === quote)?.cloneNode(true);
+    // X draws emoji as pictures.
+    for (const emoji of text?.querySelectorAll("img[alt]") ?? []) emoji.replaceWith(emoji.alt);
+    const written = text?.textContent || ownPage && !quote && / on X: "([^]*)" \/ X$/.exec(video.ownerDocument.title)?.[1] || "";
+    return written.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim().slice(0, 512) || `x-gif-${xGif(video.currentSrc || video.src)}`;
+  }
+
   function collect(video) {
 
     const assigned = video.getAttribute("src"), loaded = video.currentSrc;
@@ -265,6 +284,11 @@
     if (loaded && (assigned && !sameUrl(assigned,loaded) || !assigned && declared.length && !declared.some(s=>sameUrl(s,loaded))))
 
       return { options: [], protected: Boolean(video.mediaKeys), streamOnly: true, pendingSource: true };
+
+    // Before the page's own address, which X would otherwise be saved by.
+    const shown = resolve(loaded || assigned, video.baseURI), gif = xGif(shown);
+    if (gif) return { gif: { url: shown, id: gif }, options: [{ url: shown, label: "GIF", kind: "video", supported: true, manifest: false, note: "" }], title: gifTitle(video),
+      duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null, protected: Boolean(video.mediaKeys), streamOnly: false };
 
     const options = [], seen = new Set();
 
@@ -397,7 +421,7 @@ function filenameTitle(value) {
 
   function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
 
-  globalThis.SyphonMedia = { clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
+  globalThis.SyphonMedia = { xGif, gifTitle, GIF_LIMIT, clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
 
 })();
 

@@ -148,3 +148,10 @@ fn a_clip_is_a_download_with_two_times() {
     let whole = serde_json::to_string(&req(&clip("").replace("\"clip\"", "\"download\""))).unwrap();
     assert!(!whole.contains("clip"), "{whole}");
 }
+
+#[test]
+fn a_gif_can_be_downloaded_but_not_clipped() {
+    let gif = |action: &str, times: &str| format!(r#"{{"version":1,"action":"{action}","requestId":"{ID}","url":"https://video.twimg.com/tweet_video/a.mp4","format":"gif"{times}}}"#);
+    validate(&req(&gif("download", ""))).unwrap();
+    assert_eq!(msg(&gif("clip", r#","clipStart":1,"clipEnd":3"#)), "Invalid clip times.");
+}

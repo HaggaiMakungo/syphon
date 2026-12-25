@@ -18,7 +18,7 @@ mod store;
 mod verify;
 
 pub use browser::{BoxFuture, Choice, Fresh, Desktop, DuplicateOffer, Offer, Receiver, Resolution};
-pub use categories::{category, ensure_category_folders, CATEGORIES};
+pub use categories::{category, sorts_by_type, ensure_category_folders, CATEGORIES};
 pub use preview::{read_preview, Preview};
 pub use coordinator::{LINK_CANNOT_RESUME, LINK_DIFFERENT, LINK_NOT_SAME, unique_subfolder, AcceptError, Acceptance, BrowserDownload, Clock, Coordinator, Duplicate, Review, ReviewItem};
 pub use model::{Clip, QueueSchedule, State, Task, TransferOptions};

@@ -84,7 +84,7 @@ fn media_choice(request: &BrowserDownload) -> Result<(Url, Option<String>), Acce
     if request.youtube_format.as_deref().is_some_and(|id| !is_page_candidate(&url) || !valid_format(id)) {
         return Err(rejected("Invalid video format."));
     }
-    let known = format.as_deref().is_none_or(|f| matches!(f, "mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4") || is_caption_format(f));
+    let known = format.as_deref().is_none_or(|f| matches!(f, "mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4") || is_caption_format(f) || f == "gif" && !is_page_candidate(&url) && !is_known_video_page(&url));
     let streams = [request.video_stream, request.audio_stream];
     if !known || streams.iter().flatten().any(|s| !(0..=255).contains(s)) || format.is_none() && streams.iter().any(Option::is_some) {
         return Err(rejected("Invalid media selection."));
@@ -213,8 +213,9 @@ impl Coordinator {
                 if let Some(wanted) = wanted.filter(|f| !name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(f))) {
                     return Err(rejected(format!("Keep the .{wanted} extension for this download.")));
                 }
+                // Only a name the server may still change is sorted again when it arrives.
                 let sort = request.categorize && format.is_none();
-                let folder = match sort {
+                let folder = match request.categorize && crate::sorts_by_type(format.as_deref()) {
                     true => sorted(&folder, &name).map_err(AcceptError::Unavailable)?,
                     false => folder,
                 };

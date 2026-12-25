@@ -396,6 +396,11 @@ fn input_options(url: &Url, captions_only: bool) -> Vec<String> {
     options.into_iter().map(String::from).collect()
 }
 
+/// The longest video made into a GIF: 15 seconds, and a little for lengths that are not exact.
+pub const GIF_LIMIT: f64 = 15.5;
+/// Never enlarged or sped up, with one palette for the whole GIF.
+const GIF_FILTER: &str = "fps='min(15,source_fps)',scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
+
 /// What one media task asks FFmpeg for.
 #[derive(Debug, Clone)]
 pub struct Conversion {
@@ -420,6 +425,9 @@ pub fn convert_args(choice: &Conversion, url: &Url, part: &Path) -> Result<Vec<S
     if is_caption_format(format) {
         let codec = if format == "vtt" { "webvtt" } else { format };
         args.extend(owned(&["-map", "0:s:0", "-vn", "-an", "-dn", "-c:s", codec, "-f", codec]));
+    } else if format == "gif" {
+        args.extend(["-map".into(), choice.video_stream.map_or("0:v:0".into(), |v| format!("0:{v}"))]);
+        args.extend(owned(&["-an", "-sn", "-dn", "-vf", GIF_FILTER, "-loop", "0", "-f", "gif"]));
     } else if format != "mp4" {
         let codec: &[&str] = match format {
             "mp3" => &["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"],

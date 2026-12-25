@@ -4,6 +4,11 @@ use std::path::Path;
 
 pub const CATEGORIES: [&str; 7] = ["Videos", "Music", "Images", "Documents", "Programs", "Compressed", "Misc"];
 
+/// Whether a download is sorted as it is added. Video and audio stay where they are; a GIF is a picture.
+pub fn sorts_by_type(media_format: Option<&str>) -> bool {
+    matches!(media_format, None | Some("gif"))
+}
+
 /// The folder for a file, by the media format it will become or else its extension.
 pub fn category(filename: &str, media_format: Option<&str>) -> &'static str {
     let extension = media_format.or_else(|| filename.rsplit_once('.').map(|(_, e)| e)).unwrap_or_default().to_ascii_lowercase();

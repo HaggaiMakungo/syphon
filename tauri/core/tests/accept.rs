@@ -447,3 +447,20 @@ async fn a_clip_is_its_own_download() {
     let plain = c.accept_paused(whole).unwrap().task.unwrap();
     assert!(!serde_json::to_string(&plain).unwrap().contains("\"Clip\""));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_x_gif_is_named_and_sorted() {
+    let d = temp("x-gif");
+    let c = open(&d).await;
+    let x = "https://video.twimg.com/tweet_video/GYWCeZAaMAQ32uh.mp4";
+    let of = |format: &str| BrowserDownload { format: Some(format.into()), title: Some("Silly doods".into()), categorize: true, ..download(&d, x) };
+    let gif = c.accept_paused(of("gif")).unwrap().task.unwrap();
+    assert_eq!((gif.media_format.as_deref(), &gif.destination), (Some("gif"), &d.join("in").join("Images").join("Silly doods.gif")));
+    assert!(!gif.extra.contains_key("Categorize"));
+    // A page has to go through yt-dlp, which cannot make one.
+    for page in ["https://x.com/u/status/1", "https://youtu.be/dQw4w9WgXcQ", "https://example.com/watch"] {
+        assert!(c.accept_paused(BrowserDownload { url: page.into(), request_id: Uuid::new_v4(), ..of("gif") }).is_err(), "{page}");
+    }
+    let mp4 = c.accept_paused(of("mp4")).unwrap().task.unwrap();
+    assert_eq!(mp4.destination, d.join("in").join("Silly doods.mp4"));
+}

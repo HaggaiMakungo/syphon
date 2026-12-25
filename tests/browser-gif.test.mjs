@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { downloadRequest, handoff } from '../extensions/syphon/handoff.js';
+import { withBrowserContext } from '../extensions/syphon/request-context.js';
+const { JSDOM } = createRequire(new URL('../.tools/extension-test/package.json', import.meta.url))('jsdom');
+const code = name => fs.readFile(new URL(`../extensions/syphon/${name}`, import.meta.url), 'utf8');
+const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
+
+const GIF = 'https://video.twimg.com/tweet_video/GYWCeZAaMAQ32uh.mp4', OTHER = 'https://video.twimg.com/tweet_video/Abc-_123.mp4';
+const post = (id, src, text) => `<article><a href="/u/status/${id}">1h</a>${text ? `<div data-testid="tweetText">${text}</div>` : ''}<video src="${src}"></video></article>`;
+
+/** A page on X with the extension's code, and the requests its first player's panel makes. */
+async function page(markup, { url = 'https://x.com/u/status/1', title = '', duration = 3 } = {}) {
+  const dom = new JSDOM(`<title>${title}</title>${markup}`, { url, runScripts: 'outside-only' }), { window } = dom, requests = [], roots = new Map();
+  const videos = [...window.document.querySelectorAll('video')];
+  const attach = window.Element.prototype.attachShadow;
+  window.Element.prototype.attachShadow = function (o) { const shadow = attach.call(this, o); if (this.hasAttribute('data-syphon-video-button')) roots.set(this, shadow); return shadow; };
+  window.HTMLVideoElement.prototype.getBoundingClientRect = () => ({ width: 640, height: 360, top: 50, bottom: 410, left: 30, right: 670 });
+  for (const video of videos) Object.defineProperties(video, { duration: { get: () => duration, configurable: true }, paused: { get: () => false },
+    currentSrc: { get: () => video.src } });
+  window.chrome = { runtime: { onMessage: { addListener() {}, removeListener() {} }, sendMessage: async m => {
+    requests.push(m);
+    if (m.type === 'syphon-video-claim') return { ok: true };
+    return m.type === 'syphon-media-download' ? { status: 'accepted', message: 'Added to Syphon.' } : {};
+  } }, storage: { local: { get: async () => ({ detectVideos: true }), set: async () => {} }, onChanged: { addListener() {}, removeListener() {} } } };
+  window.eval(await code('media-model.js'));
+  return { window, videos, requests, media: window.SyphonMedia,
+    async open() { window.eval(await code('video-button.js')); await tick(); await this.click('.trigger'); },
+    root: () => [...roots.values()].at(-1), q: s => [...roots.values()].at(-1).querySelector(s),
+    choice(label) { return [...this.root().querySelectorAll('.quality-choice')].find(b => b.querySelector('strong')?.textContent === label); },
+    async click(target) { (typeof target === 'string' ? this.q(target) : target).click(); await tick(); },
+    sent: () => requests.find(m => m.type === 'syphon-media-download'),
+    close() { window.syphonVideoController?.stop(); window.close(); } };
+}
+
+test('only the address X gives its GIFs is a GIF', async () => {
+  const p = await page('');
+  try {
+    assert.equal(p.media.xGif(GIF), 'GYWCeZAaMAQ32uh'); assert.equal(p.media.xGif(OTHER), 'Abc-_123');
+    for (const url of ['https://video.twimg.com/ext_tw_video/1/pu/vid/x.mp4', 'https://video.twimg.com.evil.test/tweet_video/a.mp4', 'http://video.twimg.com/tweet_video/a.mp4',
+      'https://video.twimg.com/tweet_video/a/b.mp4', 'https://u@video.twimg.com/tweet_video/a.mp4', 'blob:https://x.com/1', '', null]) assert.equal(p.media.xGif(url), null, String(url));
+  } finally { p.close(); }
+});
+
+test('a GIF is found on its own post, and an ordinary video there still uses the page', async () => {
+  const p = await page(post(1, GIF)), other = await page(post(1, 'blob:https://x.com/1'));
+  try {
+    const found = p.media.collect(p.videos[0]);
+    assert.deepEqual({ ...found.gif }, { url: GIF, id: 'GYWCeZAaMAQ32uh' });
+    assert.deepEqual([...found.options].map(o => o.url), [GIF]);
+    const video = other.media.collect(other.videos[0]);
+    assert.equal(video.gif, undefined); assert.equal(video.options[0].url, 'https://x.com/u/status/1');
+  } finally { p.close(); other.close(); }
+});
+
+test('each GIF keeps its own address and its own post\'s text', async () => {
+  const p = await page(post(1, GIF, 'First\n one https://t.co/abc') + post(2, OTHER), { title: 'U on X: "First one" / X' });
+  try {
+    assert.deepEqual(p.videos.map(v => p.media.collect(v).gif.id), ['GYWCeZAaMAQ32uh', 'Abc-_123']);
+    assert.deepEqual(p.videos.map(v => p.media.gifTitle(v)), ['First one', 'x-gif-Abc-_123'], 'a reply is not named after the post');
+  } finally { p.close(); }
+});
+
+test('without its text, a post is named from the page title, but only on its own page', async () => {
+  const title = '(3) U on X: "Silly "Magolor" doods https://t.co/x" / X';
+  const own = await page(post(1, GIF), { title }), home = await page(post(1, GIF), { title: '(3) Home / X', url: 'https://x.com/home' }), photo = await page(post(1, GIF), { title, url: 'https://x.com/u/status/1/photo/1' });
+  const link = await page(post(1, GIF, 'https://t.co/abc'), { url: 'https://x.com/home' });
+  try {
+    assert.equal(own.media.gifTitle(own.videos[0]), 'Silly "Magolor" doods');
+    assert.equal(photo.media.gifTitle(photo.videos[0]), 'Silly "Magolor" doods');
+    assert.equal(home.media.gifTitle(home.videos[0]), 'x-gif-GYWCeZAaMAQ32uh');
+    assert.equal(link.media.gifTitle(link.videos[0]), 'x-gif-GYWCeZAaMAQ32uh');
+  } finally { for (const p of [own, home, photo, link]) p.close(); }
+});
+
+test('a GIF in a quoted post is named after that post, and the other way round', async () => {
+  const quote = (text, video) => `<div role="link" tabindex="0">${text ? `<div data-testid="tweetText">${text}</div>` : ''}${video ? `<video src="${GIF}"></video>` : ''}</div>`;
+  const outer = (text, own, quoted) => `<article><a href="/u/status/1">1h</a>${text ? `<div data-testid="tweetText">${text}</div>` : ''}${own ? `<video src="${GIF}"></video>` : ''}${quoted}</article>`;
+  const title = 'U on X: "Outer words" / X';
+  for (const [markup, expected] of [[outer('Outer words', false, quote('Quoted words', true)), 'Quoted words'], [outer('', true, quote('Quoted words', false)), 'Outer words'],
+    [outer('Outer words', false, quote('', true)), 'x-gif-GYWCeZAaMAQ32uh']]) {
+    const p = await page(markup, { title });
+    try { assert.equal(p.media.gifTitle(p.videos[0]), expected); } finally { p.close(); }
+  }
+});
+
+test('emoji stay in the name, and an odd link does not stop the GIF being found', async () => {
+  const p = await page(post(1, GIF, 'So <img alt="😂"> true').replace('<article>', '<article><a href="/u/status/">odd</a>'));
+  try { assert.equal(p.media.gifTitle(p.videos[0]), 'So 😂 true'); assert(p.media.collect(p.videos[0]).gif); } finally { p.close(); }
+});
+
+test('the button says when a GIF is being sent, and is ready again afterwards', async () => {
+  const p = await page(post(1, GIF));
+  try {
+    await p.open(); let answer; const send = p.window.chrome.runtime.sendMessage;
+    p.window.chrome.runtime.sendMessage = m => m.type === 'syphon-media-download' ? new Promise(done => { answer = done; }) : send(m);
+    await p.click('.confirm'); assert.match(p.q('.confirm').textContent, /Sending…/); assert.equal(p.q('.confirm').disabled, true);
+    answer({ status: 'unavailable', message: 'Update Syphon to save GIFs.' }); await tick();
+    assert.match(p.q('.confirm').textContent, /Continue in Syphon/); assert.match(p.root().textContent, /Update Syphon to save GIFs\./);
+  } finally { p.close(); }
+});
+
+test('the panel offers GIF first, then MP4, and sends the address itself', async () => {
+  for (const [label, format, quality] of [['GIF', 'gif', 'GIF'], ['MP4', 'mp4', 'MP4 · original GIF']]) {
+    const p = await page(post(1, GIF, 'Silly doods'));
+    try {
+      await p.open();
+      assert.equal(p.q('h2').textContent, 'Save this GIF'); assert.equal(p.q('h1').textContent, 'Silly doods');
+      assert.equal(p.root().querySelectorAll('[role=tab]').length, 0);
+      assert.deepEqual([...p.root().querySelectorAll('.quality-choice')].map(b => b.textContent), ['GIFLoops anywhere', 'MP4Smaller file, best quality']);
+      assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'true'); assert.equal(p.q('.confirm').disabled, false);
+      if (format === 'mp4') { await p.click(p.choice('MP4')); assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'false'); }
+      await p.click('.confirm');
+      const { type, ...sent } = JSON.parse(JSON.stringify(p.sent()));
+      assert.deepEqual(sent, { url: GIF, title: 'Silly doods', showOptions: true, quality, format });
+      assert(!p.requests.some(m => ['syphon-media-inspect', 'syphon-media-sources'].includes(m.type)), 'nothing needs looking up');
+    } finally { p.close(); }
+  }
+});
+
+test('a GIF over 15 seconds can only be saved as MP4', async () => {
+  const long = await page(post(1, GIF), { duration: 20 }), edge = await page(post(1, GIF), { duration: 15.04 }), unknown = await page(post(1, GIF), { duration: NaN });
+  try {
+    for (const p of [long, edge, unknown]) await p.open();
+    assert.equal(long.choice('GIF').disabled, true); assert.equal(long.choice('MP4').getAttribute('aria-pressed'), 'true');
+    assert.match(long.root().textContent, /GIFs can be up to 15 seconds\./);
+    await long.click('.confirm'); assert.equal(long.sent().format, 'mp4');
+    for (const p of [edge, unknown]) { assert.equal(p.choice('GIF').disabled, false); assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'true'); }
+  } finally { for (const p of [long, edge, unknown]) p.close(); }
+});
+
+test('the usual tabs come back when the player moves to an ordinary video', async () => {
+  const p = await page(post(1, GIF));
+  try {
+    await p.open(); await p.click(p.choice('MP4'));
+    p.videos[0].src = 'https://video.twimg.com/ext_tw_video/1/pu/vid/x.mp4'; p.videos[0].dispatchEvent(new p.window.Event('loadedmetadata')); await tick();
+    await p.click('.trigger');
+    assert.equal(p.root().querySelectorAll('[role=tab]').length, 4); assert.doesNotMatch(p.root().textContent, /Save this GIF/);
+    p.videos[0].src = GIF; p.videos[0].dispatchEvent(new p.window.Event('loadedmetadata')); await tick(); await p.click('.trigger');
+    assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'true', 'the next GIF starts afresh');
+  } finally { p.close(); }
+});
+
+test('an app without GIFs says to update, and other refusals keep their words', async () => {
+  const refuse = async format => {
+    const store = {}, request = downloadRequest(GIF, undefined, { format });
+    const api = { storage: { local: { get: async () => store, set: async v => Object.assign(store, v) } }, action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} },
+      runtime: { sendNativeMessage: async (_, m) => ({ version: 1, requestId: m.requestId, status: 'unavailable', message: 'Unsupported media output or stream selection.' }) } };
+    return (await handoff(api, request)).message;
+  };
+  assert.equal(downloadRequest(GIF, undefined, { format: 'gif' }).format, 'gif');
+  assert.equal(await refuse('gif'), 'Update Syphon to save GIFs.');
+  assert.equal(await refuse('mp4'), 'Unsupported media output or stream selection.');
+});
+
+test('sign-in is never read or sent for a GIF on X', async () => {
+  const read = [], api = { storage: { local: { get: async () => ({ useBrowserSignin: true }) } }, permissions: { contains: async () => true }, cookies: { getAll: async q => { read.push(q.url); return []; } } };
+  for (const format of ['gif', 'mp4']) assert.equal((await withBrowserContext(api, downloadRequest(GIF, undefined, { format }))).context, undefined);
+  assert.deepEqual(read, []);
+  assert((await withBrowserContext(api, downloadRequest('https://video.twimg.com/ext_tw_video/1/x.mp4', undefined, { format: 'mp4' }))).context);
+});
