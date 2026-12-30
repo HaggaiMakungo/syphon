@@ -1,3 +1,75 @@
+# Syphon 0.2.0-beta.7
+
+Pre-release for Windows x64. Syphon now works with Opera.
+
+## Download
+
+**[Syphon-Setup-0.2.0-beta.7-win-x64.exe](https://github.com/HaggaiMakungo/syphon/releases/download/v0.2.0-beta.7/Syphon-Setup-0.2.0-beta.7-win-x64.exe)** · 76 MB · Windows 10 and 11, x64
+
+On 0.2.0-beta.2 or later, you don't need to download anything: Syphon offers this version by itself, so choose **Update now**. The installer is self-signed, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
+
+## What changed
+
+- **Syphon works with Opera.** Setup and Help have an **Opera** tab beside Chrome and Edge, with the steps for adding the extension by hand.
+- **Ready for the Opera add-ons store.** The store gives its copy of the extension a different ID, and this is the first version that accepts it. The extension isn't in that store yet.
+
+The extension is still 0.12.0, so if you have that version there is nothing to update in your browser.
+
+<details>
+<summary><b>Install</b></summary>
+
+- **From 0.2.0-beta.2 or later:** Syphon offers this version by itself, 20 seconds after it starts or at the next 12-hour check. Choose **Update now**. You can also choose **Check for updates now** in Settings.
+- **From 0.2.0-beta.1 or Beta 20:** download `Syphon-Setup-0.2.0-beta.7-win-x64.exe` from this release and run it. A normal install needs no administrator approval, and it keeps your downloads and settings. If Beta 20 is installed, leave **Uninstall the older version afterwards** ticked to remove it.
+
+Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If it is missing, setup downloads it, so you need an internet connection.
+
+</details>
+
+<details>
+<summary><b>Browser extension</b></summary>
+
+- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.9.0 until Microsoft approves 0.12.0, which is in review, so GIFs, the Clip tab and the Shorts fix arrive there later. To have them now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
+- **Chrome or Opera:** open `chrome://extensions` or `opera://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.7.zip`.
+- **Already loaded by hand:** setup replaces the files in Syphon's install folder. Choose **Reload** on Syphon this in the browser's extensions page, or restart the browser. It should then show "Version 0.12.0".
+
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
+
+- **Clips are video only, and start again if interrupted.** Some qualities can't be cut, so the Clip tab leaves them out.
+- **GIFs made from videos** are up to 15 seconds long, 480 pixels wide and 15 frames a second, with no sound. For longer videos, save the video or a clip instead. Some videos use a format (AV1) that can't be made into a GIF. The extension's popup always saves the video; use the **Syphon this** button to choose GIF.
+- **Save GIF needs a moving picture.** Still pictures are refused, and some sites block saving their pictures from outside the page.
+- **Self-signed installer.** GitHub Actions built it from commit `BUILD-COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
+- **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
+
+</details>
+
+<details>
+<summary><b>Files in this release</b></summary>
+
+| File | What it is |
+|---|---|
+| `Syphon-Setup-0.2.0-beta.7-win-x64.exe` | The installer. This is the only file you need. |
+| `Syphon-Setup-0.2.0-beta.7-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
+| `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
+| `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
+| `Syphon-0.2.0-beta.7-source.zip` | Syphon's source code at commit `BUILD-COMMIT`. |
+| `Syphon-Extension-for-0.2.0-beta.7.zip` | The browser extension, for loading by hand. |
+| `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
+| `Syphon-yt-dlp-2026.12.12-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
+| `THIRD-PARTY-NOTICES.md`, `LICENSE.txt` | Licences. |
+| `SHA256SUMS.txt` | SHA-256 checksums of every other file. |
+
+The native source behind yt-dlp's Python runtime (CPython, PyInstaller's bootloader, curl and the other compiled packages) hasn't changed since Beta 20. It is published with that release as [`Syphon-native-source-and-build-materials.zip`](https://github.com/HaggaiMakungo/syphon/releases/download/v0.1.0-beta.20/Syphon-native-source-and-build-materials.zip), SHA-256 `86e3a2e4835c215b8bffe5cf9f291a63b7adb9c9e65b55458e5f6ba84ab77415`.
+
+You only need the source files to rebuild Syphon or its tools. Syphon's own code is MIT licensed. The bundled tools keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
+
+</details>
+
+---
+
 # Syphon 0.2.0-beta.6
 
 Pre-release for Windows x64. Save GIFs from almost anywhere: turn a short video into a GIF, or right-click a GIF on any page.
