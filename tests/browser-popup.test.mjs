@@ -227,3 +227,13 @@ test("connection check reaches the native app without replacing the download rec
     assert.equal(p.permissions.length, 0);
   } finally { p.window.close(); }
 });
+
+test("a picture that got no answer can be retried as the same request", async () => {
+  const request = downloadRequest("https://site.test/cat.webp", undefined, { format: "gif", picture: true });
+  const p = await popup({ lastHandoff: { request, time: Date.now(), response: { version: 1, requestId: request.requestId, status: "unavailable", message: "No answer." } } });
+  try {
+    await tick(); assert.equal(p.$("retry").hidden, false);
+    p.$("retry").click(); await tick();
+    assert.equal(p.native.at(-1).action, "gif"); assert.equal(p.native.at(-1).requestId, request.requestId);
+  } finally { p.dom.window.close(); }
+});

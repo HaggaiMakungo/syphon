@@ -8,7 +8,7 @@ const carries = c => /^[\w!#$%&'*+\-.^`|~]{1,256}$/.test(c.name) && /^[ -:<-~]*$
 // The result must never be written to extension storage.
 export async function withBrowserContext(api, request) {
   const clean = { ...request }; delete clean.context;
-  if (!["download", "clip", "media-inspect"].includes(clean.action)) return clean;
+  if (!["download", "clip", "gif", "media-inspect"].includes(clean.action)) return clean;
   // GIFs on X are public files, and sign-in would send them to a tool that cannot make GIFs.
   if (/^https:\/\/video\.twimg\.com\/tweet_video\//.test(clean.url)) return clean;
   const { useBrowserSignin } = await api.storage.local.get("useBrowserSignin");

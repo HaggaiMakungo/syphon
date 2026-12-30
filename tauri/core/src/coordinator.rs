@@ -23,6 +23,7 @@ use inspections::Inspections;
 mod accept;
 mod collections;
 mod duplicates;
+mod gif;
 mod inspections;
 mod links;
 mod media;

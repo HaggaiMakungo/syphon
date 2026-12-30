@@ -172,3 +172,15 @@ fn a_gif_can_be_downloaded_but_not_clipped() {
     validate(&req(&gif("download", ""))).unwrap();
     assert_eq!(msg(&gif("clip", r#","clipStart":1,"clipEnd":3"#)), "Invalid clip times.");
 }
+
+#[test]
+fn a_picture_is_a_gif_request_of_its_own() {
+    let picture = |extra: &str| format!(
+        r#"{{"version":1,"action":"gif","requestId":"{ID}","url":"https://files.example.com/a.webp","sourcePage":"https://files.example.com/","showOptions":true,"context":{{"url":"https://files.example.com/a.webp","cookies":[]}}{extra}}}"#
+    );
+    validate(&req(&picture(r#","format":"gif""#))).unwrap();
+    for extra in ["", r#","format":"mp4""#, r#","format":"gif","videoStream":0"#, r#","format":"gif","audioStream":0"#, r#","format":"gif","youtubeFormat":"18""#] {
+        assert_eq!(msg(&picture(extra)), "Unsupported media output or stream selection.", "{extra}");
+    }
+    assert_eq!(msg(&picture(r#","format":"gif","clipStart":1,"clipEnd":3"#)), "Invalid clip times.");
+}

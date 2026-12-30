@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeLinks,filterLinks,audioRequest,submitLinks,openPageLinks} from '../extensions/syphon/page-actions.js';
+import {normalizeLinks,filterLinks,audioRequest,gifRequest,submitLinks,openPageLinks} from '../extensions/syphon/page-actions.js';
 test('page links keep eligible unique addresses unchanged and cap batch size',()=>{
  const signed='https://example.com/file.zip?token=a%2Fb';
  const rows=normalizeLinks([signed,signed,'javascript:void(0)','https://user:secret@example.com/private',...Array.from({length:210},(_,i)=>`https://example.com/${i}.jpg`)]);
@@ -38,4 +38,13 @@ test('a page with no eligible links opens a review with an empty session entry',
   };
   await openPageLinks(api, { id: 1, url: 'https://site.test/' });
   assert.deepEqual(staged[new URL(opened).hash.slice(1)], []);
+});
+
+test('Save GIF takes the picture itself, and a video by its address',()=>{
+ const page='https://giphy.test/search/cat',src='https://media1.giphy.com/media/a/200w.webp';
+ const picture=gifRequest({mediaType:'image',srcUrl:src,linkUrl:'https://giphy.test/gifs/a',pageUrl:page});
+ assert.deepEqual([picture.action,picture.url,picture.format,picture.showOptions,picture.sourcePage],['gif',src,'gif',true,page]);
+ const video=gifRequest({mediaType:'video',srcUrl:'https://a.test/v.mp4',pageUrl:page,frameUrl:'https://frame.test/'});
+ assert.deepEqual([video.action,video.url,video.format,video.sourcePage],['download','https://a.test/v.mp4','gif','https://frame.test/']);
+ assert.throws(()=>gifRequest({mediaType:'video',srcUrl:'blob:https://a.test/1',pageUrl:page}));
 });

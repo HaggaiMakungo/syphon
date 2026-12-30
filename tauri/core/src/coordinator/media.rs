@@ -2,6 +2,7 @@
 //! signed-in media. Either leaves the finished part file hashed, for the same publication as any
 //! other download.
 
+use super::gif::{gif_from_file, is_picture, save_picture, NOT_CONVERTIBLE, TOO_LONG};
 use super::{blocking, cancelled, Shared, GONE};
 use crate::media::{
     apply_tags, canonical_url, cleanup_partials, convert_args, display_tier, download_args, download_output, estimate_audio_bytes, cannot_decode, estimate_from_playback, inspect_signed, is_caption_format, is_known_video_page, GIF_LIMIT, is_page_candidate, manifest_duration,
@@ -30,7 +31,7 @@ const UNDECODABLE: &str = "This video's format cannot be cut. Choose another qua
 const BLOCK: usize = 1024 * 1024;
 const FROM_PLAYBACK: &str = "Full video duration × observed output bytes per second of video playback. Variable bitrate and final container overhead may differ.";
 
-fn failed(message: impl Into<String>) -> DownloadError {
+pub(super) fn failed(message: impl Into<String>) -> DownloadError {
     DownloadError::new(Failure::MediaTool, message)
 }
 
@@ -39,13 +40,15 @@ fn failed(message: impl Into<String>) -> DownloadError {
 pub(super) fn requires_extractor(task: &Task) -> bool {
     let Some(format) = task.media_format.as_deref() else { return false };
     let Ok(url) = Url::parse(&task.url) else { return false };
-    !is_caption_format(format) && (is_known_video_page(&url) || task.youtube_format.is_some() || task.video_stream.is_none() && task.audio_stream.is_none() && is_page_candidate(&url))
+    !is_caption_format(format) && !is_picture(task) && (is_known_video_page(&url) || task.youtube_format.is_some() || task.video_stream.is_none() && task.audio_stream.is_none() && is_page_candidate(&url))
 }
 
 /// `PreparedChoice`: the quality of an inspection that the task asked for.
 fn chosen<'a>(task: &Task, format: &str, info: &'a MediaInfo) -> Option<&'a MediaChoice> {
     let mut qualities = info.qualities.iter();
-    if format != "mp4" {
+    if format == "gif" {
+        qualities.find(|q| !cannot_decode(&q.codec))
+    } else if format != "mp4" {
         qualities.find(|q| q.audio_stream == task.audio_stream)
     } else if let Some(id) = &task.youtube_format {
         qualities.find(|q| q.youtube_format.as_ref() == Some(id))
@@ -126,9 +129,9 @@ impl Progress {
 }
 
 /// One media run for one task.
-struct Job<'a> {
-    shared: &'a Arc<Shared>,
-    id: Uuid,
+pub(super) struct Job<'a> {
+    pub(super) shared: &'a Arc<Shared>,
+    pub(super) id: Uuid,
 }
 
 impl Job<'_> {
@@ -140,14 +143,14 @@ impl Job<'_> {
     }
 
     /// Shows a change without writing it down.
-    fn show(&self, edit: impl FnOnce(&mut Task)) {
+    pub(super) fn show(&self, edit: impl FnOnce(&mut Task)) {
         if let Some(task) = self.shared.lock().tasks.get_mut(&self.id) {
             edit(task);
         }
         self.shared.notify();
     }
 
-    fn duration(&self, seconds: Option<f64>) {
+    pub(super) fn duration(&self, seconds: Option<f64>) {
         if let Some(seconds) = seconds.filter(|s| s.is_finite() && *s > 0.0) {
             // For a clip, what is being saved is only as long as the clip.
             self.show(|t| t.media_duration_seconds = Some(t.clip.map_or(seconds, |clip| clip.length())));
@@ -264,7 +267,10 @@ async fn convert(job: &Job<'_>, lookup: &Lookup, task: &Task, mut selected: Conv
     if selected.format == "gif" {
         let info = probe_stream(lookup, url, false, cancel).await.map_err(|e| e.into_download_error())?;
         if !info.duration.is_some_and(|d| d <= GIF_LIMIT) {
-            return Err(failed("GIFs can be up to 15 seconds."));
+            return Err(failed(TOO_LONG));
+        }
+        if info.qualities.first().is_some_and(|q| cannot_decode(&q.codec)) && selected.video_stream.is_none() {
+            return Err(failed(NOT_CONVERTIBLE));
         }
         job.duration(info.duration);
     }
@@ -369,6 +375,9 @@ async fn extract(
             return Err(cancelled());
         }
         check_clip(task, info.duration)?;
+        if format == "gif" && info.duration.is_some_and(|d| d > GIF_LIMIT) {
+            return Err(failed(TOO_LONG));
+        }
         let picked = quality.and_then(|id| info.qualities.iter().find(|q| q.youtube_format.as_deref() == Some(id)));
         if task.clip.is_some() && picked.is_some_and(|q| cannot_decode(&q.codec)) {
             return Err(failed(UNDECODABLE));
@@ -381,7 +390,9 @@ async fn extract(
         *tags = info.tags.clone();
         job.name_after(info.title.as_deref(), &page)?;
         job.duration(info.duration);
-        if format != "mp4" {
+        if format == "gif" {
+            // What the video weighs says nothing about the GIF.
+        } else if format != "mp4" {
             job.estimate(estimate_audio_bytes(format, info.duration, true), "Duration and target audio bitrate.");
         } else {
             job.estimate(size, "Selected video and audio metadata; final container size may differ.");
@@ -428,10 +439,19 @@ async fn extract(
         }
         return Err(failed("Video processing did not produce the requested output."));
     }
-    std::fs::rename(&output, &task.part_path)?;
+    let made = match format {
+        "gif" => gif_from_file(job, lookup, &output, &task.part_path, cancel).await,
+        _ => std::fs::rename(&output, &task.part_path).map_err(Into::into),
+    };
+    if made.as_ref().is_err_and(|error| error.failure == Failure::Cancelled) {
+        return made;
+    }
+    if made.is_err() {
+        let _ = std::fs::remove_file(&task.part_path);
+    }
     // Whatever else yt-dlp left is only clutter now.
     let _ = cleanup_partials(&task.part_path);
-    Ok(())
+    made
 }
 
 pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &CancellationToken) -> Result<(), DownloadError> {
@@ -448,8 +468,11 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
     let format = task.media_format.clone().unwrap_or_default();
     let gif = format == "gif";
     let audio_only = format != "mp4" && !gif && !is_caption_format(&format);
-    // yt-dlp cannot make a GIF.
-    let extractor = !gif && (context.is_some() || requires_extractor(&task));
+    let mut extractor = !gif && context.is_some() || requires_extractor(&task);
+    if gif && !extractor && context.is_some() && !is_picture(&task) {
+        // FFmpeg fetches a direct link without the sign-in, so yt-dlp does when that is refused.
+        extractor = probe_stream(&lookup, &url, false, cancel).await.is_err();
+    }
 
     let mut choice = prepared.as_ref().and_then(|info| chosen(&task, &format, info)).cloned();
     let usable = audio_only && prepared.as_ref().is_some_and(|info| info.has_audio) || choice.is_some();
@@ -479,7 +502,9 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
     })?;
 
     let selected_estimate = |info: &MediaInfo, choice: &Option<MediaChoice>| {
-        if audio_only {
+        if gif {
+            None
+        } else if audio_only {
             estimate_audio_bytes(&format, info.duration, extractor)
         } else {
             choice.as_ref().and_then(|c| c.estimated_bytes)
@@ -507,7 +532,9 @@ pub(super) async fn transfer(shared: &Arc<Shared>, id: Uuid, cancel: &Cancellati
             return Err(failed(UNDECODABLE));
         }
     }
-    if extractor {
+    if is_picture(&task) {
+        save_picture(&job, &lookup, &task, &url, context, cancel).await?;
+    } else if extractor {
         extract(&job, &lookup, &task, &url, context.as_deref(), prepared, protect, &mut tags, cancel).await?;
     } else {
         let mut selected = Conversion { format: format.clone(), video_stream: task.video_stream, audio_stream: task.audio_stream, clip: task.clip };

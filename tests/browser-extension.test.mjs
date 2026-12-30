@@ -107,7 +107,14 @@ test("service worker hands links and direct media sources to Syphon", async () =
   assert.ok(menus.some(m => m.id === "syphon-audio-only"));
   await clicked({ menuItemId: "syphon-audio-only", pageUrl: "https://www.youtube.com/watch?v=abcdefghijk" }, { id: 1 });
   assert.equal(requests.at(-1).format, "mp3"); assert.equal(requests.at(-1).showOptions, true);
+  const gif = menus.find(m => m.id === "syphon-save-gif");
+  assert.equal(gif.title, "Save GIF"); assert.deepEqual(gif.contexts, ["image", "video"]); assert.deepEqual(gif.targetUrlPatterns, ["http://*/*", "https://*/*"]);
+  await clicked({ menuItemId: gif.id, mediaType: "image", srcUrl: "https://site/cat.webp", linkUrl: "https://site/wrapper", pageUrl: "https://site/" }, { id: 1 });
+  assert.equal(requests.at(-1).url, "https://site/cat.webp"); assert.equal(requests.at(-1).action, "gif"); assert.equal(notifications.at(-1).title, "Save GIF");
   const count = requests.length;
+  await clicked({ menuItemId: gif.id, mediaType: "image", srcUrl: "https://site/cat.webp" }, { incognito: true });
+  await clicked({ menuItemId: gif.id, mediaType: "image", srcUrl: "data:image/gif;base64,R0lG" }, { id: 1 });
+  assert.equal(notifications.at(-1).message, "This GIF could not be handed off. Its address is private to the page.");
   await clicked({ menuItemId: "syphon-audio-only", mediaType: "video", srcUrl: video }, { incognito: true });
   assert.equal(requests.length, count);
   // Downloads API can become available only after the optional permission is granted.

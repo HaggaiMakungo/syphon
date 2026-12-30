@@ -457,10 +457,34 @@ async fn an_x_gif_is_named_and_sorted() {
     let gif = c.accept_paused(of("gif")).unwrap().task.unwrap();
     assert_eq!((gif.media_format.as_deref(), &gif.destination), (Some("gif"), &d.join("in").join("Images").join("Silly doods.gif")));
     assert!(!gif.extra.contains_key("Categorize"));
-    // A page has to go through yt-dlp, which cannot make one.
-    for page in ["https://x.com/u/status/1", "https://youtu.be/dQw4w9WgXcQ", "https://example.com/watch"] {
-        assert!(c.accept_paused(BrowserDownload { url: page.into(), request_id: Uuid::new_v4(), ..of("gif") }).is_err(), "{page}");
-    }
     let mp4 = c.accept_paused(of("mp4")).unwrap().task.unwrap();
     assert_eq!(mp4.destination, d.join("in").join("Silly doods.mp4"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_can_be_saved_as_a_gif() {
+    let d = temp("page-gif");
+    let c = open(&d).await;
+    let of = |page: &str, title: &str| BrowserDownload { format: Some("gif".into()), title: Some(title.into()), categorize: true, ..download(&d, page) };
+    for (page, title) in [("https://www.youtube.com/shorts/dQw4w9WgXcQ", "Cat"), ("https://x.com/u/status/1", "Dog"), ("https://example.com/watch", "Bird")] {
+        let gif = c.accept_paused(of(page, title)).unwrap().task.unwrap();
+        assert_eq!((gif.media_format.as_deref(), &gif.destination), (Some("gif"), &d.join("in").join("Images").join(format!("{title}.gif"))));
+        assert!(!gif.extra.contains_key("Picture"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_keeps_its_own_address() {
+    let d = temp("picture");
+    let c = open(&d).await;
+    let of = |url: &str, format: &str| BrowserDownload { format: Some(format.into()), picture: true, categorize: true, ..download(&d, url) };
+    for (url, name) in [("https://site.test/watch/123", "123.gif"), ("https://www.instagram.com/p/abc", "abc.gif"), ("https://a.test/funny%20cat.webp?w=1", "funny cat.gif"),
+        ("https://media2.giphy.com/media/v1.abc/774uK11mxE3W0cjE8L/200w.webp", "giphy-774uK11mxE3W0cjE8L.gif"), ("https://media.tenor.com/WlMtHcJhyNcAAAA1/cat-cats.webp", "cat-cats.gif")] {
+        let task = c.accept_paused(of(url, "gif")).unwrap().task.unwrap();
+        assert_eq!((task.url.as_str(), &task.destination), (url, &d.join("in").join("Images").join(name)));
+        assert_eq!(task.extra.get("Picture"), Some(&serde_json::Value::Bool(true)));
+    }
+    for format in ["mp4", "mp3"] {
+        assert!(matches!(c.accept_paused(of("https://site.test/a.webp", format)), Err(AcceptError::Rejected(m)) if m == "Invalid media selection."));
+    }
 }

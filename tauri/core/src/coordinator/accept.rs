@@ -2,7 +2,7 @@
 
 use super::{new_task, page_url, sorted, Coordinator, Inner, CLOSING};
 use crate::media::{is_caption_format, is_known_video_page, is_page_candidate, valid_format};
-use crate::names::{clip_filename, free_destination, media_filename, safe_filename};
+use crate::names::{clip_filename, free_destination, media_filename, picture_filename, safe_filename};
 use crate::store::browser_identity;
 use crate::{Clip, State, Task};
 use reqwest::Url;
@@ -32,6 +32,8 @@ pub struct BrowserDownload {
     pub quality_height: Option<i32>,
     /// Save only this part of the video.
     pub clip: Option<Clip>,
+    /// The link is a picture to save as a GIF, never a page.
+    pub picture: bool,
     /// The menu lookup this choice came from.
     pub inspection_id: Option<Uuid>,
     /// `folder` is the downloads folder: a plain file goes into the folder for its kind.
@@ -75,7 +77,10 @@ fn media_choice(request: &BrowserDownload) -> Result<(Url, Option<String>), Acce
     if request.title.as_deref().is_some_and(|t| t.encode_utf16().count() > 512) {
         return Err(rejected("Invalid video title."));
     }
-    if !format.as_deref().is_some_and(is_caption_format) {
+    if request.picture && format.as_deref() != Some("gif") {
+        return Err(rejected("Invalid media selection."));
+    }
+    if !request.picture && !format.as_deref().is_some_and(is_caption_format) {
         if let Some(page) = page_url(&url).map_err(rejected)? {
             url = page;
             format.get_or_insert_with(|| "mp4".into());
@@ -84,7 +89,7 @@ fn media_choice(request: &BrowserDownload) -> Result<(Url, Option<String>), Acce
     if request.youtube_format.as_deref().is_some_and(|id| !is_page_candidate(&url) || !valid_format(id)) {
         return Err(rejected("Invalid video format."));
     }
-    let known = format.as_deref().is_none_or(|f| matches!(f, "mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4") || is_caption_format(f) || f == "gif" && !is_page_candidate(&url) && !is_known_video_page(&url));
+    let known = format.as_deref().is_none_or(|f| matches!(f, "mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4" | "gif") || is_caption_format(f));
     let streams = [request.video_stream, request.audio_stream];
     if !known || streams.iter().flatten().any(|s| !(0..=255).contains(s)) || format.is_none() && streams.iter().any(Option::is_some) {
         return Err(rejected("Invalid media selection."));
@@ -184,6 +189,7 @@ impl Coordinator {
             inner.tasks.values().find(|t| {
                 t.url == url.as_str()
                     && t.clip == request.clip
+                    && (t.media_format.as_deref() == Some("gif")) == (format.as_deref() == Some("gif"))
                     && t.requires_browser_context
                     && !inner.contexts.contains_key(&t.id)
                     && !inner.removing.contains(&t.id)
@@ -206,6 +212,9 @@ impl Coordinator {
             None => {
                 let folder = std::path::absolute(&request.folder).map_err(|_| rejected("Choose a destination filename."))?;
                 let name = request.filename.clone().unwrap_or_else(|| {
+                    if request.picture {
+                        return picture_filename(&url);
+                    }
                     let name = media_filename(&url, format.as_deref(), request.title.as_deref(), request.video_stream, youtube);
                     request.clip.map_or(name.clone(), |clip| clip_filename(&name, &clip))
                 });
@@ -231,6 +240,9 @@ impl Coordinator {
                 task.clip = request.clip;
                 task.media_inspection_id = request.inspection_id;
                 task.extra.insert("PreserveFilename".into(), Value::Bool(request.filename.is_some()));
+                if request.picture {
+                    task.extra.insert("Picture".into(), Value::Bool(true));
+                }
                 if sort {
                     task.extra.insert("Categorize".into(), Value::Bool(true));
                 }

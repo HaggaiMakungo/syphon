@@ -1,6 +1,7 @@
 import { downloadRequest, supportedLink } from './handoff.js';
 export const LINKS_MENU = 'syphon-page-links';
 export const AUDIO_MENU = 'syphon-audio-only';
+export const GIF_MENU = 'syphon-save-gif';
 export function normalizeLinks(values) {
  const seen = new Set();
  return values.filter(url => supportedLink(url) && !seen.has(url) && seen.add(url)).slice(0, 200).map(url => ({url, requestId: crypto.randomUUID()}));
@@ -15,6 +16,10 @@ export function audioRequest(info) {
  const youtube = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?|shorts\/|embed\/)|youtu\.be\/)/i.test(page || '');
  const url = direct && (/\.(mp4|webm|mkv|mp3|m4a|ogg|wav|m3u8|mpd)(?:$|[?#])/i.test(direct) || ['audio','video'].includes(info.mediaType)) ? direct : youtube ? page : null;
  return downloadRequest(url, undefined, {format:'mp3',showOptions:true,sourcePage:page});
+}
+/** The picture itself, not the page it links to. A video goes the usual way, which checks its length first. */
+export function gifRequest(info) {
+ return downloadRequest(info.srcUrl, undefined, {format:'gif',picture:info.mediaType === 'image',showOptions:true,sourcePage:info.frameUrl || info.pageUrl});
 }
 export async function submitLinks(rows, send, cancelled = () => false) {
  let completed = 0;

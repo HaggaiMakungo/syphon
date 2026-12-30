@@ -1,5 +1,5 @@
 import { resolveVideoTitle } from './video-title.js';
-import { LINKS_MENU, AUDIO_MENU, openPageLinks, audioRequest } from './page-actions.js';
+import { LINKS_MENU, AUDIO_MENU, GIF_MENU, openPageLinks, audioRequest, gifRequest } from './page-actions.js';
 import { handleConnectionInstall } from './connection.js';
 import { createPlayerMetadata } from './player-metadata.js';
 import { HOST, MENU, downloadRequest, handoff, supportedLink, validReply } from "./handoff.js";
@@ -174,16 +174,21 @@ async function installMenu() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: LINKS_MENU, title: "Download all links on this page with Syphon", contexts: ["page", "link"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   chrome.contextMenus.create({ id: AUDIO_MENU, title: "Download audio only", contexts: ["page", "link", "video", "audio"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
+  chrome.contextMenus.create({ id: GIF_MENU, title: "Save GIF", contexts: ["image", "video"], targetUrlPatterns: ["http://*/*", "https://*/*"] });
   chrome.contextMenus.create({ id: MENU, title: "Syphon this", contexts: ["link", "video", "audio"],
     targetUrlPatterns: ["http://*/*", "https://*/*"] });
 }
 chrome.runtime.onInstalled.addListener(installMenu);
 chrome.runtime.onStartup.addListener(installMenu);
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (![MENU, LINKS_MENU, AUDIO_MENU].includes(info.menuItemId)) return;
+  if (![MENU, LINKS_MENU, AUDIO_MENU, GIF_MENU].includes(info.menuItemId)) return;
   if (tab?.incognito) return;
   try {
     if (info.menuItemId === LINKS_MENU) { await openPageLinks(chrome, tab); return; }
+    if (info.menuItemId === GIF_MENU) {
+      const response = await handoff(chrome, gifRequest(info));
+      await chrome.notifications.create({ type: "basic", iconUrl: "icon.png", title: "Save GIF", message: response.message }); return;
+    }
     if (info.menuItemId === AUDIO_MENU) {
       const response = await handoff(chrome, audioRequest(info));
       await chrome.notifications.create({ type: "basic", iconUrl: "icon.png", title: "Download audio only", message: response.message }); return;
@@ -193,6 +198,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     await chrome.notifications.create({ type: "basic", iconUrl: "icon.png", title: "Syphon this", message: response.message });
   } catch (error) {
     await chrome.action.setBadgeText({ text: "!" });
-    await chrome.notifications.create({ type: "basic", iconUrl: "icon.png", title: "Syphon this", message: info.menuItemId === LINKS_MENU ? error.message : info.menuItemId === AUDIO_MENU ? "Choose a supported YouTube page or direct media link. DRM and browser-private streams are unsupported." : "This link could not be handed off. Use a direct HTTP or HTTPS download link." });
+    await chrome.notifications.create({ type: "basic", iconUrl: "icon.png", title: info.menuItemId === GIF_MENU ? "Save GIF" : "Syphon this", message: info.menuItemId === GIF_MENU ? "This GIF could not be handed off. Its address is private to the page." : info.menuItemId === LINKS_MENU ? error.message : info.menuItemId === AUDIO_MENU ? "Choose a supported YouTube page or direct media link. DRM and browser-private streams are unsupported." : "This link could not be handed off. Use a direct HTTP or HTTPS download link." });
   }
 });

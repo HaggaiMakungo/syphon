@@ -209,3 +209,89 @@ test('a video on X is saved from its own post, wherever it is shown', async () =
     await old.open(); await old.click('.confirm'); assert.equal(old.sent().url, 'https://twitter.com/u/status/1');
   } finally { for (const p of [home, replies, old]) p.close(); }
 });
+
+const YOUTUBE = 'https://www.youtube.com/shorts/dQw4w9WgXcQ', WATCH = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const QUALITIES = [{ height: 1080, codec: 'avc1', youtubeFormat: '137', estimatedBytes: 9 }, { height: 720, codec: 'avc1', youtubeFormat: '136' }];
+const site = '<video src="https://files.test/cat.mp4"></video>', files = { url: 'https://files.test/watch.html' };
+const inspected = qualities => ({ status: 'ready', requestId: '11111111-1111-4111-8111-111111111111', media: { duration: 10, title: 'Cat', hasAudio: true, qualities } });
+const rows = p => [...p.root().querySelectorAll('.media-tab-content:not([hidden]) .quality-choice strong')].map(s => s.textContent);
+
+test('a GIF is a choice only for a short video that can be converted', async () => {
+  const p = await page(site, files), { gifChoice } = p.media;
+  const clips = [{ url: WATCH, kind: 'video', supported: true, youtube: true, label: 'Best available', format: 'mp4', videoStream: 0, audioStream: 1, youtubeFormat: '137', requestedHeight: 1080, qualityHeight: 1080, estimatedBytes: 9, title: 'Cat' }];
+  try {
+    for (const seconds of [1, 15, 15.5]) {
+      const choice = JSON.parse(JSON.stringify(gifChoice(clips, seconds)));
+      assert.deepEqual(choice, { url: WATCH, kind: 'video', supported: true, youtube: true, label: 'GIF', format: 'gif', note: 'No sound, up to 480 px wide', title: 'Cat' });
+    }
+    for (const seconds of [16, Infinity, NaN, 0]) assert.equal(gifChoice(clips, seconds), null, String(seconds));
+    assert.equal(gifChoice([], 10), null);
+  } finally { p.close(); }
+});
+
+test('the Video tab ends with GIF, which is never chosen for you', async () => {
+  let kept; const p = await page(site, { ...files, duration: 10, inspect: inspected([{ height: 720, codec: 'h264', videoStream: 0, audioStream: 1, estimatedBytes: 5 }, { height: 480, codec: 'h264', videoStream: 2, audioStream: 1 }]) });
+  p.window.chrome.storage.local.set = async v => { kept = v; };
+  try {
+    await p.open(); await tick(50);
+    assert.deepEqual(rows(p).filter(l => l === 'GIF'), ['GIF']); assert.equal(rows(p).at(-1), 'GIF');
+    assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'false'); assert.match(p.choice('GIF').textContent, /No sound, up to 480 px wide$/);
+    await p.click(p.choice('GIF')); assert.equal(p.choice('GIF').getAttribute('aria-pressed'), 'true');
+    await p.click('.confirm');
+    const sent = p.sent(); assert.equal(sent.url, 'https://files.test/cat.mp4'); assert.equal(sent.format, 'gif'); assert.equal(sent.quality, 'GIF');
+    for (const key of ['videoStream', 'audioStream', 'youtubeFormat', 'qualityHeight', 'estimatedBytes', 'clip']) assert.equal(sent[key], undefined, key);
+    assert.equal(kept, undefined, 'the usual quality stays');
+    for (const name of ['Audio', 'Clip']) { await p.click([...p.root().querySelectorAll('[role=tab]')].find(t => t.textContent === name)); assert.doesNotMatch(p.root().querySelector('.media-tab-content:not([hidden])').textContent, /GIF/); }
+  } finally { p.close(); }
+});
+
+test('a page video is sent as a GIF by its page, with best available still first', async () => {
+  const p = await page(post(1, 'blob:https://x.com/1', 'Jump'), { duration: 8, inspect: inspected(QUALITIES) });
+  try {
+    await p.open(); await tick(50);
+    assert.match(pressed(p), /Best available/); assert.equal(rows(p).at(-1), 'GIF');
+    await p.click(p.choice('GIF')); await p.click('.confirm');
+    assert.equal(p.sent().url, 'https://x.com/u/status/1'); assert.equal(p.sent().format, 'gif'); assert.equal(p.sent().youtubeFormat, undefined);
+  } finally { p.close(); }
+});
+
+test('GIF is not offered for long, live, protected, ad or AV1-only videos', async () => {
+  const shorts = '<div id="shorts-player" class="ad-showing"><video src="blob:https://www.youtube.com/1"></video></div>';
+  const cases = { long: [site, { ...files, duration: 60 }], live: [site, { ...files, duration: Infinity }], unknown: [site, { ...files, duration: NaN }],
+    av1: [site, { ...files, duration: 8, inspect: inspected([{ height: 720, codec: 'av1', videoStream: 0 }]) }], ad: [shorts, { url: YOUTUBE, duration: 8 }],
+    fine: [shorts.replace('ad-showing', ''), { url: YOUTUBE, duration: 8 }], locked: [site, { ...files, duration: 8 }] };
+  for (const [name, [markup, options]] of Object.entries(cases)) {
+    const p = await page(markup, options);
+    if (name === 'locked') Object.defineProperty(p.videos[0], 'mediaKeys', { value: {} });
+    try { await p.open(); await tick(50); assert.equal(!!p.choice('GIF'), name === 'fine', name); } finally { p.close(); }
+  }
+});
+
+test('GIF goes away, and cannot be sent, when the video turns out longer', async () => {
+  const p = await page(site, { ...files, duration: 10 });
+  try {
+    await p.open(); await tick(50); await p.click(p.choice('GIF')); assert.equal(p.q('.confirm').disabled, false);
+    Object.defineProperty(p.videos[0], 'duration', { get: () => 60 }); p.videos[0].dispatchEvent(new p.window.Event('loadedmetadata')); await tick();
+    assert.equal(p.choice('GIF'), undefined); assert.equal(p.q('.confirm').disabled, true);
+    await p.click('.confirm'); assert.equal(p.sent(), undefined);
+  } finally { p.close(); }
+});
+
+test('a picture is a request of its own, and an older app says to update', async () => {
+  const picture = downloadRequest('https://media.tenor.com/WlMtHcJhyNcAAAA1/cat.webp', undefined, { format: 'gif', picture: true, showOptions: true });
+  assert.equal(picture.action, 'gif'); assert.equal(picture.format, 'gif'); assert.equal(picture.picture, undefined);
+  assert.throws(() => downloadRequest('https://a.test/a.webp', undefined, { format: 'mp4', picture: true }));
+  const say = async (request, message) => {
+    const store = {}, api = { storage: { local: { get: async () => store, set: async v => Object.assign(store, v) } }, action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} },
+      runtime: { sendNativeMessage: async (_, m) => ({ version: 1, requestId: m.requestId, status: 'rejected', message }) } };
+    return (await handoff(api, request)).message;
+  };
+  for (const message of ['Unsupported Syphon browser request.', 'Invalid original download page.', 'Invalid download options.', 'Invalid video inspection reference.', 'Browser sign-in is supported for downloads and media inspection.'])
+    assert.equal(await say(picture, message), 'Update Syphon to save GIFs.', message);
+  assert.equal(await say(picture, 'Download cancelled.'), 'Download cancelled.');
+  const old = 'Invalid media selection.';
+  assert.equal(await say(downloadRequest(WATCH, undefined, { format: 'gif' }), old), 'Update Syphon to save GIFs.');
+  assert.equal(await say(downloadRequest(WATCH, undefined, { format: 'mp4' }), old), old);
+  const signed = { storage: { local: { get: async () => ({ useBrowserSignin: true }) } }, permissions: { contains: async () => true }, cookies: { getAll: async () => [] } };
+  assert.equal((await withBrowserContext(signed, picture)).context.url, picture.url);
+});

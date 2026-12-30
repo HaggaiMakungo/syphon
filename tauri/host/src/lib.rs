@@ -165,7 +165,9 @@ impl Context {
 pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
     let act = r.action.as_str();
     // A clip is a download with an action of its own, so that apps without clips refuse it.
-    let downloads = matches!(act, "download" | "clip");
+    // So is a picture, which apps without this would take for a video.
+    let picture = act == "gif";
+    let downloads = picture || matches!(act, "download" | "clip");
     let dl_or_inspect = downloads || act == "media-inspect";
     if let Some(page) = &r.source_page {
         if !dl_or_inspect || len16(page) > 8192 || plain_web_url(page).is_none() {
@@ -201,7 +203,7 @@ pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
             return Err(InvalidData::new("Invalid video title."));
         }
     }
-    if r.version != 1 || r.request_id.is_nil() || !matches!(act, "download" | "clip" | "status" | "ping" | "media-inspect" | "activate") {
+    if r.version != 1 || r.request_id.is_nil() || !matches!(act, "download" | "clip" | "gif" | "status" | "ping" | "media-inspect" | "activate") {
         return Err(InvalidData::new("Unsupported Syphon browser request."));
     }
     let clip_ok = match (r.clip_start, r.clip_end) {
@@ -223,7 +225,9 @@ pub fn validate(r: &BrowserRequest) -> Result<(), InvalidData> {
     }
     let format_ok = matches!(r.format.as_deref(), None | Some("mp3" | "wav" | "flac" | "m4a" | "opus" | "mp4" | "gif" | "srt" | "vtt" | "ass"));
     let stream_bad = |s: Option<i64>| s.is_some_and(|v| !(0..=255).contains(&v));
+    let whole_picture = r.format.as_deref() == Some("gif") && r.video_stream.is_none() && r.audio_stream.is_none() && r.youtube_format.is_none();
     if !format_ok
+        || picture && !whole_picture
         || stream_bad(r.video_stream)
         || stream_bad(r.audio_stream)
         || ((r.video_stream.is_some() || r.audio_stream.is_some()) && r.format.is_none())

@@ -471,3 +471,19 @@ async fn a_clip_is_offered_under_its_own_name() {
     let other = BrowserRequest { clip_start: Some(30.0), ..clip };
     assert_eq!(a.send(&other).await.status, "rejected");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picture_request_is_accepted_once() {
+    let a = app(true).await;
+    let link = format!("http://{}/cat-cats.webp", a.server.addr);
+    let picture = request("gif", json!({ "url": link, "format": "gif", "showOptions": true }));
+    let first = a.send(&picture).await;
+    assert_eq!(first.status, "accepted", "{first:?}");
+    let task = a.coordinator.get(first.task_id.unwrap()).unwrap();
+    assert_eq!((&task.url, task.extra.get("Picture")), (&link, Some(&Value::Bool(true))));
+    assert_eq!(a.send(&picture).await.task_id, first.task_id);
+    let offers = a.window.offers.lock().unwrap();
+    assert_eq!((offers.len(), offers[0].name.as_str(), offers[0].media), (1, "cat-cats.gif", true));
+    drop(offers);
+    a.coordinator.pause(task.id, false).await;
+}

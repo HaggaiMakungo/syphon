@@ -2,7 +2,7 @@
 //! A plain file that repeats a download asks what to do first.
 
 use crate::media::{inspect_page, inspect_signed, inspect_stream, is_known_video_page, is_page_candidate, is_youtube_playlist, Lookup, MediaInfo};
-use crate::names::{clip_filename, leaf_filename, media_filename, suggested_filename};
+use crate::names::{clip_filename, leaf_filename, media_filename, picture_filename, suggested_filename};
 use crate::{category, is_spotify_collection, is_spotify_track, AcceptError, Acceptance, BrowserDownload, Clip, Cookie, Coordinator, Duplicate, RequestContext, State};
 use reqwest::Url;
 use std::future::Future;
@@ -309,7 +309,8 @@ impl Receiver {
         let audio_stream = request.audio_stream.and_then(|s| i32::try_from(s).ok());
         let quality_height = request.quality_height.and_then(|h| i32::try_from(h).ok());
         let clip = request.clip_start.zip(request.clip_end).map(|(start, end)| Clip { start, end });
-        let downloads = matches!(request.action.as_str(), "download" | "clip");
+        let picture = request.action == "gif";
+        let downloads = picture || matches!(request.action.as_str(), "download" | "clip");
         let check = BrowserDownload {
             request_id: id,
             url: url.clone(),
@@ -319,10 +320,11 @@ impl Receiver {
             youtube_format: request.youtube_format.clone(),
             quality_height,
             clip,
+            picture,
             ..BrowserDownload::default()
         };
         let known = match request.action.as_str() {
-            "download" | "clip" => coordinator.browser_download_status(&check),
+            "download" | "clip" | "gif" => coordinator.browser_download_status(&check),
             _ => coordinator.browser_status(id),
         };
         let known = match known {
@@ -362,7 +364,9 @@ impl Receiver {
             let Some(link) = link else { return reply(id, "rejected", "This browser link is not a valid HTTP(S) download URL.") };
             let format = media.then(|| request.format.as_deref().unwrap_or("mp4").to_string());
             let name = filename.clone().unwrap_or_else(|| {
-                if let Some(format) = format.as_deref() {
+                if picture {
+                    picture_filename(&link)
+                } else if let Some(format) = format.as_deref() {
                     let name = media_filename(&link, Some(format), request.title.as_deref(), video_stream, request.youtube_format.as_deref());
                     clip.map_or(name.clone(), |clip| clip_filename(&name, &clip))
                 } else {
@@ -390,6 +394,7 @@ impl Receiver {
             youtube_format: request.youtube_format,
             quality_height,
             clip,
+            picture,
             inspection_id: request.inspection_id,
             categorize: !chosen_folder,
         

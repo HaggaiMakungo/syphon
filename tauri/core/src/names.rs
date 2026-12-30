@@ -2,7 +2,7 @@
 //! Lengths are in UTF-16 units, as C# counts them.
 
 use crate::Clip;
-use crate::media::{is_caption_format, is_caption_url, is_known_video_page, is_page_candidate, placeholder_stem};
+use crate::media::{is_caption_format, is_caption_url, is_known_video_page, is_page_candidate, picture_name, placeholder_stem};
 use reqwest::Url;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,13 @@ pub fn safe_filename(name: &str) -> String {
 /// The link's last path segment as a filename.
 pub fn url_filename(url: &Url) -> String {
     safe_filename(&unescape(url.path().rsplit('/').next().unwrap_or_default()))
+}
+
+/// The name of the GIF a picture is saved as.
+pub fn picture_filename(url: &Url) -> String {
+    let name = url_filename(url);
+    let stem = picture_name(url).unwrap_or_else(|| name[..name.len() - extension(&name).len()].into());
+    safe_filename(&format!("{stem}.gif"))
 }
 
 /// The name for a browser download: the page's title if it has one, with the link's extension.

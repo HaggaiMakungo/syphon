@@ -401,6 +401,9 @@ pub const GIF_LIMIT: f64 = 15.5;
 /// Never enlarged or sped up, with one palette for the whole GIF.
 const GIF_FILTER: &str = "fps='min(15,source_fps)',scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
 
+/// The kinds of file a GIF is made from.
+const PICTURES: &str = "gif,webp_anim,webp_pipe,png_pipe,apng,jpeg_pipe,image2,bmp_pipe,mov,matroska,webm,mpegts";
+
 /// What one media task asks FFmpeg for.
 #[derive(Debug, Clone)]
 pub struct Conversion {
@@ -449,6 +452,40 @@ pub fn convert_args(choice: &Conversion, url: &Url, part: &Path) -> Result<Vec<S
     }
     args.push(part.to_string_lossy().into_owned());
     Ok(args)
+}
+
+/// The arguments that turn a file on disk into a GIF.
+pub fn gif_file_args(source: &Path, part: &Path) -> Vec<String> {
+    let mut args: Vec<String> = ["-nostdin", "-hide_banner", "-v", "error", "-n", "-protocol_whitelist", "file", "-format_whitelist", PICTURES, "-i"].map(String::from).into();
+    args.push(source.to_string_lossy().into_owned());
+    args.extend(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf", GIF_FILTER, "-loop", "0", "-f", "gif"].map(String::from));
+    args.push(part.to_string_lossy().into_owned());
+    args
+}
+
+/// What decides whether a file can become a GIF.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MovingPicture {
+    /// How many frames were found in the first twenty seconds.
+    pub frames: usize,
+    pub seconds: f64,
+    pub codec: String,
+}
+
+/// Looks at a picture or video on disk by what it holds, not by its name.
+pub async fn probe_file(lookup: &Lookup, file: &Path, cancel: &CancellationToken) -> Result<MovingPicture, MediaError> {
+    let mut args: Vec<String> = ["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", PICTURES, "-select_streams", "v:0", "-read_intervals", "%+20",
+        "-show_entries", "format=format_name,duration:stream=codec_name:packet=duration_time", "-of", "json"].map(String::from).into();
+    args.push(file.to_string_lossy().into_owned());
+    let json = run(&lookup.find(Tool::Ffprobe).map_err(refused)?, Tool::Ffprobe, &args, None, cancel, Duration::from_secs(30)).await?;
+    let found: Value = serde_json::from_str(&json).map_err(|_| refused("This media source could not be inspected."))?;
+    let seconds = |value: &Value| value.as_str().and_then(|s| s.parse::<f64>().ok()).filter(|s| s.is_finite()).unwrap_or(0.0);
+    let packets = found["packets"].as_array().map(Vec::as_slice).unwrap_or_default();
+    // An animated WebP does not say how long it is.
+    let played: f64 = packets.iter().map(|p| seconds(&p["duration_time"])).sum();
+    // A photo can hold a second picture, such as its preview, which counts as a frame.
+    let photo = found["format"]["format_name"].as_str().is_some_and(|name| name.ends_with("_pipe") || name == "image2");
+    Ok(MovingPicture { frames: if photo { packets.len().min(1) } else { packets.len() }, seconds: played.max(seconds(&found["format"]["duration"])), codec: found["streams"][0]["codec_name"].as_str().unwrap_or_default().into() })
 }
 
 /// The quick answer from the manifest itself; `Ok(None)` when FFprobe has to look.

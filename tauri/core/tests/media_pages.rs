@@ -277,3 +277,13 @@ async fn tags_are_written_clean_and_never_fail_the_download() {
     assert_eq!(std::fs::read(&file).unwrap(), b"not audio");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
 }
+
+#[test]
+fn a_gif_is_fetched_as_a_small_video() {
+    let target = url("https://example.com/watch");
+    let page = PageDownload { url: &target, format: "gif", quality: None, part: Path::new("x.part"), node: Path::new("node.exe"), ffmpeg: Path::new("ffmpeg.exe"), context: None, cookies: None, cover: true, duration_range: None, sleep_interval: None, clip: None };
+    let args = download_args(&page).unwrap().join(" ");
+    assert!(args.contains(" --format bestvideo[vcodec!^=av01]/best[vcodec!^=?av01] "), "{args}");
+    assert!(args.contains(" --format-sort res:480,vcodec:h264 --merge-output-format mp4 --remux-video mp4 -- "), "{args}");
+    assert!(!args.contains("--extract-audio"), "{args}");
+}

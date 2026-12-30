@@ -2,6 +2,7 @@
 
 mod cookies;
 mod pages;
+mod pictures;
 mod playlists;
 mod streams;
 mod tags;
@@ -12,6 +13,7 @@ use std::collections::BTreeMap;
 
 pub use cookies::CookieFile;
 pub use pages::*;
+pub use pictures::*;
 pub use playlists::*;
 pub(crate) use pages::{common_arguments, is_youtube_video, PLAYLIST_1080};
 pub use streams::*;

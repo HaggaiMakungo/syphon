@@ -256,6 +256,13 @@
   // In seconds, with a little over for lengths that are not exact. Syphon checks the same limit.
   const GIF_LIMIT = 15.5;
 
+  /** GIF as a choice beside a short video's qualities. `clips` is what can be decoded, best first. */
+  function gifChoice(clips, duration) {
+    if (!clips.length || !(duration > 0 && duration <= GIF_LIMIT)) return null;
+    const { videoStream, audioStream, youtubeFormat, requestedHeight, qualityHeight, estimatedBytes, ...source } = clips[0];
+    return { ...source, label: "GIF", format: "gif", note: "No sound, up to 480 px wide" };
+  }
+
   /** The words of the post on X that holds a video, or nothing. The player itself has no useful title. */
   function postText(video) {
     const post = video.closest("article"), page = /\/status\/(\d+)/.exec(new URL(video.baseURI).pathname)?.[1];
@@ -437,7 +444,7 @@ function filenameTitle(value) {
 
   function readableTitle(values) {return values.filter(v=>typeof v==='string').map(v=>filenameTitle(v).replace(/\s+/g,' ').trim().slice(0,512)).find(v=>v.length>2&&!/^(?:\d+|[a-f0-9]{16,}|video|player|embed|watch|untitled|detected video|embedded video)(?:\s*[-|:]\s*\d+)?$/i.test(v))||'';}
 
-  globalThis.SyphonMedia = { xGif, gifTitle, GIF_LIMIT, clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
+  globalThis.SyphonMedia = { xGif, gifTitle, gifChoice, GIF_LIMIT, clipTime, clipLabel, clipLimit, defaultClip, clipError, clipRange, canClip, YOUTUBE_PLAYERS, videoPageUrl,knownVideoPage,titleCandidates, readableTitle, collect, resolve, youtubeUrl, qualityLabel, qualityChoices, qualityTier, sizeLabel, durationLabel, playbackGesture, previewHint, mainPlayer, structuredVideos };
 
 })();
 

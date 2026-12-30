@@ -1,6 +1,6 @@
 (() => {
   if (chrome.extension?.inIncognitoContext) return;
-  const controllerVersion='0.11.0';
+  const controllerVersion='0.12.0';
   if(globalThis.syphonVideoController?.version===controllerVersion)return;
   try{globalThis.syphonVideoController?.stop?.();}catch{}
   for(const host of document.querySelectorAll('[data-syphon-video-button],[data-syphon-page-videos]'))host.remove();
@@ -151,6 +151,8 @@
         if (canBeClipped(source)) model.clips.push(source);
         return [source];
       });
+      const gif = !model.protected && !adShowing() && SyphonMedia.gifChoice(model.clips, video.duration);
+      if (gif) model.options.push(gif);
       for (const result of knownMedia.values()) for (const track of result.media?.subtitles || []) if (!model.options.some(o => o.url === track.url) && SyphonMedia.resolve(track.url, video.baseURI)) model.options.push({url:track.url,label:track.label,kind:'subtitle',supported:true});
       for (const result of knownMedia.values()) for (const track of result.media?.captions || []) if (!model.options.some(o => o.kind === 'subtitle' && o.label === track.label)) model.options.push({kind:'subtitle',label:track.label,supported:false,note:track.note || 'Embedded captions — separate saving is not available yet'});
       return model;
@@ -446,7 +448,7 @@
         for (const source of sources) {
           const button = document.createElement("button"); button.className = "option quality-choice";
           const preferred = kind === "video" && source.qualityHeight === preferredQuality && validPreference(preferredQuality);
-          const copy=document.createElement("span"),name=document.createElement("strong"),note=document.createElement("small"),size=document.createElement("em");name.textContent=source.label+(preferred?" · Preferred":"");note.textContent=source.note?" — "+source.note:"";size.textContent=SyphonMedia.sizeLabel(source.estimatedBytes)?" · "+SyphonMedia.sizeLabel(source.estimatedBytes):(source.kind==="video" && source.inspectionId ? " · Size unknown" : "");copy.append(name,note);button.append(copy,size);
+          const copy=document.createElement("span"),name=document.createElement("strong"),note=document.createElement("small"),size=document.createElement("em");name.textContent=source.label+(preferred?" · Preferred":"");note.textContent=source.note||"";size.textContent=SyphonMedia.sizeLabel(source.estimatedBytes)?" · "+SyphonMedia.sizeLabel(source.estimatedBytes):(source.kind==="video" && source.inspectionId && source.format!=="gif" ? " · Size unknown" : "");copy.append(name,note);button.append(copy,size);
           button.setAttribute("aria-pressed", String(selection ? selection.source.url===source.url && selection.source.label===source.label && !selection.format : false));
           button.disabled = busy || !source.supported || (kind === "video" && model.protected);
           if(source.qualityHeight>=2160||source.qualityHeight<=144)button.classList.add("edge");button.addEventListener("click", () => {selection={source};status.textContent="";render();}); container.append(button);

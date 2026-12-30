@@ -539,3 +539,193 @@ async fn a_gif_never_uses_the_page_tool() {
     let t = finish(&c, BrowserDownload { context: Some(context), ..plain }).await;
     assert_eq!((t.state, codecs(&t.destination)), (State::Completed, vec!["gif".to_string()]), "{t:?}");
 }
+
+fn loops(file: &Path) -> bool {
+    fs::read(file).unwrap().windows(11).any(|w| w == b"NETSCAPE2.0")
+}
+
+fn page_gif(dir: &Path) -> BrowserDownload {
+    BrowserDownload { request_id: Uuid::new_v4(), url: VIDEO.into(), folder: dir.join("in"), format: Some("gif".into()), categorize: true, ..Default::default() }
+}
+
+/// Everything under a folder that is Syphon's own scratch.
+fn scratch(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        match entry.path().is_dir() {
+            true => found.extend(scratch(&entry.path())),
+            false if entry.file_name().to_string_lossy().contains(".syphon-part") => found.push(entry.path()),
+            false => {}
+        }
+    }
+    found
+}
+
+/// A page whose video is a silent picture `seconds` long; `said` is the length the page gives.
+fn fake_page(seconds: u32, said: serde_json::Value) -> Fake {
+    let fake = Fake::new("Cat jumps", serde_json::json!({}));
+    silent(&fake.dir, "source.mp4", "640x360", 30, seconds);
+    let info = serde_json::json!({ "title": "Cat jumps", "duration": said, "formats": [{ "format_id": "137", "vcodec": "avc1", "acodec": "none", "ext": "mp4", "height": 360, "width": 640 }] });
+    let download = serde_json::json!({ "write": { "ext": "mp4", "from": fake.dir.join("source.mp4") } });
+    fs::write(fake.dir.join("fake.json"), serde_json::json!({ "stdout": info.to_string(), "download": download }).to_string()).unwrap();
+    fake
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_short_page_video_becomes_a_gif() {
+    let fake = fake_page(2, serde_json::json!(2));
+    let (dir, c) = fake.open("page-gif", TransferOptions::default()).await;
+    let t = finish(&c, page_gif(&dir)).await;
+    assert_eq!((t.state, &t.destination), (State::Completed, &dir.join("in").join("Images").join("Cat jumps.gif")), "{t:?}");
+    assert_eq!((codecs(&t.destination), loops(&t.destination)), (vec!["gif".to_string()], true));
+    assert_eq!((frames(&t.destination).0, scratch(&dir)), (480, Vec::new()));
+    let context = RequestContext { url: VIDEO.into(), referrer: None, user_agent: None, cookies: Vec::new() };
+    let t = finish(&c, BrowserDownload { context: Some(context), ..page_gif(&dir) }).await;
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    assert!(fake.downloads().last().unwrap().contains(&"--cookies".to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_page_video_is_not_made_a_gif() {
+    // Told beforehand, nothing is fetched; otherwise the file itself decides.
+    for (said, fetched) in [(serde_json::json!(40), 0), (serde_json::Value::Null, 1)] {
+        let fake = fake_page(20, said);
+        let (dir, c) = fake.open("page-gif-long", TransferOptions::default()).await;
+        let t = finish(&c, page_gif(&dir)).await;
+        assert_eq!((t.state, t.message.as_str()), (State::Failed, "GIFs can be up to 15 seconds."), "{t:?}");
+        assert_eq!((fake.downloads().len(), scratch(&dir), t.destination.exists()), (fetched, Vec::new(), false));
+    }
+}
+
+fn picture(dir: &Path, server: &Server, name: &str) -> BrowserDownload {
+    BrowserDownload { picture: true, ..request(dir, server, name, "gif") }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picture_is_kept_converted_or_refused_by_what_it_holds() {
+    let (dir, server, c) = served("picture", "1", None).await;
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=640x360:rate=5", "-t", "20", &at("long.gif")]);
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=640x360:rate=10", "-t", "2", "-c:v", "libwebp_anim", "-loop", "0", &at("moving.webp")]);
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=64x36:rate=10", "-t", "20", "-c:v", "libwebp_anim", &at("long.webp")]);
+    fs::copy(at("moving.webp"), at("odd.jpg")).unwrap();
+    silent(&dir, "short.mp4", "320x180", 10, 2);
+    fs::copy(at("short.mp4"), at("video.webp")).unwrap();
+    for name in ["still.png", "still.jpg", "still.webp", "still.gif"] {
+        ffmpeg(&["-i", &at("short.mp4"), "-frames:v", "1", &at(name)]);
+    }
+    // A phone's photo with its preview, or a second exposure, in the same file.
+    ffmpeg(&["-i", &at("short.mp4"), "-frames:v", "1", "-s", "64x36", &at("small.jpg")]);
+    for (name, second) in [("preview.jpg", "small.jpg"), ("twice.jpg", "still.jpg")] {
+        fs::write(at(name), [fs::read(at("still.jpg")).unwrap(), fs::read(at(second)).unwrap()].concat()).unwrap();
+    }
+    // Moving, but its picture data is damaged.
+    let mut broken = fs::read(at("short.mp4")).unwrap();
+    let from = broken.windows(4).position(|w| w == b"mdat").unwrap() + 4;
+    broken[from..].fill(0);
+    fs::write(at("broken.webp"), broken).unwrap();
+    fs::write(at("page.webp"), "<!doctype html><title>Sign in</title>").unwrap();
+
+    let kept = finish(&c, picture(&dir, &server, "long.gif")).await;
+    assert_eq!((kept.state, &kept.destination), (State::Completed, &dir.join("in").join("long.gif")), "{kept:?}");
+    assert_eq!(fs::read(&kept.destination).unwrap(), fs::read(at("long.gif")).unwrap());
+
+    for (name, width) in [("moving.webp", 480), ("odd.jpg", 480), ("video.webp", 320)] {
+        let t = finish(&c, picture(&dir, &server, name)).await;
+        assert_eq!(t.state, State::Completed, "{name}: {t:?}");
+        assert_eq!((codecs(&t.destination), loops(&t.destination)), (vec!["gif".to_string()], true), "{name}");
+        let made = frames(&t.destination);
+        assert!(made.0 == width && made.2.abs_diff(20) <= 1, "{name}: {made:?}");
+    }
+    let (still, other) = ("This picture doesn't move.", "This link isn't a picture Syphon can save as a GIF.");
+    for (name, message) in [("still.png", still), ("still.jpg", still), ("still.webp", still), ("still.gif", still), ("preview.jpg", still), ("twice.jpg", still), ("long.webp", "GIFs can be up to 15 seconds."), ("page.webp", other)] {
+        let t = finish(&c, picture(&dir, &server, name)).await;
+        assert_eq!((t.state, t.message.as_str(), t.destination.exists()), (State::Failed, message, false), "{name}: {t:?}");
+    }
+    let broken = finish(&c, picture(&dir, &server, "broken.webp")).await;
+    assert_eq!((broken.state, broken.destination.exists()), (State::Failed, false), "{broken:?}");
+    let gone = finish(&c, picture(&dir, &server, "gone.webp")).await;
+    assert_eq!((gone.state, gone.diagnostic.as_deref()), (State::Failed, Some("HTTP 404")), "{gone:?}");
+    assert_eq!(scratch(&dir), Vec::<PathBuf>::new());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picture_can_be_stopped_resumed_and_removed() {
+    let (dir, server, c) = served("picture-stop", "1", Some(Duration::from_millis(100))).await;
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10", "-t", "5", dir.join("big.gif").to_str().unwrap()]);
+    let id = c.accept(picture(&dir, &server, "big.gif")).unwrap().task_id;
+    let begun = |id| {
+        let c = c.clone();
+        async move {
+            while c.get(id).unwrap().received == 0 {
+                assert_ne!(c.get(id).unwrap().state, State::Failed, "{:?}", c.get(id));
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    };
+    begun(id).await;
+    c.pause(id, false).await;
+    let t = c.get(id).unwrap();
+    assert_eq!((t.state, t.restart_required), (State::Paused, false), "{t:?}");
+    c.resume(id).unwrap();
+    c.wait_idle(id).await;
+    let t = c.get(id).unwrap();
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    assert_eq!(fs::read(&t.destination).unwrap(), fs::read(dir.join("big.gif")).unwrap());
+
+    let id = c.accept(picture(&dir, &server, "big.gif")).unwrap().task_id;
+    begun(id).await;
+    c.pause(id, false).await;
+    c.remove(id, true).await.unwrap();
+    assert_eq!(scratch(&dir), Vec::<PathBuf>::new());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picture_sends_its_sign_in() {
+    let (dir, server, c) = served("picture-signed", "1", None).await;
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=64x36:rate=5", "-t", "1", dir.join("mine.gif").to_str().unwrap()]);
+    let plain = picture(&dir, &server, "mine.gif");
+    let cookie = Cookie { name: "session".into(), value: "topsecretvalue".into(), domain: "127.0.0.1".into(), path: "/".into(), secure: false, host_only: true, expires: None };
+    let context = RequestContext { url: plain.url.clone(), referrer: None, user_agent: None, cookies: vec![cookie] };
+    let t = finish(&c, BrowserDownload { context: Some(context), ..plain }).await;
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    let heads = server.heads.lock().unwrap();
+    assert!(!heads.is_empty() && heads.iter().all(|h| h.contains("cookie: session=topsecretvalue")), "{heads:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_direct_video_that_needs_its_sign_in_still_becomes_a_gif() {
+    let fake = fake_page(2, serde_json::Value::Null);
+    let (dir, c) = fake.open("gif-private", TransferOptions::default()).await;
+    // Refuses everyone who comes without the sign-in, as FFmpeg does.
+    let server = start(Behavior { status: Some(403), ..Behavior::new(1) }, 0).await;
+    let plain = request(&dir, &server, "private.mp4", "gif");
+    let context = RequestContext { url: plain.url.clone(), referrer: None, user_agent: None, cookies: Vec::new() };
+    let t = finish(&c, BrowserDownload { context: Some(context), ..plain }).await;
+    assert_eq!((t.state, codecs(&t.destination)), (State::Completed, vec!["gif".to_string()]), "{t:?}");
+    assert!(fake.downloads()[0].contains(&"--cookies".to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_gif_can_be_stopped_resumed_and_removed() {
+    let fake = fake_page(2, serde_json::json!(2));
+    let script = fs::read(fake.dir.join("fake.json")).unwrap();
+    let mut slow: serde_json::Value = serde_json::from_slice(&script).unwrap();
+    slow["download"]["sleep_ms"] = 60000.into();
+    let slow = slow.to_string();
+    fs::write(fake.dir.join("fake.json"), &slow).unwrap();
+    let (dir, c) = fake.open("page-gif-stop", TransferOptions::default()).await;
+    let id = c.accept(page_gif(&dir)).unwrap().task_id;
+    downloading(&c, id, "gif").await;
+    c.pause(id, false).await;
+    fs::write(fake.dir.join("fake.json"), &script).unwrap();
+    c.resume(id).unwrap();
+    c.wait_idle(id).await;
+    assert_eq!((c.get(id).unwrap().state, scratch(&dir)), (State::Completed, Vec::new()), "{:?}", c.get(id));
+    fs::write(fake.dir.join("fake.json"), &slow).unwrap();
+    let id = c.accept(page_gif(&dir)).unwrap().task_id;
+    downloading(&c, id, "gif").await;
+    c.pause(id, false).await;
+    c.remove(id, true).await.unwrap();
+    assert_eq!(scratch(&dir), Vec::<PathBuf>::new());
+}

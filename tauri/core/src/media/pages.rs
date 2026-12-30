@@ -361,6 +361,9 @@ fn clip_selector(selected: Option<&str>) -> Result<String, String> {
 }
 
 pub fn format_selector(selected: Option<&str>, output: &str) -> Result<String, String> {
+    if output == "gif" {
+        return Ok("bestvideo[vcodec!^=av01]/best[vcodec!^=?av01]".into());
+    }
     if output != "mp4" {
         return Ok("bestaudio/best".into());
     }
@@ -401,7 +404,7 @@ pub struct PageDownload<'a> {
 /// Where yt-dlp leaves the finished file.
 pub fn download_output(part: &Path, format: &str) -> PathBuf {
     let mut name = part.as_os_str().to_os_string();
-    name.push(format!(".yt.{format}"));
+    name.push(format!(".yt.{}", if format == "gif" { "mp4" } else { format }));
     PathBuf::from(name)
 }
 
@@ -438,7 +441,11 @@ pub fn download_args(page: &PageDownload) -> Result<Vec<String>, String> {
         args.extend(["--force-keyframes-at-cuts", "--downloader-args"].map(String::from));
         args.push(format!("ffmpeg_o:{} -progress pipe:1 -nostats", CLIP_ENCODING.join(" ")));
     }
-    if format == "mp4" {
+    if format == "gif" {
+        // yt-dlp cannot make a GIF, so a video about as large as one is fetched to make it from.
+        args.extend(["--format-sort", "res:480,vcodec:h264"].map(String::from));
+    }
+    if matches!(format, "mp4" | "gif") {
         args.extend(["--merge-output-format", "mp4", "--remux-video", "mp4"].map(String::from));
     } else {
         args.extend(["--extract-audio", "--audio-format", format].map(String::from));
