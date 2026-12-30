@@ -12,8 +12,9 @@ On 0.2.0-beta.2 or later, you don't need to download anything: Syphon offers thi
 
 - **Syphon works with Opera.** Setup and Help have an **Opera** tab beside Chrome and Edge, with the steps for adding the extension by hand.
 - **Ready for the Opera add-ons store.** The store gives its copy of the extension a different ID, and this is the first version that accepts it. The extension isn't in that store yet.
+- **YouTube qualities show on the first visit.** When you clicked through to a video, or from one video to the next, the **Syphon this** panel could say it couldn't list the qualities until you refreshed the page.
 
-The extension is still 0.12.0, so if you have that version there is nothing to update in your browser.
+The YouTube fix needs extension 0.12.1: see **Browser extension** below.
 
 <details>
 <summary><b>Install</b></summary>
@@ -28,9 +29,9 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 <details>
 <summary><b>Browser extension</b></summary>
 
-- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.9.0 until Microsoft approves 0.12.0, which is in review, so GIFs, the Clip tab and the Shorts fix arrive there later. To have them now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
+- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.9.0 until Microsoft approves a newer one. Version 0.12.0, with GIFs, the Clip tab and the Shorts fix, is in review; the YouTube fix above comes after it. To have them now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
 - **Chrome or Opera:** open `chrome://extensions` or `opera://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.7.zip`.
-- **Already loaded by hand:** setup replaces the files in Syphon's install folder. Choose **Reload** on Syphon this in the browser's extensions page, or restart the browser. It should then show "Version 0.12.0".
+- **Already loaded by hand:** setup replaces the files in Syphon's install folder. Choose **Reload** on Syphon this in the browser's extensions page, or restart the browser. It should then show "Version 0.12.1".
 
 </details>
 

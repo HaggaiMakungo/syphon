@@ -2,7 +2,7 @@ import { resolveVideoTitle } from './video-title.js';
 import { LINKS_MENU, AUDIO_MENU, GIF_MENU, openPageLinks, audioRequest, gifRequest } from './page-actions.js';
 import { handleConnectionInstall } from './connection.js';
 import { createPlayerMetadata } from './player-metadata.js';
-import { HOST, MENU, downloadRequest, handoff, supportedLink, validReply } from "./handoff.js";
+import { HOST, MENU, downloadRequest, handoff, pageAddress, supportedLink, validReply } from "./handoff.js";
 import { createCapture } from "./capture.js";
 import { syncDetection, VIDEO_PERMISSION } from "./detection.js";
 import { createMediaNetwork } from "./media-network.js";
@@ -57,7 +57,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const {detectVideos}=await chrome.storage.local.get('detectVideos');if(!detectVideos||!await chrome.permissions.contains(VIDEO_PERMISSION))return {players:[]};
       const now=Date.now();for(const [key,value]of playerCatalogs)if(now-value.time>15000)playerCatalogs.delete(key);
       while(playerCatalogs.size>128)playerCatalogs.delete(playerCatalogs.keys().next().value);
-      const rows=Array.isArray(message.players)?message.players.slice(0,60).filter(p=>typeof p.id==='string'&&p.id.length<100).map(p=>({id:p.id,title:String(p.title||'Video').slice(0,300),duration:Number.isFinite(p.duration)&&p.duration>0?p.duration:null,sourceUrls:Array.isArray(p.sourceUrls)?p.sourceUrls.filter(supportedLink).slice(0,12):[],isMain:!!p.isMain,score:Number.isFinite(p.score)?Math.max(0,Math.min(100000000,p.score)):0,pageUrl:sender.url,frameId:sender.frameId||0})):[];
+      const rows=Array.isArray(message.players)?message.players.slice(0,60).filter(p=>typeof p.id==='string'&&p.id.length<100).map(p=>({id:p.id,title:String(p.title||'Video').slice(0,300),duration:Number.isFinite(p.duration)&&p.duration>0?p.duration:null,sourceUrls:Array.isArray(p.sourceUrls)?p.sourceUrls.filter(supportedLink).slice(0,12):[],isMain:!!p.isMain,score:Number.isFinite(p.score)?Math.max(0,Math.min(100000000,p.score)):0,pageUrl:pageAddress(sender),frameId:sender.frameId||0})):[];
       playerCatalogs.set(sender.tab.id+':'+(sender.frameId||0),{tab:sender.tab.id,topUrl:sender.tab.url,time:now,documentId:sender.documentId,rows});
       const owner=automaticOwners.get(sender.tab.id);if(owner&&owner.frame===(sender.frameId||0)){const main=rows.find(r=>r.isMain);if(main){owner.time=now;owner.score=main.score;}else automaticOwners.delete(sender.tab.id);}
       return {ok:true};
@@ -145,7 +145,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (async () => {
       const { detectVideos } = await chrome.storage.local.get("detectVideos");
       if (!detectVideos) return { message: "Video detection is switched off." };
-      return await handoff(chrome, downloadRequest(message.url, undefined, { ...message, sourcePage: sender.url }));
+      return await handoff(chrome, downloadRequest(message.url, undefined, { ...message, sourcePage: pageAddress(sender) }));
     })().then(respond, () => respond({ message: "This source could not be sent to Syphon. Use a direct HTTP or HTTPS file." }));
     return true;
   }
@@ -159,7 +159,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         (source.documentId ? source.documentId === sender.documentId : source.documentUrl === sender.url)) };
       if (!supportedLink(message.url)) return { message: "A direct HTTP/HTTPS source is required." };
       let request;
-      try { request = await withBrowserContext(chrome, { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url, sourcePage: sender.url }); }
+      try { request = await withBrowserContext(chrome, { version: 1, action: "media-inspect", requestId: crypto.randomUUID(), url: message.url, sourcePage: pageAddress(sender) }); }
       catch (error) { return { message: error.message }; }
       const reply = await chrome.runtime.sendNativeMessage(HOST, request);
       return validReply(reply, request) ? reply : { message: "Invalid media inspection reply." };

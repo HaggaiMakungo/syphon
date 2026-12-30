@@ -1,3 +1,5 @@
+import { pageAddress } from './handoff.js';
+
 // Runs in the page world. Return only bounded metadata, never player code, cookies or media URLs.
 export function readYoutubePlayer() {
   // A page can hold a watch player and a Shorts player: use the one showing this page's video.
@@ -52,12 +54,21 @@ export function sanitizePlayer(raw, id) {
     message: 'Player qualities found. Availability is checked when downloading.' };
 }
 
-export function createPlayerMetadata(api) {
+export function createPlayerMetadata(api, { patience = 6000, interval = 250 } = {}) {
   const pending = new Map();
+  // Between two videos YouTube's player still holds the last one, so ask until it has this one.
+  async function readPlayer(target, id) {
+    for (const giveUp = Date.now() + patience;;) {
+      const result = await api.scripting.executeScript({ target, world: 'MAIN', func: readYoutubePlayer });
+      const raw = result?.[0]?.result;
+      if (raw?.videoId === id || Date.now() >= giveUp) return raw;
+      await new Promise(resolve => setTimeout(resolve, interval));
+    }
+  }
   return async (url, sender, freshCaptions = false) => {
     const id = youtubeKey(url);
     // Only inspect the requesting YouTube frame, never an arbitrary tab supplied by the page.
-    if (!id || youtubeKey(sender.url) !== id || !Number.isInteger(sender.tab?.id)) return null;
+    if (!id || youtubeKey(pageAddress(sender)) !== id || !Number.isInteger(sender.tab?.id)) return null;
     const key = `${sender.tab.id}:${sender.frameId || 0}:${id}:${freshCaptions}`;
     if (pending.has(key)) return pending.get(key);
     const work = (async () => {
@@ -66,8 +77,7 @@ export function createPlayerMetadata(api) {
       const saved = cache[id];
       const cached = saved?.expires > Date.now() ? saved.media : null;
       const read = (async () => {
-        const result = await api.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, world: 'MAIN', func: readYoutubePlayer });
-        const media = sanitizePlayer(result?.[0]?.result, id);
+        const media = sanitizePlayer(await readPlayer({ tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, id), id);
         if (media && store) {
           // Cache only qualities/title. Caption URLs can expire and stay in this page's memory.
           const latest = (await store.get('playerQualities')).playerQualities || {};

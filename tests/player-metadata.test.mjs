@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {sanitizePlayer,createPlayerMetadata,readYoutubePlayer,youtubeKey} from '../extensions/syphon/player-metadata.js';
-import {downloadRequest} from '../extensions/syphon/handoff.js';
+import {downloadRequest,pageAddress} from '../extensions/syphon/handoff.js';
 const id='YE7VzlLtp-4',url=`https://www.youtube.com/watch?v=${id}`;
 const raw=()=>({videoId:id,title:'Fixture',duration:60,playable:true,formats:[
  {id:'137',height:1080,width:1920,qualityLabel:'1080p',codec:'video/mp4; codecs="avc1.640028"',size:1000,bitrate:2000},
@@ -36,4 +36,37 @@ test('YouTube closed captions include auto-generated labels without changing pla
  const previousDocument=globalThis.document,previousResponse=globalThis.ytInitialPlayerResponse;
  try {globalThis.document={querySelector:()=>null};globalThis.ytInitialPlayerResponse={videoDetails:{videoId:id},playabilityStatus:{status:'OK'},streamingData:{formats:[{itag:18,height:360,width:640,audioQuality:'AUDIO_QUALITY_MEDIUM'}]},captions:{playerCaptionsTracklistRenderer:{captionTracks:[{baseUrl:'https://www.youtube.com/api/timedtext?v='+id,languageCode:'en',kind:'asr',name:{runs:[{text:'English'}]}}]}}};const raw=readYoutubePlayer();assert.equal(raw.subtitles[0].label,'English (auto-generated)');assert.equal(sanitizePlayer(raw,id).subtitles.length,1);globalThis.ytInitialPlayerResponse.captions.playerCaptionsTracklistRenderer.captionTracks[0].name={simpleText:'English (auto-generated)'};assert.equal(readYoutubePlayer().subtitles[0].label,'English (auto-generated)');}
  finally{globalThis.document=previousDocument;globalThis.ytInitialPlayerResponse=previousResponse;}
+});
+
+// YouTube changes page without loading a new one, and the browser keeps reporting the page it first loaded.
+const started='https://www.youtube.com/results?search_query=fixture';
+test('qualities are found after clicking through to a video without a page load',async()=>{
+ const api={storage:{session:{get:async()=>({}),set:async()=>{}}},scripting:{executeScript:async()=>[{result:raw()}]}};
+ const media=await createPlayerMetadata(api)(url,{url:started,tab:{id:1,url},frameId:0},true);
+ assert.equal(media?.qualities.length,2);
+ assert.equal(await createPlayerMetadata(api)(url,{url:started,tab:{id:1,url},frameId:3},true),null);
+});
+test('the page address follows the tab only for its own main page',()=>{
+ assert.equal(pageAddress({url:started,tab:{url},frameId:0}),url);
+ assert.equal(pageAddress({url:started,tab:{url},frameId:3}),started);
+ assert.equal(pageAddress({url:started,tab:{url:'https://other.test/'},frameId:0}),started);
+ assert.equal(pageAddress({url:started,tab:{},frameId:0}),started);
+});
+
+// Going from one video to the next, the player answers with the last one for a moment.
+const playerApi=answers=>{let calls=0;return {calls:()=>calls,storage:{session:{get:async()=>({}),set:async()=>{}}},scripting:{executeScript:async()=>[{result:answers[Math.min(calls++,answers.length-1)]}]}};};
+const quick={patience:200,interval:5},viewer={url,tab:{id:1,url}};
+test('the next video is found while the player still has the last one',async()=>{
+ const api=playerApi([{...raw(),videoId:'aqz-KE-bpKQ'},null,raw()]);
+ const media=await createPlayerMetadata(api,quick)(url,viewer,true);
+ assert.equal(media?.qualities.length,2);assert.equal(api.calls(),3);
+});
+test('a video the player refuses is reported at once, without waiting',async()=>{
+ const api=playerApi([{...raw(),playable:false}]);
+ assert.equal(await createPlayerMetadata(api,quick)(url,viewer,true),null);assert.equal(api.calls(),1);
+});
+test('a player that never gets the video stops being asked',async()=>{
+ const api=playerApi([{...raw(),videoId:'aqz-KE-bpKQ'}]);
+ assert.equal(await createPlayerMetadata(api,quick)(url,viewer,true),null);
+ const asked=api.calls();assert(asked>1);await new Promise(r=>setTimeout(r,40));assert.equal(api.calls(),asked);
 });

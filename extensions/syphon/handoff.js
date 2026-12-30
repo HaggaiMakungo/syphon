@@ -10,6 +10,15 @@ export function supportedLink(value) {
   } catch { return false; }
 }
 
+/** The sender's page now. `sender.url` keeps the first page loaded when a site changes page without loading, as YouTube does. */
+export function pageAddress(sender) {
+  try {
+    const current = sender.tab.url;
+    if (!sender.frameId && supportedLink(current) && new URL(current).origin === new URL(sender.url).origin) return current;
+  } catch { /* A tab without an address keeps the sender's own. */ }
+  return sender.url;
+}
+
 // How apps without an action refuse it: which check comes first depends on what the request carries.
 const ACTION_UNKNOWN = new Set(["Unsupported Syphon browser request.", "Invalid original download page.", "Invalid download options.",
   "Invalid video inspection reference.", "Browser sign-in is supported for downloads and media inspection."]);
