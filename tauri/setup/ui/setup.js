@@ -47,7 +47,7 @@ const taskStep = () => percent < 88 ? 0 : percent < 95 ? 1 : percent < 100 ? 2 :
 
 const VIEWS = {
   welcome: () => [
-    `<h3>Welcome to Syphon</h3><p>Set up your download workspace.</p><div class="facts"><div class="fact"><i></i>Installs to your user folder, no administrator needed</div><div class="fact"><i></i>Adds the browser connection for Chrome and Edge</div><div class="fact"><i></i>Your downloads stay in your own folders</div></div>`,
+    `<h3>Welcome to Syphon</h3><p>Set up your download workspace.</p><div class="facts"><div class="fact"><i></i>Installs to your user folder, no administrator needed</div><div class="fact"><i></i>Adds the browser connection for Chrome, Edge and Opera</div><div class="fact"><i></i>Your downloads stay in your own folders</div></div>`,
     button('Cancel', 'close', 'ghost') + gap + main('Continue', 'location')],
 
   location() {
@@ -66,7 +66,7 @@ const VIEWS = {
     button('Cancel', 'cancel', 'ghost', all || taskStep() > 0 || doing === CANCELLING) + gap + main('Installing…', '', true)],
 
   browser: () => [
-    `<h3>Connect your browser</h3>${banner('warn small', GLOBE, 'Chrome and Edge', 'Enabling integration registers the Syphon desktop connection. You can install the browser extension separately or skip integration for now.')}<div class="stack"><button type="button" class="opt pri" data-do="connect"><span class="ic">${GLOBE}</span><b>Enable desktop integration now</b></button><button type="button" class="opt" data-do="guide"><span class="ic">${BOOK}</span><b>Review browser instructions</b></button></div>${failure()}`,
+    `<h3>Connect your browser</h3>${banner('warn small', GLOBE, 'Chrome, Edge and Opera', 'Enabling integration registers the Syphon desktop connection. You can install the browser extension separately or skip integration for now.')}<div class="stack"><button type="button" class="opt pri" data-do="connect"><span class="ic">${GLOBE}</span><b>Enable desktop integration now</b></button><button type="button" class="opt" data-do="guide"><span class="ic">${BOOK}</span><b>Review browser instructions</b></button></div>${failure()}`,
     button('Skip integration for now', 'finish', 'ghost', busy) + gap + main('Connect browser', 'connect', busy)],
 
   finish: () => [
@@ -94,7 +94,7 @@ const VIEWS = {
     button('Close Setup', 'close', 'ghost') + gap + main('Continue setup', 'carry-on')],
 
   uninstall: () => [
-    `<h3>Uninstall Syphon?</h3><div class="two"><div class="col"><div class="lbl">WHAT GETS REMOVED</div><p>Syphon, bundled media tools, shortcuts, and its browser connection.</p></div><div class="col"><div class="lbl">WHAT STAYS</div><p>Downloaded files, history, and personal settings. Remove the browser extension separately in Chrome or Edge.</p></div></div><div class="lbl aside">INSTALLATION</div><div class="path">${target.version ? `Syphon ${safe(target.version)}` : 'Version unavailable'}\n${safe(target.root)}</div>${failure()}`,
+    `<h3>Uninstall Syphon?</h3><div class="two"><div class="col"><div class="lbl">WHAT GETS REMOVED</div><p>Syphon, bundled media tools, shortcuts, and its browser connection.</p></div><div class="col"><div class="lbl">WHAT STAYS</div><p>Downloaded files, history, and personal settings. Remove the browser extension separately in your browser.</p></div></div><div class="lbl aside">INSTALLATION</div><div class="path">${target.version ? `Syphon ${safe(target.version)}` : 'Version unavailable'}\n${safe(target.root)}</div>${failure()}`,
     button('Cancel', 'keep', 'ghost', busy) + gap + button(problem && !RUNNING.test(problem) && problem !== WAITING && problem !== CLOSED ? 'Retry removal' : 'Uninstall Syphon', 'remove', 'dng', busy)],
 
   removing: () => [
@@ -106,17 +106,17 @@ const VIEWS = {
     gap + main('Close Setup', 'close')],
 
   guide: () => [
-    `<div class="card"><div class="what"><div><b>Set up browser integration</b><span>${browser} setup</span></div><div class="seg" role="group" aria-label="Browser">${['Chrome', 'Edge'].map(b => `<button type="button" aria-pressed="${b === browser}" data-browser="${b}">${b}</button>`).join('')}</div></div></div>
+    `<div class="card"><div class="what"><div><b>Set up browser integration</b><span>${browser} setup</span></div><div class="seg" role="group" aria-label="Browser">${['Chrome', 'Edge', 'Opera'].map(b => `<button type="button" aria-pressed="${b === browser}" data-browser="${b}">${b}</button>`).join('')}</div></div></div>
      ${browser === 'Edge' ? `<div class="card"><div class="stp"><span class="num">1</span><div>Open Syphon this in the Edge Add-ons store.<br>${button('Open store page', 'open-store')}</div></div>
      <div class="stp"><span class="num">2</span><div>Choose Get, then Add extension. If you loaded it by hand before, remove that copy.</div></div>
      <div class="stp"><span class="num">3</span><div>Open the Syphon extension and click Check connection.</div></div></div>`
-    : `<div class="card"><div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="field2"><input readonly value="${EXTENSIONS_PAGE}" aria-label="Extensions page">${button('Copy address', 'copy-address')}</div></div></div>
+    : `<div class="card"><div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="field2"><input readonly value="${extensionsPage()}" aria-label="Extensions page">${button('Copy address', 'copy-address')}</div></div></div>
      <div class="stp"><span class="num">2</span><div>Turn on Developer mode.</div></div>
      <div class="stp"><span class="num">3</span><div>Choose Load unpacked and select the Syphon extension folder below.<div class="field2"><input readonly value="${safe(extensionFolder())}" aria-label="Extension folder"></div>${button('Open folder', 'open-extension')}${button('Copy folder path', 'copy-extension')}</div></div>
      <div class="stp"><span class="num">4</span><div>Open the Syphon extension and click Check connection.</div></div></div>`}`,
     `<span class="note" role="status">${safe(said)}</span>` + gap + main('Back to Setup', 'guide-done')],
 };
-const EXTENSIONS_PAGE = 'chrome://extensions';
+const extensionsPage = () => `${browser.toLowerCase()}://extensions`;
 const extensionFolder = () => `${folder}\\extensions`;
 
 /** Makes a part of the page match its new text while keeping what has not changed, so ticks and messages can move. */
@@ -289,7 +289,7 @@ const ACTS = {
     try { await invoke('close_syphon'); problem = CLOSED; } catch (error) { problem = String(error); }
     busy = false; draw();
   },
-  'copy-address': () => copy(EXTENSIONS_PAGE, 'Extensions page address copied.'),
+  'copy-address': () => copy(extensionsPage(), 'Extensions page address copied.'),
   'copy-extension': () => copy(extensionFolder(), 'Extension folder path copied.'),
   'open-store': () => invoke('open_store').then(() => say('Opened the store page in Edge.'), error => say(String(error))),
   'open-extension': () => invoke('open_extension', { folder }).then(() => say('Opened extension folder.'), error => say(String(error))),

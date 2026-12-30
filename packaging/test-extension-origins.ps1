@@ -34,7 +34,13 @@ try {
 
     # The tracked file holds no ID or a valid one.
     $tracked = [IO.File]::ReadAllText((Join-Path $repoRoot 'extensions\store-ids.json')) | ConvertFrom-Json
-    Check 'store-ids.json has no edge ID or a valid one' ($tracked.edge -cmatch '^([a-p]{32})?$')
+    foreach ($name in @('edge', 'opera')) { Check "store-ids.json has no $name ID or a valid one" ("$($tracked.$name)" -cmatch '^([a-p]{32})?$') }
+    # Every ID in the tracked file is let in, and nothing else is.
+    $names = @($tracked.PSObject.Properties.Name)
+    $listed = @(Get-SyphonAllowedOrigins -RepoRoot $repoRoot | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim('"') })
+    $wanted = @($unpacked) + @($names | ForEach-Object { $tracked.$_ } | Where-Object { $_ } | ForEach-Object { "chrome-extension://$_/" })
+    Check 'the tracked file has the edge and opera stores' (($names -join ',') -ceq 'edge,opera')
+    Check 'the installer lets in the hand-loaded copy and every tracked store copy' (($listed -join ' ') -ceq ($wanted -join ' '))
 
     # Empty: the files come out exactly as the installer wrote them before.
     [IO.File]::WriteAllText($ids, '{ "edge": "" }')
@@ -54,13 +60,21 @@ try {
         Check "both origins listed in $(($json | ConvertFrom-Json).PSObject.Properties.Name[0])" (($list.Count -eq 2) -and ($list[0] -ceq $unpacked) -and ($list[1] -ceq "chrome-extension://$madeUp/"))
     }
 
-    # A malformed ID stops the build.
-    foreach ($bad in @('abc', ($madeUp + 'a'), ($madeUp.Substring(1) + 'q'), $madeUp.ToUpper(), "$madeUp/")) {
-        [IO.File]::WriteAllText($ids, "{ `"edge`": `"$bad`" }")
+    # Both stores: all three origins, in order.
+    $other = 'ponmlkjihgfedcbaponmlkjihgfedcba'
+    [IO.File]::WriteAllText($ids, "{ `"edge`": `"$madeUp`", `"opera`": `"$other`" }")
+    $value = Get-SyphonAllowedOrigins -RepoRoot $repoRoot -StoreIds $ids
+    foreach ($json in @(Render $hooks @{ SYPHON_ALLOWED_ORIGINS = $value })) {
+        Check "all three origins listed in $(($json | ConvertFrom-Json).PSObject.Properties.Name[0])" (((Origins $json) -join ' ') -ceq "$unpacked chrome-extension://$madeUp/ chrome-extension://$other/")
+    }
+
+    # A malformed ID stops the build, whichever store it is for.
+    foreach ($store in @('edge', 'opera')) { foreach ($bad in @('abc', ($madeUp + 'a'), ($madeUp.Substring(1) + 'q'), $madeUp.ToUpper(), "$madeUp/")) {
+        [IO.File]::WriteAllText($ids, "{ `"$store`": `"$bad`" }")
         $threw = $false
         try { Get-SyphonAllowedOrigins -RepoRoot $repoRoot -StoreIds $ids | Out-Null } catch { $threw = $true }
-        Check "refuses the ID '$bad'" $threw
-    }
+        Check "refuses the $store ID '$bad'" $threw
+    } }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

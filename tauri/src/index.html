@@ -1411,13 +1411,13 @@ function pages() {
       ${set('<span data-v="version">Version</span>', '<span data-v="update"></span>', '<button type="button" class="btn" data-s="check">Check for updates now</button>')}
     </div>
     <div class="sec">Browser integration</div><div class="card-s">
-      <div class="set"><div class="what"><b>Browser integration</b><span>The Syphon extension for Chrome or Edge captures downloads and video links.</span><span class="status" data-v="status"></span></div></div>
+      <div class="set"><div class="what"><b>Browser integration</b><span>The Syphon extension for Chrome, Edge or Opera captures downloads and video links.</span><span class="status" data-v="status"></span></div></div>
     </div></div><div class="toast" role="status"></div>`;
   const TIPS = [['Add a download', 'Paste a link into the bar and press Add, or press Ctrl+N to go straight to it. Files and supported video, music and playlist links all work.'],
     ['Manage transfers', 'Pause, resume or remove a download with the buttons on its row.'],
     ['Tidy up', 'The button beside search clears finished and failed entries from the list. Downloaded files stay where they are.']];
   const BROWSER = [['Open browser setup', 'Use the button below and choose your browser.'],
-    ['Add the extension', 'In Edge, get Syphon this from the Edge Add-ons store. In Chrome, load it from the Syphon extension folder.'],
+    ['Add the extension', 'In Edge, get Syphon this from the Edge Add-ons store. In Chrome or Opera, load it from the Syphon extension folder.'],
     ['Check the connection', 'Open the Syphon extension and click Check connection.']];
   const GUIDES = [['browser', 'Browser integration', BROWSER], ['add', 'Adding a download', TIPS]];
   const thread = steps => `<div class="thread">${steps.map(([t, d], i) => `<div class="step"><span class="num">${i + 1}</span><div class="hcard"><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>`;

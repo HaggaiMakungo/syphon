@@ -22,13 +22,13 @@
   <header data-tauri-drag-region><img src="brand/ribbon.png" alt=""><h1 data-tauri-drag-region>Connect your browser</h1><button type="button" class="x" data-c="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
   <div class="well"><div class="scroll">
     <div class="card"><div class="pair"><div class="what"><b>Set up browser integration</b><span data-c="sub">Chrome setup</span></div>
-      <span class="seg" role="group" aria-label="Browser"><button type="button" aria-pressed="true" data-c="Chrome">Chrome</button><button type="button" aria-pressed="false" data-c="Edge">Edge</button></span></div></div>
+      <span class="seg" role="group" aria-label="Browser"><button type="button" aria-pressed="true" data-c="Chrome">Chrome</button><button type="button" aria-pressed="false" data-c="Edge">Edge</button><button type="button" aria-pressed="false" data-c="Opera">Opera</button></span></div></div>
     <div class="card steps" data-for="Edge" hidden>
       <div class="stp"><span class="num">1</span><div>Open Syphon this in the Edge Add-ons store.<div class="subrow"><button type="button" class="btn" data-c="store">Open store page</button></div></div></div>
       <div class="stp"><span class="num">2</span><div>Choose Get, then Add extension. If you loaded it by hand before, remove that copy.</div></div>
       <div class="stp"><span class="num">3</span><div>Open the Syphon extension and click Check connection.</div></div>
     </div>
-    <div class="card steps" data-for="Chrome">
+    <div class="card steps" data-for="Chrome Opera">
       <div class="stp"><span class="num">1</span><div>Open the extensions page.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="addr" aria-label="Extensions page" value="chrome://extensions"></div><button type="button" class="btn" data-c="copy-addr">Copy address</button></div></div></div>
       <div class="stp"><span class="num">2</span><div>Turn on Developer mode.</div></div>
       <div class="stp"><span class="num">3</span><div>Choose Load unpacked and select the Syphon extension folder below.<div class="subrow"><div class="field ro"><input type="text" readonly data-c="folder" aria-label="Extension folder"></div></div>
@@ -62,9 +62,10 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button'), k = b?.dataset.c;
     if (!k) return;
-    if (k === 'Chrome' || k === 'Edge') {
+    if (['Chrome', 'Edge', 'Opera'].includes(k)) {
       document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-      document.querySelectorAll('.steps').forEach(x => x.hidden = x.dataset.for !== k);
+      document.querySelectorAll('.steps').forEach(x => x.hidden = !x.dataset.for.split(' ').includes(k));
+      if (k !== 'Edge') part('addr').value = `${k.toLowerCase()}://extensions`;
       part('sub').textContent = `${k} setup`; return note('');
     }
     if (k === 'copy-addr') return copy(part('addr').value, 'Extensions page address copied.');

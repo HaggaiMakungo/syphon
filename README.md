@@ -4,7 +4,7 @@
 
 **A free download manager for Windows.** Get the file, the video or the whole playlist.
 
-Paste a link, or send it from Chrome or Edge. Syphon downloads it, sorts it into the right folder and keeps going if your connection drops.
+Paste a link, or send it from Chrome, Edge or Opera. Syphon downloads it, sorts it into the right folder and keeps going if your connection drops.
 
 **[Download Syphon](https://haggaimakungo.github.io/syphon/)** · [Release notes for 0.2.0-beta.3](https://github.com/HaggaiMakungo/syphon/releases/tag/v0.2.0-beta.3) · Windows 10 and 11, x64
 
@@ -40,7 +40,7 @@ Windows may show a SmartScreen warning, because the installer is self-signed for
 1. **Run the installer.** It installs for your account, so you don't need administrator approval. If Beta 20 is installed, Syphon copies its downloads list and settings the first time it starts, and setup can remove the old version.
 2. **Add the browser extension.** Setup and Syphon's Help both walk you through it.
    - **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the Edge Add-ons store.
-   - **Chrome:** open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions` folder in Syphon's install folder.
+   - **Chrome or Opera:** open `chrome://extensions` or `opera://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions` folder in Syphon's install folder.
 3. **Send it something.** Click **Syphon this** on a page with a video or a file, or paste a link into Syphon.
 
 The installer includes FFmpeg, FFprobe and yt-dlp, so you don't need to install them. If WebView2 is missing, setup downloads it, so it needs an internet connection.
@@ -83,7 +83,7 @@ The older C# app is still in `src/`, and [CONTRIBUTING.md](CONTRIBUTING.md) stil
 | `tauri/src` | The app's windows, in HTML |
 | `tauri/host` | The native host that connects the browser extension |
 | `tauri/setup` | The installer and uninstaller |
-| `extensions/syphon` | The Chrome and Edge extension |
+| `extensions/syphon` | The Chrome, Edge and Opera extension |
 | `packaging` | Pinned build inputs and installer assembly |
 | `src`, `tests` | The older C# app (Beta 20) and its tests |
 

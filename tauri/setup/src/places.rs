@@ -168,7 +168,7 @@ impl Places {
         HOSTS.iter().all(|(_, key)| self.hives().iter().find_map(|(_, hive)| Self::host(hive, key)).is_some_and(|p| same(&p, &file)))
     }
 
-    /// Tells Chrome and Edge where the desktop connection is.
+    /// Tells Chrome and Edge where the desktop connection is. Opera reads Chrome's entry.
     pub fn connect(&self, root: &Path, machine: bool) -> io::Result<()> {
         let file = manifest(root);
         if !file.is_file() {
