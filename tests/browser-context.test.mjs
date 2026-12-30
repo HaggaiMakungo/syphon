@@ -31,3 +31,16 @@ test('one cookie Syphon cannot carry is left out instead of failing the request'
  assert.deepEqual(wire.context.cookies.map(c=>c.name),['auth_token','personalization_id','g_state']);
  assert.equal(wire.context.cookies[1].value,'"v1_VNPIYj3NYEjXWY4lhMbIcA=="');
 });
+test('a page address too long for Syphon is shortened to its site',async()=>{
+  // The app's helper refuses the whole request when the address is over 2,048 characters.
+  const page=length=>'https://site.test/'.padEnd(length,'p');
+  const sent=async sourcePage=>(await withBrowserContext(api(),downloadRequest('https://site.test/file',undefined,{sourcePage}))).context.referrer;
+  assert.equal(await sent(page(2048)),page(2048));
+  assert.equal(await sent(page(2049)),'https://site.test/');
+});
+test('a cookie path too long for Syphon is left out instead of failing the request',async()=>{
+  const mock=api(),cookie=path=>({name:'a',value:'b',domain:'site.test',path,secure:true,hostOnly:true});
+  mock.cookies.getAll=async()=>[cookie('/'),cookie('/'.padEnd(2048,'p')),cookie('/'.padEnd(2049,'p'))];
+  const sent=await withBrowserContext(mock,downloadRequest('https://site.test/file'));
+  assert.deepEqual(sent.context.cookies.map(c=>c.path.length),[1,2048]);
+});

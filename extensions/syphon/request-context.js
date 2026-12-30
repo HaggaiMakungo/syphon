@@ -2,7 +2,7 @@ export const SIGNIN_PERMISSION = { permissions: ["cookies"], origins: ["http://*
 
 // What the Syphon app accepts in a cookie. One it would refuse is left out, because it refuses the whole request.
 const carries = c => /^[\w!#$%&'*+\-.^`|~]{1,256}$/.test(c.name) && /^[ -:<-~]*$/.test(c.value) &&
-  /^\/[^\x00-\x1f\x7f]*$/.test(c.path) && /^[a-z\d.:-]{1,253}$/i.test(c.domain);
+  /^\/[^\x00-\x1f\x7f]{0,2047}$/.test(c.path) && /^[a-z\d.:-]{1,253}$/i.test(c.domain);
 
 // Read only cookies matching this user-initiated file URL, immediately before handoff.
 // The result must never be written to extension storage.
@@ -24,7 +24,9 @@ export async function withBrowserContext(api, request) {
     try {
       const page = new URL(clean.sourcePage), target = new URL(clean.url);
       if (["http:","https:"].includes(page.protocol) && !page.username && !page.password && !(page.protocol === "https:" && target.protocol === "http:")) {
-        page.hash = ""; referrer = page.origin === target.origin ? page.href : page.origin + "/";
+        page.hash = "";
+        // Like browsers, send only the site when the address is too long. Syphon refuses one over 2048 characters.
+        referrer = page.origin === target.origin && page.href.length <= 2048 ? page.href : page.origin + "/";
       }
     } catch {}
   }
