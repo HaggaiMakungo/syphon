@@ -29,7 +29,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 <details>
 <summary><b>Browser extension</b></summary>
 
-- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.9.0 until Microsoft approves a newer one. Version 0.12.0, with GIFs, the Clip tab and the Shorts fix, is in review; the YouTube fix above comes after it. To have them now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
+- **Edge:** get [Syphon this](https://microsoftedge.microsoft.com/addons/detail/syphon-this/nfehkbmdcmpjcjmmbdcebbkjbaegflgm) from the store. The store has version 0.12.0, with GIFs and the Clip tab. The YouTube fix above arrives there once Microsoft approves version 0.12.1. To have it now, load the extension by hand as for Chrome, and remove the store copy so you don't have two.
 - **Chrome or Opera:** open `chrome://extensions` or `opera://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extensions` folder inside Syphon's install folder. The same extension is attached here as `Syphon-Extension-for-0.2.0-beta.7.zip`.
 - **Already loaded by hand:** setup replaces the files in Syphon's install folder. Choose **Reload** on Syphon this in the browser's extensions page, or restart the browser. It should then show "Version 0.12.1".
 
