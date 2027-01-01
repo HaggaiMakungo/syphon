@@ -203,7 +203,7 @@ fn a_clip_seeks_first_and_encodes_only_its_part() {
     let url = Url::parse("https://a.example/v.mp4").unwrap();
     let args = |clip| convert_args(&Conversion { format: "mp4".into(), video_stream: Some(0), audio_stream: Some(1), clip }, &url, Path::new("p")).unwrap().join(" ");
     let cut = args(Some(syphon_coordinator::Clip { start: 21.5, end: 51.6 }));
-    assert!(cut.contains(" -ss 21.5 -t 30.100 -i https://a.example/v.mp4 -map 0:0 -map 0:1 -sn -dn -c:v libx264 "), "{cut}");
+    assert!(cut.contains(" -ss 21.5 -t 30.100 -i https://a.example/v.mp4 -map 0:0 -map 0:1 -sn -dn -c:v libx264 -threads 6 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k "), "{cut}");
     assert!(cut.ends_with(" -movflags +faststart -f mp4 p") && !cut.contains("copy"), "{cut}");
     let whole = args(None);
     assert!(whole.contains(" -sn -dn -c copy -movflags") && !whole.contains("-ss"), "{whole}");

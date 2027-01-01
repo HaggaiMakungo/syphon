@@ -375,9 +375,10 @@ pub fn format_selector(selected: Option<&str>, output: &str) -> Result<String, S
     }
 }
 
-/// How a clip is encoded: quick, near the source's quality, and playable everywhere.
+/// How a clip is encoded: quick, playable everywhere, and about as large as its part of the source.
+/// At CRF 18 clips came out up to twice that size and looked no better; slower presets need more memory.
 /// Six threads: one per core holds so many frames that a 1440p clip needs over a gigabyte.
-pub(crate) const CLIP_ENCODING: [&str; 14] = ["-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"];
+pub(crate) const CLIP_ENCODING: [&str; 14] = ["-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k"];
 
 /// What one page download asks yt-dlp for.
 #[derive(Clone, Copy)]
