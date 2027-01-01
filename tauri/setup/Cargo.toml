@@ -1,6 +1,6 @@
 [package]
 name = "syphon-setup"
-version = "0.2.0-beta.7"
+version = "0.2.0-beta.8"
 description = "Syphon Setup"
 edition = "2021"
 license = "MIT"
