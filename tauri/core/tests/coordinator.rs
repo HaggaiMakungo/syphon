@@ -314,10 +314,12 @@ async fn behaving(total: u64, change: impl FnOnce(&mut Behavior)) -> Server {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_busy_server_waits_without_holding_a_slot_then_completes() {
+async fn a_busy_server_waits_without_holding_a_slot() {
     let d = temp("retry");
-    let slow = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: Duration::from_secs(5), retry_maximum_delay: Duration::from_secs(6), segmentation_threshold: MB, ..options() };
-    let c = Coordinator::open(&d.join("store"), slow).await.unwrap();
+    // Far longer than the second download needs, even on a slow computer.
+    let wait = Duration::from_secs(60);
+    let one = TransferOptions { maximum_concurrent_downloads: 1, retry_base_delay: wait, retry_maximum_delay: wait, ..options() };
+    let c = Coordinator::open(&d.join("store"), one).await.unwrap();
     // The very first request is refused, so the whole attempt fails.
     let busy = behaving(3 * MB, |b| b.busy = 1).await;
     let other = serve(MB, 0).await;
@@ -330,8 +332,17 @@ async fn a_busy_server_waits_without_holding_a_slot_then_completes() {
     c.resume(second).unwrap();
     assert_eq!(finish(&c, second).await.state, State::Completed);
     assert_eq!(c.get(first).unwrap().state, State::RetryWaiting, "the second finished while the first waited");
-    let done = finish(&c, first).await;
-    assert_eq!((done.state, done.sha256), (State::Completed, Some(expected_sha256(3 * MB))), "{}", done.message);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_busy_server_is_tried_again_by_itself_and_completes() {
+    let d = temp("retry-completes");
+    let c = Coordinator::open(&d.join("store"), TransferOptions { segmentation_threshold: MB, ..options() }).await.unwrap();
+    let busy = behaving(3 * MB, |b| b.busy = 1).await;
+    let id = add(&c, &busy, &d.join("a.bin"));
+    c.resume(id).unwrap();
+    let done = finish(&c, id).await;
+    assert_eq!((done.state, done.retry_count, done.sha256), (State::Completed, 1, Some(expected_sha256(3 * MB))), "{}", done.message);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

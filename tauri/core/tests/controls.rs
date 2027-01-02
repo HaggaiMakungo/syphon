@@ -197,10 +197,12 @@ async fn a_closed_window_holds_and_pauses_and_an_open_one_resumes() {
 
     minute.store(120, Ordering::SeqCst);
     c.refresh_schedule().await;
-    assert_eq!(c.get(id).unwrap().state, State::Paused);
+    // The one-second loop may have noticed first and still be pausing, so wait for the result.
+    until(&c, id, "the pause", |t| t.state == State::Paused).await;
 
     minute.store(90, Ordering::SeqCst);
     c.refresh_schedule().await;
+    until(&c, id, "the resume", |t| t.state != State::Paused).await;
     c.wait_idle(id).await;
     assert_eq!(c.get(id).unwrap().state, State::Completed);
 
