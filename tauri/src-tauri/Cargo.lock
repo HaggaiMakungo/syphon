@@ -3528,6 +3528,7 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "webview2-com",
  "windows",
  "winreg",
 ]

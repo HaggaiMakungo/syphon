@@ -1,6 +1,6 @@
 # Syphon 0.2.0-beta.8
 
-Pre-release for Windows x64. Clips take up less space.
+Pre-release for Windows x64. Clips take up less space, and Syphon no longer turns invisible.
 
 ## Download
 
@@ -11,6 +11,7 @@ On 0.2.0-beta.2 or later, you don't need to download anything: Syphon offers thi
 ## What changed
 
 - **Smaller clips.** Clips were saved at a higher quality than they needed, so a short clip could take up more space than the same part of the full video. In our tests they are now about 40 to 45% smaller, with no difference we could see. Fast, busy scenes can still come out a little larger than the original. Clips you have already saved stay as they are.
+- **Syphon no longer turns invisible.** If WebView2, the Microsoft component that draws Syphon's windows, crashed, the windows stayed open but nothing showed in them. Syphon now opens them again within a few seconds, and your downloads keep running. Anything you were typing in them is lost. If they can't be brought back, Syphon tells you in a message.
 
 The browser extension hasn't changed since 0.2.0-beta.7.
 
@@ -40,7 +41,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 - **GIFs made from videos** are up to 15 seconds long, 480 pixels wide and 15 frames a second, with no sound. For longer videos, save the video or a clip instead. Some videos use a format (AV1) that can't be made into a GIF. The extension's popup always saves the video; use the **Syphon this** button to choose GIF.
 - **Save GIF needs a moving picture.** Still pictures are refused, and some sites block saving their pictures from outside the page.
 - **Self-signed installer.** GitHub Actions built it from commit `BUILD-COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
-- **Testing so far.** Automated tests passed on GitHub and on the development PC. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
+- **Testing so far.** Automated tests passed on GitHub. On the development PC, we also tried the smaller clips in a local build, and crashed WebView2 on purpose during a download. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
 - **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
 
 </details>

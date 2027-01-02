@@ -5,6 +5,8 @@ mod drag;
 mod float;
 mod migrate;
 mod renew;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod revive;
 mod settings;
 mod sheets;
 #[cfg(windows)]
@@ -56,6 +58,7 @@ fn put_away(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     if !is_up(window) {
         return Ok(());
     }
+    small_windows().forget(window.label());
     let this = LEFT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     leaving().push((window.label().into(), this));
     window.emit("motion", serde_json::json!({ "label": window.label(), "leave": true }))?;
@@ -107,6 +110,8 @@ struct WindowSlot {
     painted: bool,
     pending_content: Option<serde_json::Value>,
     pending_show: Option<ShowTicket>,
+    /// How it was last opened and what it was given to show, until it is put away.
+    last: Option<(ShowTarget, Option<serde_json::Value>)>,
     gen: u64,
 }
 
@@ -128,6 +133,8 @@ struct ReadyReply {
 #[derive(Default)]
 struct SmallWindows {
     slots: std::sync::Mutex<std::collections::HashMap<String, WindowSlot>>,
+    /// Set while every window is being replaced: what is asked for meanwhile waits for `release`.
+    held: std::sync::atomic::AtomicBool,
 }
 
 impl SmallWindows {
@@ -139,6 +146,14 @@ impl SmallWindows {
     fn request_open(&self, label: &str, target: ShowTarget, content: Option<serde_json::Value>) -> OpenPlan {
         let mut map = self.lock();
         let slot = map.entry(label.to_string()).or_default();
+        let shown = content.clone().or_else(|| slot.last.take().and_then(|(_, content)| content));
+        slot.last = Some((target.clone(), shown.clone()));
+        if self.is_held() {
+            slot.gen += 1;
+            slot.pending_show = Some(ShowTicket { gen: slot.gen, target });
+            slot.pending_content = shown;
+            return OpenPlan::Wait { gen: slot.gen, schedule_timeout: false };
+        }
         if slot.built && slot.ready && slot.painted {
             slot.gen += 1;
             slot.pending_show = None;
@@ -221,11 +236,49 @@ impl SmallWindows {
         slot.gen += 1;
         slot.pending_show = None;
         slot.pending_content = None;
+        slot.last = None;
+    }
+
+    /// The window was put away, so what it showed is over.
+    fn forget(&self, label: &str) {
+        if let Some(slot) = self.lock().get_mut(label) {
+            slot.last = None;
+        }
     }
 
     /// Whether nothing has replaced or withdrawn this showing since it was decided.
     fn is_current(&self, label: &str, gen: u64) -> bool {
         self.lock().get(label).is_some_and(|s| s.gen == gen)
+    }
+
+    fn is_held(&self) -> bool {
+        self.held.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Forgets every window, all of them being replaced. Those in `up`, or on their way to being shown,
+    /// are kept with what they showed, until `release`.
+    fn hold(&self, up: &[String]) {
+        let mut map = self.lock();
+        self.held.store(true, std::sync::atomic::Ordering::SeqCst);
+        for (label, slot) in map.iter_mut() {
+            let wanted = slot.pending_show.is_some() || up.contains(label);
+            let last = slot.last.take().filter(|_| wanted);
+            *slot = WindowSlot { gen: slot.gen + 1, ..Default::default() };
+            if let Some((target, content)) = last {
+                slot.pending_show = Some(ShowTicket { gen: slot.gen, target: target.clone() });
+                slot.pending_content = content.clone();
+                slot.last = Some((target, content));
+            }
+        }
+    }
+
+    /// Lets windows be built again, and says which to open and with what.
+    fn release(&self) -> Vec<(String, ShowTarget, Option<serde_json::Value>)> {
+        let mut map = self.lock();
+        self.held.store(false, std::sync::atomic::Ordering::SeqCst);
+        map.iter_mut()
+            .filter_map(|(label, slot)| slot.pending_show.take().map(|ticket| (label.clone(), ticket.target, slot.pending_content.take())))
+            .collect()
     }
 
     fn is_pending(&self, label: &str) -> bool {
@@ -364,6 +417,7 @@ fn build_small_window(app: &tauri::AppHandle, label: &str) -> tauri::Result<taur
         builder = builder.focused(false);
     }
     let window = builder.build()?;
+    watch_window(&window);
     if POPUPS.contains(&label) || label == "done" {
         let _ = window.center();
     }
@@ -401,15 +455,174 @@ fn request_small_window(app: &tauri::AppHandle, label: &str, target: ShowTarget,
 }
 
 async fn finish_small_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    let (builder, name) = (app.clone(), label.clone());
-    let built = tokio::task::spawn_blocking(move || build_small_window(&builder, &name).map(|_| ()))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|built| built.map_err(|e| e.to_string()));
-    if let Some(gen) = small_windows().finish_build(&label, built.is_ok()) {
-        arm_show_timeout(&app, &label, gen);
+    tokio::task::spawn_blocking(move || {
+        let _building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+        // Asked for just before every window had to be replaced; `release` opens it again.
+        if small_windows().is_held() {
+            return Ok(());
+        }
+        let built = build_small_window(&app, &label).map(|_| ());
+        if let Some(gen) = small_windows().finish_build(&label, built.is_ok()) {
+            arm_show_timeout(&app, &label, gen);
+        }
+        built.map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Held while a window is built, and while all of them are replaced.
+static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+static CRASHES: std::sync::LazyLock<std::sync::Mutex<revive::Crashes>> = std::sync::LazyLock::new(Default::default);
+
+/// Set while Syphon has no windows but is not quitting: closing the last one would otherwise end it.
+static WINDOWLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The windows could not be brought back; asking for one tries again.
+static LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn crashes() -> std::sync::MutexGuard<'static, revive::Crashes> {
+    CRASHES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Notices if WebView2 crashes under this window.
+fn watch_window(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        let (app, generation) = (window.app_handle().clone(), crashes().generation());
+        let _ = revive::watch(window, move || {
+            let verdict = crashes().reported(generation, std::time::Instant::now());
+            let app = app.clone();
+            // Not on this thread, the windows' own, which has to be free to close them.
+            match verdict {
+                revive::Verdict::Ignore => {}
+                revive::Verdict::Replace => drop(std::thread::spawn(move || replace_windows(&app, true))),
+                revive::Verdict::GiveUp => drop(std::thread::spawn(move || replace_windows(&app, false))),
+            }
+        });
     }
-    built
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Where the main window was, for the one that replaces it.
+#[derive(Clone, Copy)]
+struct Place {
+    at: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    visible: bool,
+    minimised: bool,
+    maximised: bool,
+}
+
+impl Place {
+    fn of(window: &tauri::WebviewWindow) -> tauri::Result<Place> {
+        Ok(Place {
+            at: window.outer_position()?,
+            size: window.inner_size()?,
+            visible: window.is_visible()?,
+            minimised: window.is_minimized()?,
+            maximised: window.is_maximized()?,
+        })
+    }
+}
+
+static MAIN_PLACE: std::sync::Mutex<Option<Place>> = std::sync::Mutex::new(None);
+
+/// Where the floating window was left, for the one that replaces it.
+static FLOAT_LEFT: std::sync::Mutex<Option<tauri::PhysicalPosition<i32>>> = std::sync::Mutex::new(None);
+
+/// Swaps every window for a new one after WebView2 crashed, leaving downloads and everything else
+/// running. Without `again`, or if none can be made, says so in a message that needs no WebView2.
+fn replace_windows(app: &tauri::AppHandle, again: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    WINDOWLESS.store(true, SeqCst);
+    WANTED.store(false, SeqCst);
+    let windows = app.webview_windows();
+    if let Some(place) = windows.get("main").and_then(|main| Place::of(main).ok()) {
+        *MAIN_PLACE.lock().unwrap_or_else(|e| e.into_inner()) = Some(place);
+    }
+    if let (true, Some(float)) = (FLOAT_PLACED.load(SeqCst), windows.get("float")) {
+        if let (Ok(at), Ok(size), Ok(scale)) = (float.outer_position(), float.outer_size(), float.scale_factor()) {
+            // It comes back full height, its foot where it was.
+            let y = at.y + size.height as i32 - (FLOAT.1 * scale).round() as i32;
+            *FLOAT_LEFT.lock().unwrap_or_else(|e| e.into_inner()) = Some(tauri::PhysicalPosition::new(at.x, y));
+            FLOAT_PLACED.store(false, SeqCst);
+        }
+    }
+    let up: Vec<String> = windows.iter().filter(|(label, window)| is_small_label(label) && is_up(window)).map(|(label, _)| label.clone()).collect();
+    drop(windows);
+    small_windows().hold(&up);
+    clear_windows(app);
+    // What made it crash, too little memory most likely, may take a while to pass.
+    let back = again && [1, 3, 10, 30, 60].iter().any(|wait| {
+        std::thread::sleep(Duration::from_secs(*wait));
+        let built = rebuild_main(app);
+        if built.is_err() {
+            clear_windows(app);
+        }
+        built.is_ok()
+    });
+    if !back {
+        LOST.store(true, SeqCst);
+        drop(building);
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Syphon")
+            .set_description("Syphon's windows stopped working and couldn't be opened again. Syphon is still running, and so are your downloads.\n\nThis can happen when the PC runs out of memory or disk space. Close some programs, then click Syphon's icon in the notification area to try again.")
+            .show();
+        return;
+    }
+    WINDOWLESS.store(false, SeqCst);
+    let waiting = small_windows().release();
+    drop(building);
+    for (label, target, content) in waiting {
+        // Back where they were, without taking the keyboard from whatever has it now.
+        open_small_window(app, &label, ShowTarget { focus: false, restore_focus: true, ..target }, content);
+    }
+    if WANTED.swap(false, SeqCst) {
+        bring_forward(app);
+    }
+}
+
+/// Closes every window and waits until they are gone, so their names are free again.
+fn clear_windows(app: &tauri::AppHandle) {
+    for window in app.webview_windows().values() {
+        let _ = window.destroy();
+    }
+    leaving().clear();
+    for _ in 0..100 {
+        if app.webview_windows().is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn rebuild_main(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows[0].clone();
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?.visible(false).focused(false).build()?;
+    watch_window(&window);
+    let Some(place) = *MAIN_PLACE.lock().unwrap_or_else(|e| e.into_inner()) else { return window.show() };
+    // A minimised window is parked off the screen and a maximised one fills it: neither is a place to go back to.
+    if !place.minimised && !place.maximised {
+        window.set_size(place.size)?;
+        window.set_position(place.at)?;
+    }
+    if place.maximised {
+        window.maximize()?;
+    }
+    if place.visible {
+        window.show()?;
+    } else {
+        window.hide()?;
+    }
+    if place.minimised {
+        window.minimize()?;
+    }
+    Ok(())
 }
 
 async fn open_small_window_async(app: tauri::AppHandle, label: String, target: ShowTarget, content: Option<serde_json::Value>) -> Result<(), String> {
@@ -506,6 +719,10 @@ static FLOAT_PLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 fn place_float(float: &tauri::WebviewWindow) -> tauri::Result<()> {
     if FLOAT_PLACED.load(std::sync::atomic::Ordering::SeqCst) {
         return Ok(());
+    }
+    if let Some(at) = FLOAT_LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        FLOAT_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);
+        return float.set_position(at);
     }
     let Some(screen) = float.primary_monitor()? else { return Ok(()) };
     let (area, scale, size) = (screen.work_area(), screen.scale_factor(), float.outer_size()?);
@@ -863,7 +1080,16 @@ fn bring_forward(app: &tauri::AppHandle) {
                 let _ = show.set_focus();
             });
         }
-        None => WANTED.store(true, std::sync::atomic::Ordering::SeqCst),
+        None => {
+            WANTED.store(true, std::sync::atomic::Ordering::SeqCst);
+            if LOST.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                crashes().asked();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    replace_windows(&app, true);
+                });
+            }
+        }
     }
 }
 
@@ -1311,6 +1537,7 @@ pub fn run() {
                 builder = builder.initialization_script("window.__SYPHON_DEMO = true;");
             }
             let window = builder.build()?;
+            watch_window(&window);
             // Only `main` is built at startup; `float`, `done`, and `POPUPS` are built lazily on first open.
             if !demo {
                 start_tray(app.handle())?;
@@ -1400,8 +1627,14 @@ pub fn run() {
             }
             // The hidden floating window must not keep the app running once the main one has closed.
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } = &event {
-                if label == "main" {
+                if label == "main" && !WINDOWLESS.load(std::sync::atomic::Ordering::SeqCst) {
                     app.exit(0);
+                }
+            }
+            // No window left, but only because all of them are being replaced. Quitting itself has a code.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
+                if WINDOWLESS.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_exit();
                 }
             }
             if let tauri::RunEvent::Exit = event {
@@ -1467,6 +1700,39 @@ mod tests {
                     assert_eq!(window[key], false, "{label}: {key}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn replaced_windows_come_back_with_what_they_showed() {
+        let windows = SmallWindows::default();
+        for label in ["offer", "pick", "add"] {
+            windows.request_open(label, test_target(true), Some(serde_json::json!(label)));
+            windows.finish_build(label, true);
+            windows.mark_ready(label);
+            windows.mark_painted(label);
+        }
+        // Newer content for one that is already up, and one still waiting for its first paint.
+        windows.request_open("offer", test_target(false), Some(serde_json::json!("newer")));
+        windows.request_open("duplicate", test_target(true), Some(serde_json::json!("repeat")));
+        // Asked forward again without anything new to show.
+        windows.request_open("pick", test_target(true), None);
+
+        windows.hold(&["offer".into(), "pick".into()]);
+        // Asked for and taken back while there are no windows.
+        let held = windows.request_open("review", test_target(true), Some(serde_json::json!("group")));
+        assert!(matches!(held, OpenPlan::Wait { schedule_timeout: false, .. }));
+        windows.request_open("renew", test_target(true), None);
+        windows.withdraw("renew");
+
+        let mut back = windows.release();
+        back.sort_by(|a, b| a.0.cmp(&b.0));
+        let shown: Vec<_> = back.iter().map(|(label, _, content)| (label.as_str(), content.clone().unwrap())).collect();
+        assert_eq!(shown, [("duplicate", serde_json::json!("repeat")), ("offer", serde_json::json!("newer")), ("pick", serde_json::json!("pick")), ("review", serde_json::json!("group"))]);
+        // Closed ones stay closed, and every one is built again when next wanted.
+        assert!(!windows.is_pending("duplicate"));
+        for label in ["add", "offer"] {
+            assert!(matches!(windows.request_open(label, test_target(true), None), OpenPlan::Build { .. }), "{label}");
         }
     }
 
