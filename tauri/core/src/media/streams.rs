@@ -398,8 +398,10 @@ fn input_options(url: &Url, captions_only: bool) -> Vec<String> {
 
 /// The longest video made into a GIF: 15 seconds, and a little for lengths that are not exact.
 pub const GIF_LIMIT: f64 = 15.5;
-/// Never enlarged or sped up, with one palette for the whole GIF.
-const GIF_FILTER: &str = "fps='min(15,source_fps)',scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
+/// Never enlarged or sped up, with one palette for the whole GIF. Grain and extra colours make GIFs
+/// much larger, so grain is cleaned from the colours. That filter would drop see-through parts, so
+/// they go around it.
+const GIF_FILTER: &str = "fps='min(12,source_fps)',scale='min(480,iw)':-1:flags=lanczos,format=yuva444p,split[c][k];[k]alphaextract[m];[c]hqdn3d=3:2:8:8[n];[n][m]alphamerge,split[a][b];[a]palettegen=stats_mode=diff:max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
 
 /// The kinds of file a GIF is made from.
 const PICTURES: &str = "gif,webp_anim,webp_pipe,png_pipe,apng,jpeg_pipe,image2,bmp_pipe,mov,matroska,webm,mpegts";

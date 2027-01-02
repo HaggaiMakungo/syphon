@@ -213,6 +213,7 @@ fn a_clip_seeks_first_and_encodes_only_its_part() {
 fn a_gif_is_made_from_the_picture_alone_and_loops() {
     let url = Url::parse("https://a.example/v.mp4").unwrap();
     let args = convert_args(&Conversion { format: "gif".into(), video_stream: None, audio_stream: None, clip: None }, &url, Path::new("p")).unwrap().join(" ");
-    assert!(args.contains(" -i https://a.example/v.mp4 -map 0:v:0 -an -sn -dn -vf fps='min(15,source_fps)',scale='min(480,iw)':-1:"), "{args}");
+    assert!(args.contains(" -i https://a.example/v.mp4 -map 0:v:0 -an -sn -dn -vf fps='min(12,source_fps)',scale='min(480,iw)':-1:"), "{args}");
+    assert!(args.contains(":max_colors=128["), "{args}");
     assert!(args.ends_with(" -loop 0 -f gif p"), "{args}");
 }

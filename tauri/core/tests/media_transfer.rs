@@ -511,7 +511,7 @@ async fn a_short_video_becomes_a_looping_gif() {
     // Large and fast, already small and slow, and one with sound.
     silent(&dir, "large.mp4", "640x360", 30, 2);
     silent(&dir, "small.mp4", "320x180", 10, 2);
-    for (name, width, height, count) in [("large", 480, 270, 30), ("small", 320, 180, 20), ("talk", 320, 240, 15)] {
+    for (name, width, height, count) in [("large", 480, 270, 24), ("small", 320, 180, 20), ("talk", 320, 240, 12)] {
         let t = finish(&c, request(&dir, &server, &format!("{name}.mp4"), "gif")).await;
         assert_eq!((t.state, &t.destination), (State::Completed, &dir.join("in").join(format!("{name}.gif"))), "{t:?}");
         assert_eq!(codecs(&t.destination), ["gif"], "{name}");
@@ -599,6 +599,24 @@ async fn a_long_page_video_is_not_made_a_gif() {
 
 fn picture(dir: &Path, server: &Server, name: &str) -> BrowserDownload {
     BrowserDownload { picture: true, ..request(dir, server, name, "gif") }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_see_through_picture_stays_see_through() {
+    let (dir, server, c) = served("picture-clear", "1", None).await;
+    // A moving disc with nothing around it.
+    ffmpeg(&["-f", "lavfi", "-i", "color=black@0:size=100x100:rate=10,format=rgba,geq=r=220:g=90:b=40:a='if(lt(hypot(X-50-10*sin(T*3),Y-50),20),255,0)'",
+        "-t", "2", "-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0", dir.join("sticker.webp").to_str().unwrap()]);
+    let t = finish(&c, picture(&dir, &server, "sticker.webp")).await;
+    assert_eq!(t.state, State::Completed, "{t:?}");
+    let out = std::process::Command::new(tool(Tool::Ffmpeg)).args(["-v", "error", "-i"]).arg(&t.destination)
+        .args(["-vf", "format=rgba", "-f", "rawvideo", "-"]).output().unwrap();
+    let pictures: Vec<&[u8]> = out.stdout.chunks_exact(100 * 100 * 4).collect();
+    assert!(pictures.len() > 10, "{}", pictures.len());
+    for (at, seen) in pictures.iter().enumerate() {
+        let alpha = |x: usize, y: usize| seen[(y * 100 + x) * 4 + 3];
+        assert_eq!((alpha(3, 3), alpha(50, 50)), (0, 255), "picture {at}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
