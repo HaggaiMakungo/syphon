@@ -40,7 +40,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 - **Clips are video only, and start again if interrupted.** Some qualities can't be cut, so the Clip tab leaves them out.
 - **GIFs made from videos** are up to 15 seconds long, 480 pixels wide and 15 frames a second, with no sound. For longer videos, save the video or a clip instead. Some videos use a format (AV1) that can't be made into a GIF. The extension's popup always saves the video; use the **Syphon this** button to choose GIF.
 - **Save GIF needs a moving picture.** Still pictures are refused, and some sites block saving their pictures from outside the page.
-- **Self-signed installer.** GitHub Actions built it from commit `BUILD-COMMIT`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
+- **Self-signed installer.** GitHub Actions built it from commit `c00f5d7`, and we signed it with Syphon's own self-signed certificate. Windows doesn't trust that certificate, so SmartScreen may warn you: choose **More info**, then **Run anyway**. We plan to apply to SignPath Foundation for trusted signing.
 - **Testing so far.** Automated tests passed on GitHub. On the development PC, we also tried the smaller clips in a local build, and crashed WebView2 on purpose during a download. We haven't tried it on a clean Windows install, on a PC without WebView2, or as an update started from Beta 20. If **Update now** fails, Syphon stays as it was: download the installer from this release instead.
 - **Video sites vary.** Syphon can't download private, members-only or DRM-protected videos and does not try to get around that. It doesn't record live streams.
 
@@ -55,7 +55,7 @@ Syphon needs WebView2, which comes with Windows 11 and up-to-date Windows 10. If
 | `Syphon-Setup-0.2.0-beta.8-win-x64.exe.sig` | The installer's update signature. Syphon checks it before installing an update. |
 | `build-manifest.json` | GitHub's build record: the commit, tool versions, and every installed file with its checksum. It lists the installer as built, before signing. |
 | `SELF-SIGNING.txt` | The installer's checksums before and after signing, and the certificate we used. |
-| `Syphon-0.2.0-beta.8-source.zip` | Syphon's source code at commit `BUILD-COMMIT`. |
+| `Syphon-0.2.0-beta.8-source.zip` | Syphon's source code at commit `c00f5d7`. |
 | `Syphon-Extension-for-0.2.0-beta.8.zip` | The browser extension, for loading by hand. |
 | `Syphon-FFmpeg-9.0.2-source-and-build-materials.zip` | Source, recipes, patches and build log for the bundled FFmpeg and FFprobe. |
 | `Syphon-yt-dlp-2026.12.12-source-and-build-materials.zip` | yt-dlp's source, its pinned Python packages, the recipe and the build log. |
